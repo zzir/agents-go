@@ -12,6 +12,29 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
+func TestAutomaticStartRequiresUnpausedSession(t *testing.T) {
+	ctx := t.Context()
+	r, _, _, _ := newTaskTestRunner(t)
+	for _, kind := range []string{"", store.ApprovalKindStep} {
+		p := &store.PendingApproval{RunID: store.NewID(), SessionID: store.NewID(), Kind: kind, State: "{}"}
+		if err := r.Deps.PendingApprovals.Save(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.sessionIdle(ctx, p.SessionID); !errors.Is(err, ErrSessionAwaitingApproval) || r.canWake(ctx, p.SessionID) {
+			t.Fatalf("ignored %q pause: %v", kind, err)
+		}
+	}
+	id := store.NewID()
+	if err := r.sessionIdle(ctx, id); err != nil || !r.canWake(ctx, id) {
+		t.Fatalf("unrelated session blocked: %v", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := r.sessionIdle(cancelled, id); !errors.Is(err, context.Canceled) || r.canWake(cancelled, id) {
+		t.Fatalf("failed check must block launch: %v", err)
+	}
+}
+
 // TestResolveApprovalBusyKeepsPending locks the claim/restore semantics: when
 // the session already has a live run, resolving an approval must fail with
 // ErrSessionBusy AND leave the pending row in place so the decision can be

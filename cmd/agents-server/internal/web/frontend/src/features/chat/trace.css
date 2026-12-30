@@ -250,18 +250,32 @@
   border-radius: 1px;
   opacity: 1;
 }
+.trace-span-data,
+.trace-span-error {
+  border-radius: var(--borderRadius-small);
+  font-family: var(--fontStack-monospace);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 .trace-span-data {
   margin: var(--base-size-2) var(--base-size-4) var(--base-size-6);
   padding: var(--base-size-8);
   background: var(--bgColor-inset);
-  border-radius: var(--borderRadius-small);
   font-size: var(--base-text-size-xs);
-  font-family: var(--fontStack-monospace);
   color: var(--fgColor-muted);
   overflow-x: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
 }
+.trace-span-error,
+.trace-span-note {
+  padding: var(--base-size-4) var(--base-size-8);
+  margin: var(--base-size-2) 0 var(--base-size-4);
+  font-size: var(--base-text-size-xs);
+}
+.trace-span-error {
+  color: var(--fgColor-danger);
+  background: var(--bgColor-danger-muted);
+}
+.trace-span-note { color: var(--fgColor-muted); }
 .trace-ev-detail {
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
@@ -293,26 +307,6 @@
 .trace-span-failure { display: inline-flex; flex-shrink: 0; }
 .trace-span-failure,
 .trace-span-name:has(+ .trace-span-failure) { color: var(--fgColor-danger); }
-.trace-span-error {
-  padding: var(--base-size-4) var(--base-size-8);
-  margin: var(--base-size-2) 0 var(--base-size-4);
-  font-size: var(--base-text-size-xs);
-  font-family: var(--fontStack-monospace);
-  color: var(--fgColor-danger);
-  background: var(--bgColor-danger-muted);
-  border-radius: var(--borderRadius-small);
-  word-break: break-word;
-  white-space: pre-wrap;
-}
-
-/* An opened row's payload on its way (the listing left it out), or not there. */
-.trace-span-note {
-  padding: var(--base-size-4) var(--base-size-8);
-  margin: var(--base-size-2) 0 var(--base-size-4);
-  font-size: var(--base-text-size-xs);
-  color: var(--fgColor-muted);
-}
-
 
 /* Generation span payload: the exact model request/response. Spacing, hover
    and type treatments mirror the span rows above it (Primer tokens). */
@@ -394,15 +388,13 @@
      replay dialog's response panes); stretch would space them apart. */
   align-content: start;
 }
-.trace-payload-list > .trace-payload-item {
+.trace-payload-list > .trace-payload-item,
+.trace-payload-list .trace-payload-line {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
 }
 .trace-payload-list .trace-payload-line {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: subgrid;
   column-gap: var(--base-size-8);
 }
 .trace-payload-list .trace-ev-tag {
@@ -422,9 +414,8 @@
   .trace-payload-list .trace-payload-line { row-gap: var(--base-size-2); }
   .trace-payload-list .trace-ev-tag { white-space: normal; overflow-wrap: anywhere; }
 }
-.trace-payload-list .trace-payload-full {
-  grid-column: 1 / -1;
-}
+.trace-payload-list .trace-payload-full,
+.trace-payload-list .trace-payload-images,
 .trace-payload-list > .trace-empty,
 .trace-payload-list > .trace-section-label {
   grid-column: 1 / -1;
@@ -432,8 +423,8 @@
 /* Role variants for payload tags, following Primer Label colors */
 .trace-ev-tag-user      { background: var(--bgColor-accent-muted);    color: var(--fgColor-accent); }
 .trace-ev-tag-assistant { background: var(--bgColor-success-muted);   color: var(--fgColor-success); }
-.trace-ev-tag-system    { background: var(--bgColor-attention-muted); color: var(--fgColor-attention); }
 .trace-ev-tag-fn        { background: var(--bgColor-done-muted);      color: var(--fgColor-done); }
+.trace-ev-tag-system,
 .trace-ev-tag-attention { background: var(--bgColor-attention-muted); color: var(--fgColor-attention); }
 .trace-ev-detail-danger { color: var(--fgColor-danger); }
 /* The pictures an item carries: a thumbnail strip on its line, the pictures
@@ -457,9 +448,6 @@
   align-items: center;
   justify-content: center;
   color: var(--fgColor-muted);
-}
-.trace-payload-list .trace-payload-images {
-  grid-column: 1 / -1;
 }
 .trace-payload-images {
   display: flex;

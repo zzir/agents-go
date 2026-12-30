@@ -222,8 +222,8 @@ type runner struct {
 	// toolLoop is the tool-loop valves' count — see spec §2.7d.
 	toolLoop toolLoopState
 
-	// toolsUsedBy tracks which agents have called tools (tool_choice reset), by name.
-	toolsUsedBy map[string]bool
+	// toolsUsedBy tracks each agent's tool_choice reset across handoffs.
+	toolsUsedBy map[*Agent]bool
 
 	// lastResponseID is the latest model response's id, stamped on the entries
 	// it produced.
@@ -381,15 +381,15 @@ func (r *runner) runTurn(ctx context.Context, turn int) (call *turnCall, retry b
 	if err != nil {
 		return nil, false, r.fail(err)
 	}
-	tools, handoffs := snapshot.Tools, snapshot.Handoffs
+	targets := snapshot.targets
 	settings := snapshot.Settings
 	if st.finalTurn {
 		// Tools stay on the wire, uncallable; nothing the turn returns runs —
 		// see spec §2.7d.
-		if len(tools)+len(handoffs) > 0 {
+		if len(targets) > 0 {
 			settings = toolFreeSettings(settings)
 		}
-		tools, handoffs = nil, nil
+		targets = nil
 	}
 
 	// First turn only: Blocking input guardrails gate the call, the rest race it.
@@ -451,7 +451,7 @@ func (r *runner) runTurn(ctx context.Context, turn int) (call *turnCall, retry b
 	if r.toolLoop.closing != nil {
 		notFound = ToolNotFoundReturnToModel
 	}
-	processed, err := processModelResponse(st.agent, tools, handoffs, resp, notFound)
+	processed, err := processModelResponse(st.agent, targets, resp, notFound)
 	if err != nil {
 		return nil, false, r.fail(err)
 	}
@@ -746,7 +746,7 @@ func (r *runner) buildPauseState(turn int, resp *ModelResponse, step *singleStep
 		Usage:                 r.usageSnapshot(),
 		CurrentTurn:           turn,
 		MaxTurns:              r.maxTurns,
-		ToolsUsed:             sortedKeys(r.toolsUsedBy),
+		ToolsUsed:             r.toolCallerNames(),
 		PendingInput:          r.ctrl.Pending(),
 		ContextReset:          r.rc.contextReset.Load(),
 		ContextFresh:          r.rc.contextFresh.Load(),

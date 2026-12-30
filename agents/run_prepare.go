@@ -45,7 +45,9 @@ func (r *runner) startInput(ctx context.Context) ([]InputItem, error) {
 	}
 	// Compact before projecting: the compactor reasons about entries, and
 	// projection turns whatever survives into model input.
-	entries, _ = r.compactContext(ctx, CompactBeforeRun, entries)
+	if r.compactorActive(CompactBeforeRun) {
+		entries, _ = r.compactContext(ctx, CompactBeforeRun, entries)
+	}
 	history, err := session.ProjectEntries(r.historyWindow(entries), r.opts.Conversation.Projectors)
 	if err != nil {
 		return nil, err
@@ -110,6 +112,12 @@ func (r *runner) seedLoop(startAgent *Agent, originalInput []InputItem) *turnSta
 		sessionSeed = r.resume.GeneratedItems
 	}
 	r.sessionItems = append([]*RunItem{}, sessionSeed...)
+	// The full log keeps each caller's identity even after a handoff filter.
+	for _, item := range sessionSeed {
+		if item.Agent != nil && (item.Kind == ItemToolCall || item.Kind == ItemHandoffCall) {
+			r.markToolsUsed(item.Agent)
+		}
+	}
 	r.generatedFrom = max(0, len(r.sessionItems)-len(r.resume.GeneratedItems))
 	r.persistedSessionItems = r.resume.PersistedSessionItems
 	r.userInputSaved = true

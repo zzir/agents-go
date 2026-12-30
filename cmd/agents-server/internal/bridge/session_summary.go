@@ -125,12 +125,5 @@ func (r *Runner) sessionIdle(ctx context.Context, id string) error {
 	if rid, live := r.hub.ActiveRunForSession(id); live {
 		return ErrSessionBusy{RunID: rid}
 	}
-	rows, err := r.Deps.PendingApprovals.ListBySession(ctx, id)
-	if err != nil {
-		return err
-	}
-	if len(rows) > 0 {
-		return ErrSessionAwaitingApproval
-	}
-	return nil
+	return r.requireUnpaused(ctx, id)
 }

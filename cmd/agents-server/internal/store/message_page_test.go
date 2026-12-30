@@ -4,9 +4,11 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/zzir/agents-go/agents"
+	"github.com/zzir/agents-go/agents/session"
 )
 
 func TestMessagePageReadsOnlyTheRunWindowAndDelta(t *testing.T) {
@@ -158,4 +160,112 @@ func TestMessagePageResetsProjectionThenResumes(t *testing.T) {
 		checkFull(p)
 		appendOne()
 	}
+}
+
+func TestMessagePageFoldsUpdatesAcrossWindows(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	var reads historyBodyReads
+	sessions := NewSessionStore(db.WithQueryHook(&reads))
+	sess := &Session{ID: NewID(), OwnerID: LocalUserID, Name: "chat"}
+	if err := sessions.Create(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	s := NewEntryStoreFor(db, sess.Ref())
+	page := func(before, after string) MessagePage {
+		t.Helper()
+		reads = nil
+		p, err := sessions.MessagePage(ctx, sess, before, after, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if err := s.AppendCallDisplayUpdate(ctx, "call", agents.ItemDisplay{Text: "approved"}); err != nil {
+		t.Fatal(err)
+	}
+	empty := page("", "")
+	if empty.After == "empty" || len(empty.Entries) != 0 || empty.Before != "" {
+		t.Fatalf("update only: %+v", empty)
+	}
+	call := rawEntry(t, `{"type":"function_call","name":"read","call_id":"call","arguments":"{}"}`)
+	call.Display = &agents.ItemDisplay{Kind: agents.DisplayToolCall, CallID: "call"}
+	seed(t, s, call)
+	first := page("", empty.After)
+	if !first.Reset || len(first.Entries) != 1 || first.Entries[0].Content != "approved" {
+		t.Fatalf("update before target: %+v", first)
+	}
+	for range 20 {
+		seed(t, s, userEntry(t, "ordinary"))
+	}
+	s.SetRunID(NewID())
+	update, err := session.NewUpdateEntry(first.Entries[0].EntryID, agents.ItemDisplay{Title: "reviewed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, s, userEntry(t, "retry"), update, call)
+	tail := page("", "")
+	if len(tail.Entries) != 2 || tail.Before == "" || tail.Entries[1].Content != "approved" {
+		t.Fatalf("tail: %+v", tail)
+	}
+	for _, n := range reads {
+		if n > 4 {
+			t.Fatalf("read the transcript for a two-message run: %v", reads)
+		}
+	}
+	s.SetRunID(NewID())
+	seed(t, s, assistantEntry(t, "done"))
+	last := page("", tail.After)
+	if last.Reset || len(last.Entries) != 1 {
+		t.Fatalf("delta: %+v", last)
+	}
+	update, err = session.NewUpdateEntry(first.Entries[0].EntryID, agents.ItemDisplay{Title: "revised"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, s, update)
+	p := page("", last.After)
+	if !p.Reset || p.Before == "" || len(p.Entries) != 1 || p.After == last.After {
+		t.Fatalf("trailing update: %+v", p)
+	}
+	if delta := page("", p.After); delta.Reset || len(delta.Entries) != 0 || delta.After != p.After {
+		t.Fatalf("repeated reset: %+v", delta)
+	}
+	got := p.Entries
+	for p.Before != "" {
+		p = page(p.Before, "")
+		if p.Reset || len(p.Entries) == 0 || len(got) > 24 {
+			t.Fatalf("older: %+v", p)
+		}
+		got = slices.Concat(p.Entries, got)
+	}
+	all, err := s.GetEntries(ctx)
+	if err != nil || !reflect.DeepEqual(got, all) {
+		t.Fatalf("paged updates differ from full projection: %d vs %d, err %v", len(got), len(all), err)
+	}
+}
+
+func TestSQLiteMessageUpdatesUseProjectionIndex(t *testing.T) {
+	db, err := NewSQLiteDB("file:" + NewID() + "?mode=memory&cache=shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := CreateSchema(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	s := NewEntryStoreFor(db, session.Direct(NewID()))
+	var plan []struct {
+		ID, Parent, Notused int
+		Detail              string
+	}
+	if err := db.NewRaw("EXPLAIN QUERY PLAN ?", s.messageUpdates(db)).Scan(t.Context(), &plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range plan {
+		if strings.Contains(step.Detail, "idx_entries_projection") {
+			return
+		}
+	}
+	t.Fatalf("expected the partial index for amendments, got %v", plan)
 }

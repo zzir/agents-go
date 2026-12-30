@@ -177,10 +177,11 @@ export type InjectQueue = 'steer' | 'next_turn' | 'follow_up';
 // A session's derived status (mirror of protocol.Session*), highest priority first.
 export type SessionStatus = 'requires_action' | 'awaiting_requester' | 'running' | 'failed' | 'idle';
 
-/** The session.status payload, and the same fields on a GET /sessions row. */
+/** The session.status payload. Only the broadcast includes a branch change. */
 export interface SessionStatusEvent {
   session_id: string;
   status: SessionStatus;
+  branch_leaf?: string;
   live_run_id?: string;
   pending_count: number;
   oldest_pending_at?: string;

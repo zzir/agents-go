@@ -56,8 +56,9 @@
   margin: 0 auto;
 }
 
-/* A search and a single New action fit together even on a 320px phone. */
-.hub-view .list-toolbar-search { flex-basis: 10rem; }
+@media (min-width: 768px) {
+  .hub-view .list-toolbar-search { flex-basis: 10rem; }
+}
 
 @media (max-width: 767px) {
   .hub .hub-topbar { padding-inline: var(--base-size-16); }

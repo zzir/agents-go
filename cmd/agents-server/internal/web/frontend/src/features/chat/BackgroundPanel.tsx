@@ -16,17 +16,17 @@ import { queuedInputMarkers } from '@/lib/queuedInputs';
 import { StreamingMarkdown } from '@/features/chat/StreamingMarkdown';
 import { TraceDetail, type TraceEventData } from '@/features/chat/TracePanel';
 import { useAsyncMarkdown } from '@/lib/markdown';
-import { fmtDuration } from '@/lib/time';
-import { itemDuration, reportedWorkflowFailure, stepRows, type BackgroundItem } from '@/lib/background';
+import { fmtDuration, formatTime } from '@/lib/time';
+import { approvalExpiry } from '@/lib/approvalBatch';
+import { itemDuration, reportedWorkflowFailure, stepRows, workflowStepGate, type BackgroundItem } from '@/lib/background';
 import type { TaskViewState } from '@/lib/taskEvents';
-import type { TurnPart } from '@/lib/timeline';
+import { findToolCall, type TurnPart } from '@/lib/timeline';
 import { useChatActions, useChatSession, useChatBackground } from '@/features/chat/ChatSessionContext';
 import { RejectButton } from '@/features/chat/RejectButton';
 import { useDecisionHold } from '@/features/chat/useDecisionHold';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
-import { STEP_APPROVAL_TOOL } from '@/lib/protocol';
 import { StatusIcon, statusText } from '@/lib/status';
 import { isLive } from '@/lib/streamReducer';
 import { useCopy, useNowTicker } from '@/lib/hooks';
@@ -64,9 +64,8 @@ function attemptText(item: BackgroundItem) {
 
 export function BackgroundListPanel({ onClose, loading }: { onClose: () => void; loading: boolean }) {
   const items = useChatBackground();
-  const { tasksError, agentNames, im } = useChatSession();
-  const { approve: onApprove, reject: onReject, inspectTask: onOpen, stopTask, retryTask, retryTasks } = useChatActions();
-  const { held, decide } = useDecisionHold();
+  const { tasksError, agentNames } = useChatSession();
+  const { inspectTask: onOpen, stopTask, retryTask, retryTasks } = useChatActions();
   const now = useNowTicker(items.some(it => isLive(it.status)));
   const groups = useMemo(() => GROUPS
     .map(g => ({ title: g.title, items: items.filter(it => g.match(it.status)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)) }))
@@ -113,13 +112,7 @@ export function BackgroundListPanel({ onClose, loading }: { onClose: () => void;
                   )}
                   {isLive(it.status) && (
                     <div className="task-row-actions">
-                      {pending && im && <Button size="small" onClick={() => onOpen(it.id)}>Review</Button>}
-                      {pending && !im && it.pendingCallId && it.pendingDecision && onApprove && onReject && (
-                        <>
-                          <Button size="small" variant="primary" disabled={held(it.pendingCallId)} onClick={() => decide(it.pendingCallId!, () => onApprove(it.pendingCallId!, 'once', it.pendingDecision))}>Approve</Button>
-                          <RejectButton key={it.pendingCallId} kind={it.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(it.pendingCallId)} onReject={reason => decide(it.pendingCallId!, () => onReject(it.pendingCallId!, reason, it.pendingDecision))} />
-                        </>
-                      )}
+                      {pending && <Button size="small" onClick={() => onOpen(it.id)}>Review</Button>}
                       {!pending && <span className="task-row-activity" title={it.activity}>{it.activity || 'Running'}</span>}
                       <StopButton label="Stop task" className="task-row-stop" onClick={() => stopTask(it.id)} />
                     </div>
@@ -190,10 +183,16 @@ type TaskTab = 'steps' | 'transcript' | 'trace';
 // workflow's steps share that session, so its transcript is every step in order.
 export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView }: BackgroundDetailPanelProps) {
   const { approve: onApprove, reject: onReject, stopTask, dismissTask, retryTask, retryTasks } = useChatActions();
-  const { sessionId, im, tasksError } = useChatSession();
+  const { sessionId, im, tasksError, agentNames, pending } = useChatSession();
   // Tool approvals must show the child card, including its arguments and
   // the server's memory preview. Only a step gate has no such card.
-  const reviewInTranscript = im && item.status === 'input_required' && item.pendingToolName !== STEP_APPROVAL_TOOL;
+  const stepGate = workflowStepGate(item);
+  const approval = stepGate?.approval;
+  const reviewInTranscript = item.status === 'input_required' && !stepGate;
+  const decision = item.pendingDecision;
+  const expires = stepGate && approvalExpiry(pending, decision);
+  const call = reviewInTranscript && view && item.pendingCallId ? findToolCall(view.messages, item.pendingCallId) : null;
+  const matched = call?.needs_approval && decision && call.approvalRunId === decision.run_id && call.approval_id === decision.approval_id;
   const confirm = useConfirm();
   const workflowMenu = useRef<HTMLButtonElement>(null);
   // Run again starts a NEW execution with the same brief (side effects happen
@@ -202,7 +201,6 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
   const runAgain = async () => {
     if (!item.state?.workflow_id || !sessionId) return;
     const confirmed = await confirm({
-      className: 'mobile-actions',
       title: 'Run again?',
       content: 'A new execution starts from the first step, with the same brief. Whatever the steps do — files, commands, sends — happens again.',
       confirmButtonContent: 'Run again',
@@ -243,6 +241,12 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
     () => (item.kind === 'workflow' ? stepRows(item.state, item.status, view?.traceRuns as Record<string, TraceEventData[]> | undefined) : []),
     [item.kind, item.state, item.status, view?.traceRuns],
   );
+  const transcript = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (matched && tab === 'transcript') {
+      transcript.current?.querySelector('.ToolCallCard--pending')?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [matched, tab, decision?.approval_id]);
   const failure = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (item.status === 'failed' && tab === 'steps') {
@@ -268,11 +272,12 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
   // Keep retry in view. Starting over is a separate, confirmed menu action.
   const dismissible = reportedWorkflowFailure(item);
   const actions = [
+    stepGate && tab !== 'steps' && <Button key="step" size="small" onClick={() => setTab('steps')}>Review step</Button>,
     reviewInTranscript && tab !== 'transcript' && <Button key="review" size="small" onClick={() => setTab('transcript')}>Review</Button>,
-    item.status === 'input_required' && !reviewInTranscript && item.pendingDecision && item.pendingCallId && onApprove && onReject && (
-      <Fragment key={'decide-' + item.pendingCallId}>
-        <Button size="small" variant="primary" disabled={held(item.pendingCallId)} onClick={() => decide(item.pendingCallId!, () => onApprove(item.pendingCallId!, 'once', item.pendingDecision))}>Approve</Button>
-        <RejectButton kind={item.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(item.pendingCallId)} onReject={reason => decide(item.pendingCallId!, () => onReject(item.pendingCallId!, reason, item.pendingDecision))} />
+    approval && tab === 'steps' && !tasksError && onApprove && onReject && (
+      <Fragment key={'decide-' + approval.callId}>
+        <Button size="small" variant="primary" disabled={held(approval.callId)} onClick={() => decide(approval.callId, () => onApprove(approval.callId, 'once', approval.decision))}>Approve</Button>
+        <RejectButton kind="step" disabled={held(approval.callId)} onReject={reason => decide(approval.callId, () => onReject(approval.callId, reason, approval.decision))} />
       </Fragment>
     ),
     live && <StopButton key="stop" label="Stop task" className="task-row-stop" onClick={() => stopTask(item.id)} />,
@@ -337,6 +342,8 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
       {item.kind !== 'command' && (
         <div className="task-identity">
           <strong>{item.label}</strong>
+          {item.status === 'input_required' && item.requestedBy &&
+            <span>Requested by <bdi>{agentNames?.[item.requestedBy] || item.requestedBy.slice(0, 8)}</bdi></span>}
           {attempt && <span>{attempt}</span>}
         </div>
       )}
@@ -351,6 +358,11 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
       ) : tab === 'steps' ? (
         <div className="task-view" {...tabPanel}>
           {viewFailure}
+          {stepGate && !tasksError && !approval &&
+            <LoadError what="pending step" error="Refresh the task to review the current step." onRetry={retryTasks} />}
+          {stepGate && <strong>{item.activity}</strong>}
+          {expires && <span className="FormControl-caption">Approval expires <time dateTime={expires}>{formatTime(expires, 'long')}</time>.</span>}
+          {stepGate?.input && <pre className="task-view-result">{stepGate.input}</pre>}
           {steps.length === 0 ? (
             !notice && !viewError && <div className="trace-empty">No step has started yet.</div>
           ) : (
@@ -390,8 +402,10 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
       ) : !view || !view.loaded ? (
         <div {...tabPanel}><Loading kind="panel" /></div>
       ) : tab === 'transcript' ? (
-        <div className="task-view" {...tabPanel}>
+        <div ref={transcript} className="task-view" {...tabPanel}>
           {viewFailure}
+          {reviewInTranscript && !matched && !viewError &&
+            <LoadError what="pending call" error="Refresh the task to review the current request." onRetry={onRetryView} />}
           {checklistMd && (
             <div className="task-view-checklist">
               <div className="task-view-checklist-title">Checklist</div>
@@ -421,6 +435,7 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
                       // task offers (inspect/retry) belong to the parent's cards only.
                       return part.toolCalls.map((tc, index) => (
                         <ToolCallCard key={tc.tool_call_id + '/' + index} toolCall={tc} live={live}
+                          reviewBlocked={!!tasksError || !!viewError || !reviewInTranscript || !decision || tc.approvalRunId !== decision.run_id || tc.approval_id !== decision.approval_id}
                           stale={tc.tool_name === CHECKLIST_TOOL && !!taskChecklist && tc.tool_call_id !== taskChecklist.callId} />
                       ));
                     case 'error':

@@ -13,7 +13,7 @@ export function SplitButton({ label, onClick, menuLabel, children, leadingVisual
   disabled?: boolean;
 }) {
   const button = (
-    <Button size="small" variant={variant} leadingVisual={leadingVisual} onClick={onClick} disabled={disabled}>
+    <Button variant={variant} leadingVisual={leadingVisual} onClick={onClick} disabled={disabled}>
       {label}
     </Button>
   );
@@ -22,7 +22,7 @@ export function SplitButton({ label, onClick, menuLabel, children, leadingVisual
     <ButtonGroup role="group" aria-label={label}>
       {button}
       <ActionMenu>
-        <ActionMenu.Button icon={TriangleDownIcon} size="small" variant={variant} disabled={disabled}
+        <ActionMenu.Button icon={TriangleDownIcon} variant={variant} disabled={disabled}
           aria-label={menuLabel} />
         <ActionMenu.Overlay align="end" width="small">
           <ActionList>{children}</ActionList>

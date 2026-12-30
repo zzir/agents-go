@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { Flash, Button } from '@primer/react';
+import { Button, Flash, FormControl, Heading } from '@primer/react';
 import { SecretInput } from '@/components/SecretInput';
 import { login, authConfig, type AuthConfig } from '@/lib/api';
 import { stashReturnHash } from '@/lib/route';
@@ -59,8 +59,13 @@ export function LoginPage({ onLogin, authError }: { onLogin: () => void; authErr
     try {
       await login(token);
       onLogin();
-    } catch {
-      setError('Invalid token');
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      setError(status === 401 ? 'Token rejected. Check it and try again.'
+        : status === 429 ? AUTH_ERROR_TEXT.rate_limited
+        : status === 400 ? 'Reload to check sign-in options.'
+        : status ? 'Sign-in unavailable. Try again later.'
+        : 'Check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -69,9 +74,9 @@ export function LoginPage({ onLogin, authError }: { onLogin: () => void; authErr
   const oauthMsg = authError ? (AUTH_ERROR_TEXT[authError] || AUTH_ERROR_TEXT.login_failed) : '';
 
   return (
-    <div className="login-page">
-      <form className="login-card" onSubmit={handleSubmit}>
-        <h2 className="login-heading">Sign in</h2>
+    <main className="login-page">
+      <form className="login-card Box" onSubmit={handleSubmit}>
+        <Heading as="h1" variant="large">Sign in</Heading>
         {oauthMsg ? <Flash variant="danger">{oauthMsg}</Flash> : null}
         {cfgError ? (
           <>
@@ -91,20 +96,23 @@ export function LoginPage({ onLogin, authError }: { onLogin: () => void; authErr
           ))
         ) : cfg ? (
           <>
-            <SecretInput
-              aria-label="API token"
-              placeholder="Token"
-              block
-              value={token}
-              autoFocus
-              loading={loading || undefined}
-              onChange={(e) => setTokenVal(e.target.value)}
-              validationStatus={error ? 'error' : undefined}
-            />
+            <FormControl required>
+              <FormControl.Label>Auth token</FormControl.Label>
+              <SecretInput
+                block
+                value={token}
+                autoFocus
+                loading={loading || undefined}
+                onChange={(e) => { setTokenVal(e.target.value); setError(''); }}
+                validationStatus={error ? 'error' : undefined}
+              />
+              {error && <FormControl.Validation variant="error"><span role="alert">{error}</span></FormControl.Validation>}
+              <FormControl.Caption>Check server output or ask your admin.</FormControl.Caption>
+            </FormControl>
             <Button type="submit" variant="primary" block disabled={loading || !token.trim()}>Continue</Button>
           </>
         ) : null}
       </form>
-    </div>
+    </main>
   );
 }

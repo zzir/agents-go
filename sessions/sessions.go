@@ -41,6 +41,15 @@ type entry struct {
 	Entry    string `bun:"entry,notnull"` // JSON of session.Entry
 }
 
+// A cleared session has no tail row to carry its last sequence (spec §2.5e2).
+type sequenceFloor struct {
+	bun.BaseModel `bun:"table:agent_session_floors"`
+
+	SessionID string `bun:"session_id,pk"`
+	Gen       string `bun:"gen,pk"`
+	LastSeq   int64  `bun:"last_seq,notnull"`
+}
+
 // sessionRow records a session's existence and metadata, so a repo can list
 // sessions with no entries yet and "hidden" is a session property.
 type sessionRow struct {
@@ -128,8 +137,10 @@ func CreateSchema(ctx context.Context, db *bun.DB) error {
 	if err := CreateTaskSchema(ctx, db); err != nil {
 		return err
 	}
-	if _, err := db.NewCreateTable().Model((*entry)(nil)).IfNotExists().Exec(ctx); err != nil {
-		return err
+	for _, model := range []any{(*entry)(nil), (*sequenceFloor)(nil)} {
+		if _, err := db.NewCreateTable().Model(model).IfNotExists().Exec(ctx); err != nil {
+			return err
+		}
 	}
 	if _, err := db.NewCreateIndex().
 		Model((*entry)(nil)).
@@ -196,24 +207,17 @@ func (s *Session) Entries(ctx context.Context, cur session.Cursor) ([]session.En
 	return out, nil
 }
 
-// lockForWrite makes read-plan-write one step (spec §2.5e2): PostgreSQL takes
-// a transaction advisory lock on (id, gen); SQLite relies on the one-connection pool.
-func (s *Session) lockForWrite(ctx context.Context, tx bun.Tx) error {
-	if s.db.Dialect().Name() != dialect.PG {
-		return nil
+// beginWrite serializes changes to (id, gen). SQLite uses a one-connection pool.
+func (s *Session) beginWrite(ctx context.Context, tx bun.Tx) error {
+	if s.db.Dialect().Name() == dialect.PG {
+		if _, err := tx.ExecContext(ctx,
+			"SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", s.ref.ID, s.ref.Gen); err != nil {
+			return fmt.Errorf("locking session for write: %w", err)
+		}
 	}
-	_, err := tx.ExecContext(ctx,
-		"SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", s.ref.ID, s.ref.Gen)
-	if err != nil {
-		return fmt.Errorf("locking session for write: %w", err)
-	}
-	return nil
-}
 
-// touchIn records that the session changed and, for a repo-created session,
-// proves it still EXISTS: zero rows means deleted, and the write rolls back
-// (spec §2.5e2).
-func (s *Session) touchIn(ctx context.Context, tx bun.Tx) error {
+	// Touch the session before entries or floors, in the same order as Repo.Delete.
+	// A missing repo session rolls back the write (spec §2.5e2).
 	res, err := tx.NewUpdate().Model((*sessionRow)(nil)).
 		Set("updated_at = ?", time.Now().UTC()).
 		Where("id = ?", s.ref.ID).Where("gen = ?", s.ref.Gen).
@@ -231,16 +235,16 @@ func (s *Session) touchIn(ctx context.Context, tx bun.Tx) error {
 }
 
 // Append implements session.Storage. The append point is read inside the
-// same transaction as the insert — see lockForWrite for why.
+// same transaction as the insert.
 func (s *Session) Append(ctx context.Context, entries ...session.Entry) error {
 	if len(entries) == 0 {
 		return nil
 	}
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := s.lockForWrite(ctx, tx); err != nil {
+		if err := s.beginWrite(ctx, tx); err != nil {
 			return err
 		}
-		at, err := s.appendPointIn(ctx, tx)
+		at, err := s.takeAppendPoint(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -248,25 +252,27 @@ func (s *Session) Append(ctx context.Context, entries ...session.Entry) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.NewInsert().Model(&rows).Exec(ctx); err != nil {
-			return err
-		}
-		return s.touchIn(ctx, tx)
+		_, err = tx.NewInsert().Model(&rows).Exec(ctx)
+		return err
 	})
 }
 
-// Clear implements session.Storage, removing every entry for this session under
-// the same write lock every other entry write holds (spec §2.5e2).
+// Clear removes all entries. It keeps the last sequence number for this
+// session generation so existing cursors still see the next append.
 func (s *Session) Clear(ctx context.Context) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := s.lockForWrite(ctx, tx); err != nil {
+		if err := s.beginWrite(ctx, tx); err != nil {
 			return err
 		}
-		if _, err := tx.NewDelete().Model((*entry)(nil)).
-			Where("session_id = ?", s.ref.ID).Where("gen = ?", s.ref.Gen).Exec(ctx); err != nil {
+		// A repeated clear selects no row and leaves the previous floor intact.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO agent_session_floors (session_id, gen, last_seq)
+			SELECT session_id, gen, seq FROM agent_entries
+			WHERE session_id = ? AND gen = ? ORDER BY seq DESC LIMIT 1`, s.ref.ID, s.ref.Gen); err != nil {
 			return err
 		}
-		return s.touchIn(ctx, tx)
+		_, err := tx.NewDelete().Model((*entry)(nil)).
+			Where("session_id = ?", s.ref.ID).Where("gen = ?", s.ref.Gen).Exec(ctx)
+		return err
 	})
 }
 
@@ -293,14 +299,21 @@ func (s *Session) encodeEntries(entries []session.Entry, at session.AppendPoint)
 	return rows, nil
 }
 
-// appendPointIn reads the branch tip on the caller's transaction, so tip and
-// write are one step: the newest row, or for a leaf move the entry it points at.
-func (s *Session) appendPointIn(ctx context.Context, db bun.IDB) (session.AppendPoint, error) {
+// The next entry takes over the floor in this transaction. A failed append
+// restores it, and a cleared session starts a new root.
+func (s *Session) takeAppendPoint(ctx context.Context, tx bun.Tx) (session.AppendPoint, error) {
 	var row entry
-	err := s.scoped(db.NewSelect().Model(&row)).
+	err := s.scoped(tx.NewSelect().Model(&row)).
 		Order("seq DESC").Limit(1).Scan(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
-		return session.AppendPoint{}, nil
+		var at session.AppendPoint
+		err := tx.NewDelete().Model((*sequenceFloor)(nil)).
+			Where("session_id = ?", s.ref.ID).Where("gen = ?", s.ref.Gen).
+			Returning("last_seq").Scan(ctx, &at.LastSeq)
+		if errors.Is(err, sql.ErrNoRows) {
+			return session.AppendPoint{}, nil
+		}
+		return at, err
 	}
 	if err != nil {
 		return session.AppendPoint{}, err

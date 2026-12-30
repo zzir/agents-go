@@ -28,6 +28,12 @@ const { answer, confirmSpy, deleteSpy, fileGet, fileList, report, context } = vi
   };
 });
 vi.mock('@primer/react', () => ({
+  ActionList: Object.assign(({ children }: { children: ReactNode }) => <ul>{children}</ul>, {
+    Item: ({ children, disabled, onSelect }: { children: ReactNode; disabled?: boolean; onSelect: () => void }) =>
+      <li><button type="button" disabled={disabled} onClick={onSelect}>{children}</button></li>,
+    LeadingVisual: () => null,
+    Description: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  }),
   Link: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
   Button: ({ children, onClick, disabled }: ButtonHTMLAttributes<HTMLButtonElement>) => <button disabled={disabled} onClick={onClick}>{children}</button>,
   IconButton: (props: ButtonHTMLAttributes<HTMLButtonElement>) => <button aria-label={props['aria-label']} onClick={props.onClick} disabled={props.disabled} />,
@@ -39,7 +45,11 @@ vi.mock('@primer/react/experimental', () => {
   Blankslate.Description = ({ children }: { children?: ReactNode }) => <p>{children}</p>;
   return { Blankslate };
 });
-vi.mock('@primer/octicons-react', () => ({ MeterIcon: () => null, SyncIcon: () => null, FileDirectoryIcon: () => null, FileIcon: () => null, TrashIcon: () => null, ChevronRightIcon: () => null }));
+vi.mock('@primer/octicons-react', () => ({
+  MeterIcon: () => null, SyncIcon: () => null, FileDirectoryIcon: () => null, FileIcon: () => null,
+  TrashIcon: () => null, ChevronRightIcon: () => null, UndoIcon: () => null, FoldIcon: () => null,
+  NoteIcon: () => null, PersonIcon: () => null, SparkleIcon: () => null,
+}));
 vi.mock('@/layout/SidePanel', () => ({ SidePanel: ({ children }: { children?: ReactNode }) => <div>{children}</div> }));
 vi.mock('@/components/Loading', () => ({ Loading: () => <div>loading</div> }));
 const notes = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ enabled: false })));
@@ -197,7 +207,7 @@ describe('ContextPanel', () => {
   });
 
   it.each([
-    ['hybrid', 'Reset now'], ['reset', 'Reset now'], ['summary', 'Compact now'],
+    ['hybrid', 'Reset context'], ['reset', 'Reset context'], ['summary', 'Compact context'],
   ])('uses the pass scale without a window and guards the %s action during a run', async (mode, label) => {
     const data = { ...report, compaction_enabled: true, compaction_mode: mode, compaction_threshold: 400, compaction_tokens: 300 };
     context.mockResolvedValueOnce(data).mockResolvedValueOnce(data);
@@ -205,7 +215,8 @@ describe('ContextPanel', () => {
     const { host, render, unmount } = await mount(undefined, compact);
     expect(host.querySelectorAll('.ctx-meter')).toHaveLength(1);
     expect(host.querySelector('.ctx-meter')?.getAttribute('aria-label')).toContain('75% of the way');
-    const action = [...host.querySelectorAll('button')].find(b => b.textContent === label)!;
+    const action = host.querySelector<HTMLButtonElement>(`.ctx-cap button[aria-label="${label}"]`)!;
+    expect(action.textContent).toBe('');
     await act(async () => { action.click(); });
     await render('s1', true);
     expect(action.disabled).toBe(true);
@@ -258,7 +269,7 @@ it('shows independent, read-only channel and connection files and loads each bod
   expect(agent.textContent).toContain('Dot');
   for (const section of [chat, agent]) {
     expect(section.textContent).toContain('1 file · 18 B');
-    expect(section.querySelector('.memory-remove')).toBeNull();
+    expect(section.querySelector('button[aria-label^="Delete memory "]')).toBeNull();
   }
   expect(fileGet).not.toHaveBeenCalled();
   const open = (section: Element) => act(async () => section.querySelector<HTMLButtonElement>('button[aria-label="MEMORY.md"]')!.click());
@@ -337,7 +348,7 @@ it('distinguishes failed reads from disabled summary and memory features and ret
   expect(host.textContent).toContain('Could not load session summary');
   expect(host.textContent).toContain('Could not load memory suggestions');
   await retry();
-  expect(host.textContent).toContain('Summarize');
+  expect(host.querySelector('.ctx-cap button[aria-label="Summarize"]')).not.toBeNull();
   expect(host.textContent).toContain('Notes offline');
   await retry();
   expect(host.textContent).toContain('Organize session notes');
@@ -350,7 +361,7 @@ it('refreshes a stale display summary only on request', async () => {
     .mockResolvedValueOnce({}).mockResolvedValueOnce({ enabled: true, summary: { text: 'Updated' } });
   const { host, unmount } = await mount();
   expect(host.textContent).toContain('New messages since this summary');
-  await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Refresh')!.click());
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Refresh summary"]')!.click());
   expect(summary).toHaveBeenCalledWith('s1', true);
   expect(host.textContent).toContain('Updated');
   unmount();
@@ -360,12 +371,33 @@ function reviewActions(host: HTMLElement, scope: string) {
   return Array.from(host.querySelectorAll(`[role="group"][aria-label="${scope} review"] button`), b => b.textContent);
 }
 
+function noteAction(host: HTMLElement, name: string) {
+  return [...host.querySelectorAll<HTMLButtonElement>('.ctx-sec[aria-label="Session memory"] li button')]
+    .find(b => b.textContent?.startsWith(name))!;
+}
+
+it('keeps model actions in their sections and disables them during a run', async () => {
+  const enabled = { enabled: true, personal: true };
+  summary.mockResolvedValueOnce(enabled).mockResolvedValueOnce(enabled);
+  notes.mockResolvedValueOnce(enabled).mockResolvedValueOnce(enabled);
+  const { host, render, unmount } = await mount();
+  expect(host.querySelector('button[aria-label="Summarize"]')?.textContent).toBe('');
+  expect(host.textContent).toContain('Sends recent messages to the model.');
+  expect(noteAction(host, 'Organize session notes').textContent).toContain('new messages and session notes');
+  expect(noteAction(host, 'Suggest personal preferences').textContent).toContain('your new messages and personal memory');
+  await render('s1', true);
+  expect(host.querySelector<HTMLButtonElement>('button[aria-label="Summarize"]')!.disabled).toBe(true);
+  expect(noteAction(host, 'Organize session notes').disabled).toBe(true);
+  expect(noteAction(host, 'Suggest personal preferences').disabled).toBe(true);
+  unmount();
+});
+
 it('shows the proposed diff before sending a session note decision', async () => {
   const pending = { enabled: true, proposal: { id: 'proposal', preview: { path: 'session/notes.md', after: 'Keep this decision' } } };
   notes.mockResolvedValueOnce({ enabled: true }).mockResolvedValueOnce(pending).mockResolvedValueOnce(pending);
   const { host, unmount } = await mount();
   const click = async (name: string) => act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === name)!.click());
-  await click('Organize session notes');
+  await act(async () => noteAction(host, 'Organize session notes').click());
   expect(host.textContent).toContain('Keep this decision');
   expect(reviewActions(host, 'Session notes')).toEqual(['Save notes', 'Discard']);
   expect(decideNotes).not.toHaveBeenCalled();
@@ -380,7 +412,7 @@ it('explains a refused notes file without carrying the notice to a different cha
   notes.mockResolvedValueOnce(enabled).mockRejectedValueOnce(Object.assign(new Error(message), { status: 400 }))
     .mockResolvedValueOnce(enabled).mockResolvedValueOnce(enabled);
   const { host, render, unmount } = await mount();
-  await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Organize session notes')!.click());
+  await act(async () => noteAction(host, 'Organize session notes').click());
   expect(host.textContent).toContain(message);
   await render('s2', false);
   expect(host.textContent).not.toContain(message);
@@ -414,7 +446,7 @@ it('distinguishes a disabled personal grant and a current checkpoint', async () 
     .mockResolvedValueOnce({ enabled: true, personal: true });
   const { host, unmount } = await mount();
   expect(host.textContent).not.toContain('Suggest personal preferences');
-  await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Organize session notes')!.click());
+  await act(async () => noteAction(host, 'Organize session notes').click());
   expect(host.textContent).toContain('No new messages to review');
   expect(host.textContent).toContain('Suggest personal preferences');
   unmount();

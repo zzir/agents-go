@@ -199,16 +199,28 @@ func (i *RunItem) FunctionCall() FunctionToolCall {
 
 // CallID ties a tool call to its output, read from whichever form the item carries.
 func (i *RunItem) CallID() string {
-	if i.RawInput != nil {
-		if fco := i.RawInput.OfFunctionCallOutput; fco != nil {
-			return fco.CallID.Value
+	id, _, _ := runItemCallID(i)
+	return id
+}
+
+// Persistence, resume and callers must pair the same calls in either wire form.
+func runItemCallID(it *RunItem) (id string, isCall, isOutput bool) {
+	if in := it.RawInput; in != nil {
+		if call := in.OfFunctionCall; call != nil {
+			return call.CallID, true, false
 		}
-		return ""
+		if out := in.OfFunctionCallOutput; out != nil {
+			return out.CallID.Value, false, true
+		}
+	} else if raw := it.Raw; raw != nil {
+		switch raw.Type {
+		case "function_call":
+			return raw.CallID, true, false
+		case "function_call_output":
+			return raw.CallID, false, true
+		}
 	}
-	if i.Raw != nil {
-		return i.Raw.AsFunctionCall().CallID
-	}
-	return ""
+	return "", false, false
 }
 
 // NewModelItem builds an item for something the model produced, for tests

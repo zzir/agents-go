@@ -68,6 +68,11 @@ func TestChatRequestAndReplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if it.OfReasoning != nil {
+			if fields, err := sanitizeConversationItem(raw); err != nil || fields != nil {
+				t.Errorf("foreign reasoning in conversations, keep=%v err=%v", fields != nil, err)
+			}
+		}
 		req.Input = append(req.Input, mustItem(t, string(raw)))
 	}
 	for _, it := range in {
@@ -91,9 +96,6 @@ func TestChatRequestAndReplay(t *testing.T) {
 	native := responsesInput(req.Input)
 	if len(native) != len(req.Input)-1 || req.Input[1].OfReasoning == nil {
 		t.Fatal("Responses must drop Chat reasoning without changing stored history")
-	}
-	if _, keep, err := sanitizeConversationItem(in[0]); err != nil || keep {
-		t.Errorf("foreign reasoning in conversations, keep=%v err=%v", keep, err)
 	}
 }
 

@@ -1,5 +1,26 @@
-import { type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { FormControl, SegmentedControl } from '@primer/react';
+
+export function useFormDraft<T extends object>(initial: T | (() => T)) {
+  const [form, setForm] = useState(initial);
+  const set = <K extends keyof T>(key: K, value: T[K]) => setForm(prev => ({ ...prev, [key]: value }));
+  return { form, set, setForm };
+}
+
+export function hasID<T extends { id?: string }>(row: T): row is T & { id: string } {
+  return !!row.id;
+}
+
+// toggleListEntry adds or removes one name, keeping the rest in place.
+export function toggleListEntry(list: string[], name: string, on: boolean): string[] {
+  return on ? (list.includes(name) ? list : [...list, name]) : list.filter(t => t !== name);
+}
+
+// danglingRefs returns the selected IDs no longer eligible in this form (invariant 13).
+export function danglingRefs(selected: string[], visibleIds: string[]): string[] {
+  const known = new Set(visibleIds);
+  return selected.filter(id => !known.has(id));
+}
 
 // Reveal every enclosing group before focusing, including nested advanced settings.
 export function focusField(input: HTMLElement | null | undefined) {
@@ -40,7 +61,7 @@ export function seg(
   // Long labels need the same narrow dropdown as a row of five options.
   const variant = layout ?? (options.length > 4 ? ({ narrow: 'dropdown' } as const) : undefined);
   return fc(label, (
-    <SegmentedControl aria-label={label} size="small" variant={variant}>
+    <SegmentedControl aria-label={label} variant={variant}>
       {options.map(([v, text]) => (
         <SegmentedControl.Button key={v} selected={value === v} onClick={() => onChange(v)}>
           {text}

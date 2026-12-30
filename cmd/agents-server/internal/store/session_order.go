@@ -163,14 +163,20 @@ func (s *SessionStore) QueueOrder(ctx context.Context, o *SessionOrder, name str
 	})
 }
 
-// Orders returns just the oldest instruction per session in global FIFO order.
-func (s *SessionStore) Orders(ctx context.Context) ([]SessionOrder, error) {
+// Orders returns the oldest instruction for one session. Only the startup
+// sweep passes an empty ID to read every session's head in FIFO order.
+func (s *SessionStore) Orders(ctx context.Context, sessionID string) ([]SessionOrder, error) {
 	var rows []SessionOrder
-	older := s.db.NewSelect().TableExpr("session_orders AS prev").ColumnExpr("1").
-		Where("prev.session_id = so.session_id").
-		Where("(prev.created_at, prev.id) < (so.created_at, so.id)")
-	err := s.db.NewSelect().Model(&rows).Where("NOT EXISTS (?)", older).
-		OrderExpr("created_at, id").Scan(ctx)
+	q := s.db.NewSelect().Model(&rows).OrderExpr("created_at, id")
+	if sessionID != "" {
+		q = q.Where("session_id = ?", sessionID).Limit(1)
+	} else {
+		older := s.db.NewSelect().TableExpr("session_orders AS prev").ColumnExpr("1").
+			Where("prev.session_id = so.session_id").
+			Where("(prev.created_at, prev.id) < (so.created_at, so.id)")
+		q = q.Where("NOT EXISTS (?)", older)
+	}
+	err := q.Scan(ctx)
 	return rows, err
 }
 

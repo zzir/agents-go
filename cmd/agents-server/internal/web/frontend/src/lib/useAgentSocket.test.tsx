@@ -100,7 +100,7 @@ async function mount(active: () => string | null) {
   const events: SessionEvents = { activeSession: active, onDetailsChanged: vi.fn(), onTitleUpdated: vi.fn(), onWorkspaceBound: vi.fn(), onStatus: vi.fn() };
   let hook!: ReturnType<typeof useAgentSocket>;
   const getSession = (sid: string | null) => (sid && store[sid]) || defaultSS();
-  function Probe() { hook = useAgentSocket({ updateSS, getSession }, events, drafts); return null; }
+  function Probe() { hook = useAgentSocket({ updateSS, getSession, onEvict: vi.fn() }, events, drafts); return null; }
   const root = createRoot(document.createElement('div'));
   await act(async () => { root.render(<Probe />); });
   const sock = () => FakeSocket.instances[FakeSocket.instances.length - 1];
@@ -153,6 +153,88 @@ it('renders only the selected snapshot while preserving background output for na
   act(() => sessions.removeSession(S2));
   expect(host.textContent).toBe('');
   act(() => root.unmount());
+});
+
+it('bounds background completions without dropping live work, queues, decisions or branch fences', async () => {
+  const root = createRoot(document.createElement('div'));
+  let state!: ReturnType<typeof useSessionState>;
+  function Probe() { state = useSessionState('selected'); return null; }
+  await act(async () => root.render(<Probe />));
+  act(() => {
+    const put = (sid: string, patch: Partial<SessionState>) => state.updateSS(sid, s => ({ ...s, loaded: true, ...patch }));
+    put('selected', {});
+    put('live', { running: true, liveRunId: RUN, streaming: 'partial' });
+    put('queue', { queued: [{ clientMsgId: 'msg', runId: RUN, text: 'unread', queue: 'steer' }] });
+    put('branch', { branchPending: { leaf: 'other' } });
+    put('blocked', { messages: [{ role: 'turn', parts: [{ type: 'error', content: 'blocked', code: ERR.guardrailTripwire }] }] });
+    put('task', { tasks: { t: { taskId: 't', label: 'worker', status: 'input_required' } } });
+    put('pause', { messages: [{ role: 'turn', parts: [{ type: 'tools', toolCalls: [{
+      tool_call_id: 'c', tool_name: 'exec_command', arguments: '{}', status: null, needs_approval: true, output: null,
+    }] }] }] });
+    for (let i = 0; i < 50; i++) put('done-' + i, {});
+  });
+  for (const id of ['selected', 'live', 'queue', 'task', 'branch', 'pause', 'blocked', 'done-49']) {
+    expect(state.getSession(id).loaded, id).toBe(true);
+  }
+  expect(state.getSession('done-0').loaded).toBe(false);
+  await act(async () => root.unmount());
+});
+
+it('keeps eight idle conversations, fences stale pages and restores evicted history on demand', async () => {
+  const root = createRoot(document.createElement('div'));
+  let state!: ReturnType<typeof useSessionState>;
+  let socket!: ReturnType<typeof useAgentSocket>;
+  function Probe({ sid }: { sid: string }) {
+    state = useSessionState(sid);
+    socket = useAgentSocket(state, {
+      activeSession: () => sid, onTitleUpdated: vi.fn(), onWorkspaceBound: vi.fn(), onStatus: vi.fn(),
+    }, drafts);
+    return null;
+  }
+  const visit = async (sid: string) => {
+    await act(async () => root.render(<Probe sid={sid} />));
+    await act(async () => socket.loadSession(sid));
+  };
+  const { messagePage, tasks, traces } = apiMock.sessions;
+  messagePage.mockImplementation(async sid => ({
+    entries: Array.from({ length: 50 }, (_, i) => userRow(sid + i, 'x'.repeat(1024))),
+    before: 'older', after: 'latest',
+  }));
+  let finish!: () => void;
+  try {
+    drafts.saveDraft('chat-0', 'unsent');
+    traces.mockResolvedValueOnce([{ kind: 'span', run_id: RUN, span_id: 'span', data: '{"input":"expanded"}' }]);
+    tasks.mockResolvedValueOnce([{ task_id: 'done', status: 'completed', attempt: 1 }]);
+    await visit('chat-0');
+    expect(state.currentSS.traceRuns[RUN]).toHaveLength(1);
+    expect(state.currentSS.tasks.done.status).toBe('completed');
+    messagePage.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ entries: [userRow('late', 'stale')], after: 'stale' });
+    }));
+    act(() => { void socket.loadEarlier('chat-0'); });
+    const ids = Array.from({ length: 100 }, (_, i) => 'chat-' + i);
+    for (const sid of ids.slice(1)) await visit(sid);
+    const cached = ids.map(state.getSession);
+    expect(cached.reduce((n, s) => n + s.entries.length, 0)).toBe(450);
+    expect(cached.reduce((n, s) => n + s.messages.length, 0)).toBe(450);
+    expect(cached[0]).toEqual(defaultSS());
+    await visit('chat-92');
+    await visit('chat-0');
+    expect(state.getSession('chat-91')).toEqual(defaultSS());
+    expect(state.getSession('chat-92').loaded).toBe(true);
+    for (const read of [messagePage, tasks, traces]) {
+      expect(read.mock.calls.filter(([id]) => id === 'chat-92')).toHaveLength(1);
+    }
+    expect(messagePage).toHaveBeenLastCalledWith('chat-0', undefined);
+    expect(tasks).toHaveBeenCalledTimes(101);
+    expect(traces).toHaveBeenCalledTimes(101);
+    await act(async () => finish());
+    expect(state.currentSS.entries).toHaveLength(50);
+    expect(drafts.loadDraft('chat-0')).toBe('unsent');
+  } finally {
+    drafts.clearDraft('chat-0');
+    await act(async () => root.unmount());
+  }
 });
 
 describe('useAgentSocket reconnect', () => {
@@ -523,13 +605,25 @@ describe('visible conversation reads', () => {
   });
 });
 
-describe('tool progress frames', () => {
+describe('streaming frames', () => {
   const call = { run_id: RUN, tool_call_id: 'c', tool_name: 'exec_command', arguments: '{}' };
   const chunk = { run_id: RUN, call_id: 'c', delta: 'a' };
   let frame: FrameRequestCallback;
   beforeEach(() => {
     const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => { frame = cb; return 1; });
     return () => { raf.mockRestore(); };
+  });
+
+  it('skips a pending preview frame when the full item already arrived', async () => {
+    const t = await mount(() => S1);
+    const ws = t.sock();
+    ws.receive(EV.runStarted, { session_id: S1, run_id: RUN });
+    ws.receive(EV.runStep, { run_id: RUN, delta: 'draft' });
+    ws.receive(EV.runMessage, { run_id: RUN, text: 'complete' });
+    const completed = t.store[S1];
+    frame(0);
+    expect(t.store[S1]).toBe(completed);
+    await t.unmount();
   });
 
   it('writes once per run and call with all deltas and the last renderer hint', async () => {
@@ -782,6 +876,62 @@ describe('Inspector reads', () => {
 });
 
 describe('useAgentSocket session status', () => {
+  it('reloads a branch changed in another window even when both attempts are idle', async () => {
+    const t = await mount(() => S1);
+    const { messages, messagePage, approvals } = apiMock.sessions;
+    messages.mockResolvedValueOnce([userRow(S1, 'original')]);
+    await t.hook().loadSession(S1);
+    const idle = { session_id: S1, status: 'idle', pending_count: 0 };
+    await act(async () => t.sock().receive(EV.sessionStatus, idle));
+    expect(messagePage).toHaveBeenCalledTimes(1);
+    messages.mockResolvedValueOnce([userRow(S1, 'other attempt')]);
+    await act(async () => t.sock().receive(EV.sessionStatus, { ...idle, branch_leaf: 'other' }));
+    expect(t.store[S1].messages).toMatchObject([{ content: 'other attempt' }]);
+    expect(approvals).toHaveBeenCalledTimes(2);
+    expect(messagePage).toHaveBeenLastCalledWith(S1, undefined);
+    await t.unmount();
+  });
+
+  it('ignores its own branch echo but lets another move supersede a slow read', async () => {
+    const t = await mount(() => S1);
+    const { messages } = apiMock.sessions;
+    const signal = (leaf: string) => t.sock().receive(EV.sessionStatus, {
+      session_id: S1, status: 'idle', pending_count: 0, branch_leaf: leaf,
+    });
+    let finish!: (rows: unknown[]) => void;
+    messages.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const loading = t.hook().reloadSession(S1, 'mine');
+    signal('mine');
+    expect(messages).toHaveBeenCalledTimes(1);
+    messages.mockResolvedValueOnce([userRow(S1, 'theirs')]);
+    await act(async () => signal('theirs'));
+    finish([userRow(S1, 'mine')]);
+    await loading;
+    expect(t.store[S1].messages).toMatchObject([{ content: 'theirs' }]);
+    await t.unmount();
+  });
+
+  it('defers a branch change while hidden and keeps the draft blocked through a failed reload until retry', async () => {
+    const t = await mount(() => S1);
+    const { messages, approvals } = apiMock.sessions;
+    messages.mockResolvedValueOnce([userRow(S1, 'previous attempt')]);
+    await t.hook().loadSession(S1);
+    visibility = 'hidden';
+    t.sock().receive(EV.sessionStatus, { session_id: S1, status: 'requires_action', pending_count: 1, branch_leaf: 'other' });
+    expect(messages).toHaveBeenCalledTimes(1);
+    expect(t.store[S1].branchPending).toEqual({ leaf: 'other' });
+    approvals.mockRejectedValueOnce(new Error('offline'));
+    visibility = 'visible';
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    expect(t.store[S1]).toMatchObject({ branchPending: { leaf: 'other' }, loadError: 'offline' });
+    messages.mockResolvedValueOnce([userRow(S1, 'new attempt')]);
+    await t.hook().loadSession(S1);
+    expect(t.store[S1].messages).toMatchObject([{ content: 'new attempt' }]);
+    expect(t.store[S1].branchPending).toBeFalsy();
+    expect(t.store[S1].loadError).toBeUndefined();
+    await t.unmount();
+  });
+
   it('retires a restored requester card on expiry without a live run subscription', async () => {
     const t = await mount(() => S1);
     apiMock.sessions.approvals.mockResolvedValueOnce([{ run_id: RUN, tool_calls: [{
@@ -825,6 +975,16 @@ describe('useAgentSocket session status', () => {
 describe('useAgentSocket queued input', () => {
   const queued = (clientMsgId: string, text: string, queue: 'steer' | 'follow_up') => ({ clientMsgId, runId: RUN, text, queue });
   const roles = (s: SessionState) => s.messages.map(m => m.role + ('content' in m && m.content ? ':' + m.content : ''));
+
+  it('uses the session queue when appending and withdrawing inputs', async () => {
+    const t = await mount(() => S1);
+    t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN });
+    t.store[S1].queued = [queued('c1', 'first', 'steer')];
+    t.hook().queueInput(S1, queued('c2', 'second', 'follow_up'));
+    expect(t.hook().dropQueued(S1, 'c1')).toBe(true);
+    expect(t.store[S1].queued).toEqual([queued('c2', 'second', 'follow_up')]);
+    await t.unmount();
+  });
 
   // The run reads one queue in arrival order, but each kind at its own point:
   // a follow-up queued first is still waiting when a later steer is read. So
@@ -1259,6 +1419,25 @@ describe('paged conversation reads', () => {
     expect(messagePage).toHaveBeenLastCalledWith(S1, undefined);
     expect(t.store[S1].entries).toEqual([row('other')]);
     expect(t.store[S1].earlierError).toBeUndefined();
+    await t.unmount();
+  });
+
+  it('discards a late prepend when an amendment resets the same page boundary', async () => {
+    let finish!: (page: typeof earlier) => void;
+    messagePage.mockResolvedValueOnce(recent)
+      .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ ...recent, reset: true, after: 'amendment' })
+      .mockResolvedValueOnce({ entries: [row('updated')], after: 'old-tail' });
+    const t = await mount(() => S1);
+    await t.hook().loadSession(S1);
+    const stale = t.hook().loadEarlier(S1);
+    t.sock().receive(EV.runStarted, { run_id: RUN, session_id: S1, input: 'q' });
+    await act(async () => t.sock().receive(EV.runOutput, { run_id: RUN }));
+    expect(t.store[S1]).toMatchObject({ before: 'edge', after: 'amendment', loadingEarlier: false });
+    const fresh = t.hook().loadEarlier(S1);
+    finish(earlier);
+    await Promise.all([stale, fresh]);
+    expect(t.store[S1].entries).toEqual([row('updated'), row('recent')]);
     await t.unmount();
   });
 

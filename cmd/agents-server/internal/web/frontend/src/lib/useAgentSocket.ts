@@ -4,7 +4,7 @@ import { EV, ERR, TASK_KIND_WORKFLOW, type ChatRunRequest, type PendingCall, typ
 import { type DisplayExtra, type ToolCall } from '@/lib/timeline';
 import {
   ensureLiveTurn, appendInjected, appendMessageItem, appendReasoningItem, finalizeTurn,
-  appendErrorPart, appendCancelledPart, appendToolCall, applyToolResult, syncTaskCard, appendToolProgress, appendHandoffPart, resolvePendingApprovals, supersedePendingApprovals,
+  appendErrorPart, appendCancelledPart, appendToolCall, applyToolResult, appendToolProgress, appendHandoffPart, resolvePendingApprovals, supersedePendingApprovals,
   TERMINAL_TASK_STATUSES,
 } from '@/lib/streamReducer';
 import { clearToken } from '@/lib/api';
@@ -16,7 +16,7 @@ import { toast } from '@/lib/toast';
 import { putBackInComposer } from '@/lib/composer';
 import type { Drafts } from '@/lib/drafts';
 import { ME_RELOAD } from '@/lib/me';
-import type { TaskWatch, ToolProgress } from './taskEvents';
+import { syncTaskMessages, type TaskWatch, type ToolProgress } from './taskEvents';
 import { traceEventFromLive, type TraceSpanEvent } from './traceRows';
 import type { QueuedInput, UpdateSSFn, useSessionState } from './useSessionState';
 import { useTaskRouter } from './useTaskRouter';
@@ -35,8 +35,18 @@ export interface SessionEvents {
   onStatus: (status: SessionStatusEvent | null) => void;
 }
 
+// Replay and resume retain the run's item IDs and gap cursor until it ends.
+interface ChatRun {
+  sid: string;
+  streaming: string;
+  reasoning: string;
+  muted: boolean;
+  seen: Set<string>;
+  gap?: GapResync;
+}
+
 export function useAgentSocket(
-  { updateSS: updateSSRaw, getSession }: Pick<ReturnType<typeof useSessionState>, 'updateSS' | 'getSession'>,
+  { updateSS: updateSSRaw, getSession, onEvict }: Pick<ReturnType<typeof useSessionState>, 'updateSS' | 'getSession' | 'onEvict'>,
   events: SessionEvents, drafts: Drafts,
 ) {
   const wsRef = useRef<WSClient | null>(null);
@@ -75,43 +85,23 @@ export function useAgentSocket(
     if (deletedRef.current.has(sid)) return;
     updateSSRaw(sid, fn);
   }, [updateSSRaw]);
-  const runMapRef = useRef<Record<string, string>>({});
+  const runs = useRef(new Map<string, ChatRun>()).current;
   const sessionRunRef = useRef<Record<string, string>>({});
-  const streamBufsRef = useRef<Record<string, string>>({});
-  const reasoningBufsRef = useRef<Record<string, string>>({});
-  // Runs whose delta preview was dropped for a replay (gap resync, reconnect):
-  // deltas are ignored until the next complete item, since the envelope carries
-  // no sequence number to tell a replayed delta from a fresh one.
-  const mutedRunsRef = useRef<Set<string>>(new Set());
-  // Per-run ids of completed message/reasoning items already folded in: hub replays
-  // re-deliver them, and deduping by id (not text) keeps a genuinely repeated message.
-  const appendedItemsRef = useRef<Record<string, Set<string>>>({});
-  // Each run's last resync after a gap (see the run.gap handler): when, and
-  // from which cursor, so a range the ring has evicted is asked for once.
-  const gapResyncRef = useRef<Record<string, GapResync>>({});
   const {
     changes, deferred, deferDetails, forgetReads, loadTimeline, loadSession, reloadSession, loadTasks, loadTraces, loadSpanPayload, loadEarlier,
-  } = useSessionReads(updateSS, getSession, events.activeSession(), eventsRef, runMapRef, deletedRef);
+  } = useSessionReads(updateSS, getSession, events.activeSession(), eventsRef, runs, deletedRef);
+  useEffect(() => onEvict(forgetReads), [onEvict, forgetReads]);
 
-  // The queued inputs per session: the ref is what the event handlers read
-  // and write at once; SessionState.queued mirrors it for the view.
-  const queuedRef = useRef<Record<string, QueuedInput[]>>({});
-  const setQueued = useCallback((sid: string, next: QueuedInput[]) => {
-    queuedRef.current[sid] = next;
-    updateSS(sid, s => ({ ...s, queued: next }));
-  }, [updateSS]);
   const queueInput = useCallback((sid: string, item: QueuedInput) => {
-    setQueued(sid, [...(queuedRef.current[sid] || []), item]);
-  }, [setQueued]);
-  // dropQueued withdraws one queued input; false when the run already read it
-  // or its end already returned it.
+    updateSS(sid, s => ({ ...s, queued: [...s.queued, item] }));
+  }, [updateSS]);
   const dropQueued = useCallback((sid: string, clientMsgId: string): boolean => {
-    const cur = queuedRef.current[sid] || [];
-    const next = cur.filter(q => q.clientMsgId !== clientMsgId);
-    if (next.length === cur.length) return false;
-    setQueued(sid, next);
+    const current = getSession(sid).queued;
+    const queued = current.filter(q => q.clientMsgId !== clientMsgId);
+    if (queued.length === current.length) return false;
+    updateSS(sid, s => ({ ...s, queued }));
     return true;
-  }, [setQueued]);
+  }, [getSession, updateSS]);
 
   // Coalesce streaming updates to one render per animation frame. Each
   // handler buffers its deltas before scheduling the flush.
@@ -131,20 +121,16 @@ export function useAgentSocket(
 
   const { tasks, refreshTask, watchTask, unwatchTask } = useTaskRouter({
     updateSS, scheduleFrame,
-    sessionOfRun: runId => runMapRef.current[runId],
+    sessionOfRun: runId => runs.get(runId)?.sid,
     isDeleted: sid => deletedRef.current.has(sid),
   }, deferDetails);
 
   const forgetRun = useCallback((runId: string) => {
-    const sid = runMapRef.current[runId];
-    delete streamBufsRef.current[runId];
-    delete reasoningBufsRef.current[runId];
-    delete appendedItemsRef.current[runId];
-    delete gapResyncRef.current[runId];
-    delete runMapRef.current[runId];
-    mutedRunsRef.current.delete(runId);
-    if (sid && sessionRunRef.current[sid] === runId) delete sessionRunRef.current[sid];
-  }, []);
+    const run = runs.get(runId);
+    runs.delete(runId);
+    if (run && sessionRunRef.current[run.sid] === runId) delete sessionRunRef.current[run.sid];
+    return run;
+  }, [runs]);
 
   // deleteSession forgets a session the server deleted: its load marks and
   // every run still routed to it, so the cascade's own late terminal events
@@ -152,14 +138,11 @@ export function useAgentSocket(
   const deleteSession = useCallback((deletedId: string) => {
     deletedRef.current.add(deletedId);
     forgetReads(deletedId);
-    for (const [runId, sid] of Object.entries(runMapRef.current)) {
-      if (sid !== deletedId) continue;
-      forgetRun(runId);
+    for (const [runId, run] of runs) {
+      if (run.sid === deletedId) forgetRun(runId);
     }
-    delete sessionRunRef.current[deletedId];
-    delete queuedRef.current[deletedId];
     tasks.forgetSession(deletedId);
-  }, [forgetReads, forgetRun, tasks]);
+  }, [forgetReads, forgetRun, runs, tasks]);
 
   useEffect(() => {
     const ws = new WSClient();
@@ -188,7 +171,7 @@ export function useAgentSocket(
         if (batch.watch !== tasks.watching(runId)) continue;
         for (const p of batch.calls.values()) {
           if (tasks.toolProgress(p)) continue;
-          const sid = runMapRef.current[runId];
+          const sid = runs.get(runId)?.sid;
           if (!sid) continue;
           updateSS(sid, s => {
             if (s.liveRunId !== runId) return s;
@@ -210,35 +193,33 @@ export function useAgentSocket(
       }
     };
 
-    // dropRunRefs clears a terminal run's routing bookkeeping (safe no-ops for
-    // refs it never acquired).
-    const dropRunRefs = (runId: string) => {
+    const finishRun = (runId: string) => {
       progress.delete(runId);
-      forgetRun(runId);
+      return forgetRun(runId);
     };
 
     // putBackUnread returns what was queued on an ended run and never read to
     // the box it was typed in — nothing a person typed is dropped silently.
     const putBackUnread = (sid: string, runId: string) => {
-      const all = queuedRef.current[sid] || [];
+      const all = getSession(sid).queued;
       const unread = all.filter(q => q.runId === runId);
       if (unread.length === 0) return;
-      setQueued(sid, all.filter(q => q.runId !== runId));
+      updateSS(sid, s => ({ ...s, queued: all.filter(q => q.runId !== runId) }));
       putBackInComposer(drafts, sid, unread.map(q => q.text).join('\n'));
       toast.info('Unread queued messages were put back');
     };
 
     // A reconnect attaches to the current run and can replay its predecessor
     // concurrently. The older subscription only settles its own queued input.
-    const currentSession = (runId: string) => {
-      const sid = runMapRef.current[runId];
-      return sid && sessionRunRef.current[sid] === runId ? sid : undefined;
+    const currentRun = (runId: string) => {
+      const run = runs.get(runId);
+      return run && sessionRunRef.current[run.sid] === runId ? run : undefined;
     };
     const finishPrevious = (runId: string) => {
-      const sid = runMapRef.current[runId];
-      if (!sid || currentSession(runId)) return false;
-      dropRunRefs(runId);
-      putBackUnread(sid, runId);
+      const run = runs.get(runId);
+      if (!run || currentRun(runId)) return false;
+      finishRun(runId);
+      putBackUnread(run.sid, runId);
       return true;
     };
 
@@ -247,11 +228,11 @@ export function useAgentSocket(
     // until the hub swaps it, so a gap resync also mutes deltas.
     const resubscribe = (runId: string, fromSeq?: number, mute = true) => {
       ws.send(EV.runSubscribe, fromSeq === undefined ? { run_id: runId } : { run_id: runId, from_seq: fromSeq });
-      streamBufsRef.current[runId] = '';
-      reasoningBufsRef.current[runId] = '';
-      if (mute) mutedRunsRef.current.add(runId);
-      const sid = runMapRef.current[runId];
-      if (sid) updateSS(sid, s => (s.streaming || s.reasoning ? { ...s, streaming: '', reasoning: '' } : s));
+      const run = runs.get(runId);
+      if (!run) return;
+      run.streaming = run.reasoning = '';
+      if (mute) run.muted = true;
+      updateSS(run.sid, s => (s.streaming || s.reasoning ? { ...s, streaming: '', reasoning: '' } : s));
     };
 
     ws.on(EV.runStarted, (p: RunStartedEvent) => {
@@ -260,15 +241,12 @@ export function useAgentSocket(
       if (p.origin === 'im') changed({ session_id: p.session_id });
       const sid = p.session_id;
       if (!sid || deletedRef.current.has(sid)) return;
-      if (runMapRef.current[p.run_id] && !currentSession(p.run_id)) return;
+      const previous = currentRun(p.run_id);
+      if (!previous && runs.has(p.run_id)) return;
       if (p.input_id && (p.origin !== 'im' || p.source === 'workbench')) pending.get(p.input_id)?.(true, sid);
       changes.started(sid);
-      runMapRef.current[p.run_id] = sid;
+      runs.set(p.run_id, { ...(previous ?? { sid, muted: false, seen: new Set<string>() }), streaming: '', reasoning: '' });
       sessionRunRef.current[sid] = p.run_id;
-      streamBufsRef.current[p.run_id] = '';
-      reasoningBufsRef.current[p.run_id] = '';
-      // Keep the dedup set across a replay/resume of the same run id.
-      if (!appendedItemsRef.current[p.run_id]) appendedItemsRef.current[p.run_id] = new Set();
       // A live turn can precede the first history read on a watching tab.
       updateSS(sid, s => {
         // A hub replay re-delivers run.started (the reducer returns null); a
@@ -295,46 +273,44 @@ export function useAgentSocket(
 
     // A complete item replaces its preview. Replay dedupes by id, falling back
     // to text only for providers that send no item id.
-    function stream(field: 'streaming' | 'reasoning', buffers: Record<string, string>) {
+    function stream(field: 'streaming' | 'reasoning') {
       const step = field === 'streaming' ? tasks.step : tasks.reasoning;
       const complete = field === 'streaming' ? tasks.message : tasks.reasoningItem;
       const append = field === 'streaming' ? appendMessageItem : appendReasoningItem;
       ws.on(field === 'streaming' ? EV.runStep : EV.runReasoning, (p: { run_id: string; delta: string }) => {
         if (step(p)) return;
-        const sid = currentSession(p.run_id);
-        if (!sid || mutedRunsRef.current.has(p.run_id)) return;
-        buffers[p.run_id] = (buffers[p.run_id] || '') + p.delta;
+        const run = currentRun(p.run_id);
+        if (!run || run.muted) return;
+        run[field] += p.delta;
         scheduleFrame(field + ':' + p.run_id, () => {
-          const buf = buffers[p.run_id];
-          if (buf !== undefined && currentSession(p.run_id)) updateSS(sid, s => ({ ...s, [field]: buf }));
+          if (!run[field] || currentRun(p.run_id) !== run) return;
+          updateSS(run.sid, s => s.liveRunId === p.run_id && s[field] !== run[field] ? { ...s, [field]: run[field] } : s);
         });
       });
       ws.on(field === 'streaming' ? EV.runMessage : EV.runReasoningItem, (p: { run_id: string; text: string; item_id?: string }) => {
         if (complete(p)) return;
-        const sid = currentSession(p.run_id);
-        if (!sid || !p.text) return;
-        mutedRunsRef.current.delete(p.run_id);
-        buffers[p.run_id] = '';
-        const seen = appendedItemsRef.current[p.run_id] ??= new Set();
-        const replayed = p.item_id && seen.has(p.item_id);
-        if (p.item_id) seen.add(p.item_id);
-        updateSS(sid, s => ({
+        const run = currentRun(p.run_id);
+        if (!run || !p.text) return;
+        run.muted = false;
+        run[field] = '';
+        const replayed = p.item_id && run.seen.has(p.item_id);
+        if (p.item_id) run.seen.add(p.item_id);
+        updateSS(run.sid, s => ({
           ...s, [field]: '',
           messages: replayed ? s.messages : append(s.messages, p.text, !p.item_id) ?? s.messages,
         }));
       });
     }
-    stream('streaming', streamBufsRef.current);
-    stream('reasoning', reasoningBufsRef.current);
+    stream('streaming');
+    stream('reasoning');
 
     ws.on(EV.runOutput, (p: { run_id: string; final_output?: string }) => {
-      if (tasks.output(p)) { dropRunRefs(p.run_id); return; }
+      if (tasks.output(p)) { finishRun(p.run_id); return; }
       if (finishPrevious(p.run_id)) return;
-      const sid = runMapRef.current[p.run_id];
-      if (!sid) return;
-      const text = p.final_output || streamBufsRef.current[p.run_id] || '';
-      const thinking = reasoningBufsRef.current[p.run_id] || '';
-      dropRunRefs(p.run_id);
+      const run = finishRun(p.run_id);
+      if (!run) return;
+      const { sid, reasoning: thinking } = run;
+      const text = p.final_output || run.streaming;
       updateSS(sid, s => {
         // IM settlement can replace or withhold a terminal answer. Its committed
         // text arrives with im.changed, after run.output and the tool events.
@@ -354,20 +330,15 @@ export function useAgentSocket(
     // user message, a new turn follows (invariant 16). This tab's oldest queued
     // input with that text leaves the queue. IM inputs match their unique ID.
     ws.on(EV.runInjected, (p: { input_id?: string; run_id: string; input: string; index: number }) => {
-      const sid = runMapRef.current[p.run_id];
-      if (!sid) return;
-      const seen = appendedItemsRef.current[p.run_id] || (appendedItemsRef.current[p.run_id] = new Set());
-      if (seen.has('inj:' + p.index)) return;
-      seen.add('inj:' + p.index);
-      if (p.input_id) invalidate('im:history:' + sid);
-      streamBufsRef.current[p.run_id] = '';
-      reasoningBufsRef.current[p.run_id] = '';
-      const all = queuedRef.current[sid] || [];
-      const at = all.findIndex(q => q.runId === p.run_id && (p.input_id ? q.clientMsgId === p.input_id : q.text === p.input));
-      if (at >= 0) queuedRef.current[sid] = [...all.slice(0, at), ...all.slice(at + 1)];
-      const queued = queuedRef.current[sid] || [];
-      updateSS(sid, s => {
-        if (s.liveRunId !== p.run_id) return { ...s, queued };
+      const run = runs.get(p.run_id);
+      if (!run || run.seen.has('inj:' + p.index)) return;
+      run.seen.add('inj:' + p.index);
+      if (p.input_id) invalidate('im:history:' + run.sid);
+      run.streaming = run.reasoning = '';
+      updateSS(run.sid, s => {
+        const at = s.queued.findIndex(q => q.runId === p.run_id && (p.input_id ? q.clientMsgId === p.input_id : q.text === p.input));
+        const queued = at < 0 ? s.queued : [...s.queued.slice(0, at), ...s.queued.slice(at + 1)];
+        if (s.liveRunId !== p.run_id) return at < 0 ? s : { ...s, queued };
         const msgs = appendInjected(s.messages, p.run_id, p.input, p.index);
         return { ...s, messages: msgs || s.messages, queued, streaming: '', reasoning: '' };
       });
@@ -380,13 +351,13 @@ export function useAgentSocket(
         toast.error(p.message || 'Message not sent');
         return;
       }
-      if (p.run_id && tasks.error({ run_id: p.run_id, message: p.message })) { dropRunRefs(p.run_id); return; }
+      if (p.run_id && tasks.error({ run_id: p.run_id, message: p.message })) { finishRun(p.run_id); return; }
       // An approve/reject the server refused: the optimistic card status was
       // never rolled back, so rebuild the paused turn from the durable approval
       // row. A refusal with no ids means the session on screen.
       if (p.code === ERR.approvalFailed) {
         toast.error(p.message || 'Approval failed');
-        const sid = p.session_id || (p.run_id ? runMapRef.current[p.run_id] : undefined) || eventsRef.current.activeSession();
+        const sid = p.session_id || (p.run_id ? runs.get(p.run_id)?.sid : undefined) || eventsRef.current.activeSession();
         if (sid) reloadMessages(sid);
         return;
       }
@@ -394,8 +365,7 @@ export function useAgentSocket(
       // The run we tried to resubscribe expired server-side: drop the stale
       // mapping, fall back to persisted history.
       if (p.code === ERR.runNotFound) {
-        const staleSid = p.run_id ? runMapRef.current[p.run_id] : undefined;
-        if (p.run_id) dropRunRefs(p.run_id);
+        const staleSid = p.run_id ? finishRun(p.run_id)?.sid : undefined;
         if (staleSid) {
           updateSS(staleSid, s => ({ ...s, streaming: '', reasoning: '', running: false, compacting: false, liveRunId: null }));
           if (p.run_id) putBackUnread(staleSid, p.run_id);
@@ -404,40 +374,34 @@ export function useAgentSocket(
         return;
       }
       // Failures before run.started carry session_id instead of a mapped run id.
-      const sid = (p.run_id && runMapRef.current[p.run_id]) || p.session_id;
+      const run = p.run_id ? finishRun(p.run_id) : undefined;
+      const sid = run?.sid || p.session_id;
       if (!sid) {
         toast.error(p.message || 'Run failed');
         return;
       }
-      const rid = p.run_id || '';
-      const remaining = streamBufsRef.current[rid] || '';
-      const thinking = reasoningBufsRef.current[rid] || '';
-      dropRunRefs(rid);
-      delete sessionRunRef.current[sid];
       // A guardrail block carries the guardrail name + stage, for a distinct
       // "blocked" card.
       const errPart = p.code === ERR.guardrailTripwire
         ? { type: 'error' as const, content: p.message, code: p.code, guardrail: p.guardrail, stage: p.stage }
         : { type: 'error' as const, content: p.message, code: p.code };
       updateSS(sid, s => ({
-        ...s, messages: appendErrorPart(s.messages, errPart, thinking, remaining),
+        ...s, messages: appendErrorPart(s.messages, errPart, run?.reasoning || '', run?.streaming || ''),
         streaming: '', reasoning: '', running: false, compacting: false, liveRunId: null,
       }));
-      if (rid) putBackUnread(sid, rid);
+      if (p.run_id) putBackUnread(sid, p.run_id);
       // A guardrail block keeps its optimistic retracted-answer view, which a
       // reload would drop — invariant 17.
       if (p.code !== ERR.guardrailTripwire) reloadMessages(sid);
     });
 
     ws.on(EV.runCancelled, (p: { run_id?: string; reason?: string }) => {
-      if (p?.run_id && tasks.cancelled({ run_id: p.run_id })) { dropRunRefs(p.run_id); return; }
+      if (p?.run_id && tasks.cancelled({ run_id: p.run_id })) { finishRun(p.run_id); return; }
       const rid = p?.run_id;
       if (!rid || finishPrevious(rid)) return;
-      const sid = runMapRef.current[rid];
-      if (!sid) return;
-      const remaining = streamBufsRef.current[rid] || '';
-      const thinking = reasoningBufsRef.current[rid] || '';
-      dropRunRefs(rid);
+      const run = finishRun(rid);
+      if (!run) return;
+      const { sid, streaming: remaining, reasoning: thinking } = run;
       const reason = p.reason || 'stopped';
       // The marker shows at once rather than waiting on the reload (which the
       // next run's start can skip). A paused run's pending cards resolve to not
@@ -453,15 +417,13 @@ export function useAgentSocket(
 
     ws.on(EV.runToolCall, (p: PendingCall & { run_id: string; needs_approval?: boolean }) => {
       if (tasks.toolCall(p)) return;
-      const sid = currentSession(p.run_id);
-      if (!sid) return;
-      // A hub replay delivers the call again: it patches the existing card, and must
-      // neither flush the streamed text twice nor blank the in-flight preview.
-      const seen = appendedItemsRef.current[p.run_id] || (appendedItemsRef.current[p.run_id] = new Set());
-      const replayed = seen.has('tc:' + p.tool_call_id);
-      seen.add('tc:' + p.tool_call_id);
-      const flushed = replayed ? '' : (streamBufsRef.current[p.run_id] || '');
-      if (!replayed) streamBufsRef.current[p.run_id] = '';
+      const run = currentRun(p.run_id);
+      if (!run) return;
+      // A replay patches the card without flushing another item's preview.
+      const replayed = run.seen.has('tc:' + p.tool_call_id);
+      run.seen.add('tc:' + p.tool_call_id);
+      const flushed = replayed ? '' : run.streaming;
+      if (!replayed) run.streaming = '';
       // needs_approval is undefined, not false: a reload only marks pending
       // calls — invariant 16.
       const tc: ToolCall = {
@@ -469,7 +431,7 @@ export function useAgentSocket(
         tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments,
         command_review: p.command_review, once_only: p.once_only, requester_confirmation: p.requester_confirmation, memory_preview: p.memory_preview, needs_approval: p.needs_approval || undefined, status: null, output: null,
       };
-      updateSS(sid, s => {
+      updateSS(run.sid, s => {
         let msgs = appendToolCall(s.messages, tc, flushed);
         // The task's terminal fold may have run before this card existed
         // (parent and task runs have no cross-run ordering): fold the outcome
@@ -477,7 +439,7 @@ export function useAgentSocket(
         if (msgs) {
           for (const t of Object.values(s.tasks)) {
             if (t.toolCallId === p.tool_call_id && TERMINAL_TASK_STATUSES.has(t.status)) {
-              msgs = syncTaskCard(msgs, p.tool_call_id, { id: t.taskId, label: t.label, status: t.status, summary: t.summary, attempt: t.attempt }) ?? msgs;
+              msgs = syncTaskMessages(msgs, t);
               break;
             }
           }
@@ -488,7 +450,7 @@ export function useAgentSocket(
 
     ws.on(EV.runToolProgress, (p: ToolProgress) => {
       const watch = tasks.watching(p.run_id);
-      if (!p.delta || (!watch && !currentSession(p.run_id))) return;
+      if (!p.delta || (!watch && !currentRun(p.run_id))) return;
       let batch = progress.get(p.run_id);
       if (!batch || batch.watch !== watch) {
         batch = { watch, calls: new Map() };
@@ -514,7 +476,7 @@ export function useAgentSocket(
         batch.calls.delete(p.tool_call_id);
       }
       if (tasks.toolResult(p)) return;
-      const sid = currentSession(p.run_id);
+      const sid = currentRun(p.run_id)?.sid;
       if (!sid) return;
       updateSS(sid, s => {
         const msgs = applyToolResult(s.messages, p.tool_call_id, p.output, p);
@@ -528,12 +490,12 @@ export function useAgentSocket(
     ws.on(EV.runInterrupted, (p: { run_id: string }) => {
       progress.delete(p.run_id);
       if (tasks.interrupted(p)) return;
-      const sid = currentSession(p.run_id);
-      if (!sid) return;
+      const run = currentRun(p.run_id);
+      if (!run) return;
+      const { sid } = run;
       if (changes.interrupted(sid)) reloadMessages(sid);
-      delete streamBufsRef.current[p.run_id];
-      delete reasoningBufsRef.current[p.run_id];
-      mutedRunsRef.current.delete(p.run_id);
+      run.streaming = run.reasoning = '';
+      run.muted = false;
       updateSS(sid, s => ({
         ...s, streaming: '', reasoning: '', running: false, compacting: false,
         liveRunId: null,
@@ -544,10 +506,11 @@ export function useAgentSocket(
     // the hub replays — invariant 14. Chat runs only; a task run's inspector
     // view keeps no item ids to dedup by.
     ws.on(EV.runGap, (p: { run_id: string; dropped: number; last_good: number }) => {
-      if (!currentSession(p.run_id)) return;
+      const run = currentRun(p.run_id);
+      if (!run) return;
       const now = Date.now();
-      if (!resyncAfterGap(gapResyncRef.current[p.run_id], p.last_good, now)) return;
-      gapResyncRef.current[p.run_id] = { at: now, cursor: p.last_good };
+      if (!resyncAfterGap(run.gap, p.last_good, now)) return;
+      run.gap = { at: now, cursor: p.last_good };
       console.warn(`dropped ${p.dropped} event(s) after seq ${p.last_good}; resyncing from the hub's replay`);
       resubscribe(p.run_id, p.last_good);
     });
@@ -555,7 +518,7 @@ export function useAgentSocket(
     // Trouble the run survived; it arrives with the terminal event, so it is
     // recorded, not animated.
     ws.on(EV.runDiagnostic, (p: RunDiagnostic & { run_id: string }) => {
-      const sid = currentSession(p.run_id);
+      const sid = currentRun(p.run_id)?.sid;
       if (!sid) return;
       // A hub replay delivers it again: the same record twice is one record.
       updateSS(sid, s => s.diagnostics.some(d => d.type === p.type && d.code === p.code && d.message === p.message)
@@ -564,7 +527,7 @@ export function useAgentSocket(
     });
 
     ws.on(EV.runCompaction, (p: { run_id: string; phase: string }) => {
-      const sid = currentSession(p.run_id);
+      const sid = currentRun(p.run_id)?.sid;
       if (!sid) return;
       updateSS(sid, s => ({ ...s, compacting: p.phase === 'started' }));
     });
@@ -575,7 +538,7 @@ export function useAgentSocket(
     ws.on(EV.runHandoff, (p: { run_id: string; from: string; to?: string; from_id?: string; to_id?: string }) => {
       const handoff = { from: p.from, to: p.to || '', fromId: p.from_id, toId: p.to_id };
       if (tasks.handoff(p, handoff)) return;
-      const sid = currentSession(p.run_id);
+      const sid = currentRun(p.run_id)?.sid;
       if (!sid || !p.to) return;
       // A hub replay re-delivers run.handoff; the reducer drops a part already
       // on the turn.
@@ -588,7 +551,7 @@ export function useAgentSocket(
     ws.on(EV.traceSpan, (p: TraceSpanEvent) => {
       const ev = traceEventFromLive(p);
       if (tasks.traceSpan(p.run_id, ev)) return;
-      const sid = currentSession(p.run_id);
+      const sid = currentRun(p.run_id)?.sid;
       if (!sid) return;
       updateSS(sid, s => ({ ...s, traceRuns: { ...s.traceRuns, [p.run_id]: upsertSpan(s.traceRuns[p.run_id] || [], ev) } }));
     });
@@ -637,6 +600,12 @@ export function useAgentSocket(
     ws.on(EV.sessionStatus, (p: SessionStatusEvent) => {
       if (!p?.session_id || !p.status) return;
       eventsRef.current.onStatus(p);
+      if (p.branch_leaf) {
+        // Our POST also fetches the new path. Its echo can arrive before or during that read.
+        const pending = getSession(p.session_id).branchPending;
+        if (!pending?.moving && pending?.leaf !== p.branch_leaf) void reloadSession(p.session_id, p.branch_leaf);
+        return;
+      }
       if (deferDetails(p.session_id)) return;
       if (p.pending_count || p.live_run_id) return;
       if (changes.idle(p.session_id)) reloadMessages(p.session_id);
@@ -662,7 +631,7 @@ export function useAgentSocket(
     };
     ws.onReconnect = () => {
       window.dispatchEvent(new Event(ME_RELOAD));
-      for (const runId of Object.keys(runMapRef.current)) {
+      for (const runId of runs.keys()) {
         if (!finishPrevious(runId)) resubscribe(runId, undefined, false);
       }
       const watch = tasks.watching();
@@ -697,7 +666,7 @@ export function useAgentSocket(
       }
       rafPending.clear();
     };
-  }, [updateSS, scheduleFrame, tasks, loadTimeline, loadSession, refreshTask, setQueued, drafts, deferDetails, forgetReads, forgetRun, changes, deferred]);
+  }, [updateSS, scheduleFrame, tasks, loadTimeline, loadSession, reloadSession, getSession, refreshTask, runs, drafts, deferDetails, forgetReads, forgetRun, changes, deferred]);
 
   return { wsRef, sendRun, sessionRunRef, connected, loadSession, loadEarlier, loadTasks, loadTraces, loadSpanPayload, deleteSession, reloadSession, watchTask, unwatchTask, queueInput, dropQueued };
 }

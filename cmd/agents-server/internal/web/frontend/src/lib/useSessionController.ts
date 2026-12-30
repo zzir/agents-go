@@ -9,7 +9,7 @@ import type { Drafts } from './drafts';
 import { IM_FORK, type IMSessionSource } from './im';
 import type { SessionStatus } from './protocol';
 import { SESSION_LISTS } from './sessionPages';
-import { syncTaskCard } from './streamReducer';
+import { mergeTaskReply } from './taskEvents';
 import { toast } from './toast';
 import { useAgentSocket, type SessionEvents } from './useAgentSocket';
 import { useSessionState } from './useSessionState';
@@ -24,12 +24,17 @@ type SessionMeta = {
   imKind?: string;
   imSource?: IMSessionSource;
   derivedFrom?: string;
-  ownPending?: ApiSchemas['bridge.PendingCall'];
+  pending?: ApiSchemas['bridge.PendingCall'][];
 };
 
 type SessionActions = Pick<ChatViewActions,
   'onFork' | 'onSwitchBranch' | 'onCompact' | 'onWatchTask' | 'onUnwatchTask' | 'onPatchTask' |
   'onLoadSpan' | 'onRetryLoad' | 'onRetryTasks' | 'onLoadEarlier' | 'onLoadTraces'>;
+
+type DetailRead = { id: string; changes: Partial<SessionMeta>; generatedTitle?: string };
+
+// Match SessionStore.NameIfDefault when the hub replays an automatic title.
+const unnamed = (name?: string) => !name || name === 'New Session';
 
 // A hub remembers the selected session without subscribing to its transcript.
 export function useSessionController({ activeSession, visibleSession, setActiveSession, setActivePanel, drafts }: {
@@ -43,31 +48,36 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
   const sessionList = useRef<SessionListActions>(null);
   const activeSessionRef = useRef(activeSession);
   activeSessionRef.current = activeSession;
-  const { currentSS, getSession, updateSS, removeSession } = useSessionState(visibleSession);
+  const state = useSessionState(visibleSession);
+  const { currentSS, getSession, updateSS, removeSession } = state;
   const [details, setDetails] = useState<SessionMeta | null>(null);
   const [revision, setRevision] = useState(0);
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({});
-  const pendingGen = useRef(0);
-  const announcedBindings = useRef<Record<string, string>>({});
-  const meta = details?.id === activeSession ? details : null;
+  const detailRead = useRef<DetailRead | null>(null);
+  const meta = useMemo(() => details?.id === activeSession
+    ? { ...details, ownPending: details.pending?.find(call => !call.task_id) } : null, [details, activeSession]);
   // A socket may attach to an IM run before the session detail arrives.
   const imKind = meta?.origin === 'im' ? meta.imKind || 'thread'
     : currentSS.liveIM?.destination === 'root' ? 'schedule' : currentSS.liveIM ? 'thread' : undefined;
   const workspaceId = meta?.workspaceId;
   const binding = useMemo(() => workspaceId ? { workspaceId } : null, [workspaceId]);
 
-  const rename = useCallback((id: string, name: string) => {
-    setDetails(prev => prev?.id === id ? { ...prev, name } : prev);
+  // Keep changes made during this GET, including events before the first render.
+  const patch = useCallback(<K extends 'name' | 'workspaceId' | 'pending'>(id: string, key: K, value: SessionMeta[K]) => {
+    if (detailRead.current?.id === id) detailRead.current.changes[key] = value;
+    setDetails(prev => prev?.id === id && prev[key] !== value ? { ...prev, [key]: value } : prev);
   }, []);
+  const rename = useCallback((id: string, name: string) => patch(id, 'name', name), [patch]);
 
   const events = useMemo<SessionEvents>(() => ({
     activeSession: () => visibleSession,
     onDetailsChanged: imOnly => { if (!imOnly || imKind) setRevision(n => n + 1); },
-    onTitleUpdated: rename,
+    onTitleUpdated(id, title) {
+      if (detailRead.current?.id === id) detailRead.current.generatedTitle = title;
+      setDetails(prev => prev?.id === id && unnamed(prev.name) ? { ...prev, name: title } : prev);
+    },
     onWorkspaceBound(sid, workspaceId) {
-      // A broadcast during the detail GET takes precedence (invariant 27).
-      announcedBindings.current[sid] = workspaceId;
-      setDetails(prev => prev?.id === sid ? { ...prev, workspaceId } : prev);
+      patch(sid, 'workspaceId', workspaceId);
       invalidate('workspaces');
     },
     onStatus(st) {
@@ -77,42 +87,43 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
       });
       if (!st || st.session_id !== visibleSession) return;
       if (st.pending_count === 0) {
-        pendingGen.current++;
-        setDetails(prev => prev?.id === visibleSession && prev.ownPending ? { ...prev, ownPending: undefined } : prev);
+        patch(st.session_id, 'pending', undefined);
       } else if (document.visibilityState !== 'hidden') {
         setRevision(n => n + 1);
       }
     },
-  }), [visibleSession, imKind, rename]);
+  }), [visibleSession, imKind, patch]);
 
-  const socket = useAgentSocket({ updateSS, getSession }, events, drafts);
+  const socket = useAgentSocket(state, events, drafts);
   const { loadSession, loadEarlier, loadTasks, loadTraces, loadSpanPayload, deleteSession, reloadSession, watchTask, unwatchTask } = socket;
 
   useEffect(() => {
     setDetails(prev => prev?.id === activeSession ? prev : null);
     if (!visibleSession || document.visibilityState === 'hidden') return;
-    let cancelled = false;
+    const read: DetailRead = { id: visibleSession, changes: {} };
+    detailRead.current = read;
     const load = () => loadSession(visibleSession).catch(() => {
       if (getSession(visibleSession).messages.length) toast.error('Could not refresh the session');
     });
-    const generation = ++pendingGen.current;
     // The timeline alone cannot distinguish an unknown session from an empty one.
     api.sessions.get(visibleSession).then(s => {
-      if (cancelled) return;
+      if (detailRead.current !== read) return;
+      detailRead.current = null;
       setDetails({
-        id: visibleSession, name: s?.name || '', agentConfigId: s?.agent_config_id || '',
+        id: visibleSession, agentConfigId: s?.agent_config_id || '',
+        name: read.generatedTitle && unnamed(s?.name) ? read.generatedTitle : s?.name || '',
         hidden: s?.hidden, origin: s?.origin, imKind: s?.im_kind, imSource: s?.im_source, derivedFrom: s?.derived_from,
-        workspaceId: announcedBindings.current[visibleSession] || s?.workspace_id || '',
-        // A newer status may already have cleared this pause. A task's pause is separate.
-        ownPending: generation === pendingGen.current ? s?.pending?.find(call => !call.task_id) : undefined,
+        workspaceId: s?.workspace_id || '', pending: s?.pending,
+        ...read.changes,
       });
       void load();
     }, (e: { status?: number }) => {
-      if (cancelled) return;
+      if (detailRead.current !== read) return;
+      detailRead.current = null;
       if (e?.status === 404) setActiveSession(null);
       else void load();
     });
-    return () => { cancelled = true; };
+    return () => { detailRead.current = null; };
   }, [activeSession, visibleSession, revision, loadSession, getSession, setActiveSession]);
 
   const selectSession = useCallback((id: string | null, reveal?: 'chat' | 'im', panel: InspectorPanel = null) => {
@@ -144,7 +155,7 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
     drafts.clearSessionPrefs(id);
     setActiveSession(prev => prev === id ? null : prev);
     removeSession(id);
-    delete announcedBindings.current[id];
+    if (detailRead.current?.id === id) detailRead.current = null;
     invalidate('workspaces');
   }, [deleteSession, drafts, removeSession, setActiveSession]);
 
@@ -155,10 +166,14 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
   }, [remove]);
 
   const switchBranch = useCallback(async (sid: string, entryId: string) => {
-    const { previous_leaf } = await api.sessions.branch(sid, entryId);
-    await reloadSession(sid);
-    return previous_leaf;
-  }, [reloadSession]);
+    updateSS(sid, s => ({ ...s, branchPending: { leaf: entryId, moving: true } }));
+    try {
+      return (await api.sessions.branch(sid, entryId)).previous_leaf;
+    } finally {
+      // A lost response may still have moved the server's tip.
+      await reloadSession(sid, entryId);
+    }
+  }, [reloadSession, updateSS]);
 
   const actions = useMemo<SessionActions>(() => ({
     async onFork(messageId) {
@@ -196,15 +211,8 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
     },
     onWatchTask: watchTask,
     onUnwatchTask: unwatchTask,
-    // REST may be the only notification for a paused task stopped after restart.
-    onPatchTask(sid, taskId, patch) {
-      updateSS(sid, s => {
-        const cur = s.tasks[taskId];
-        if (!cur) return s;
-        const task = { ...cur, updatedAt: Date.now(), ...patch };
-        const messages = cur.toolCallId && syncTaskCard(s.messages, cur.toolCallId, { ...task, id: taskId });
-        return { ...s, tasks: { ...s.tasks, [taskId]: task }, messages: messages || s.messages };
-      });
+    onPatchTask(sid, taskId, reply) {
+      updateSS(sid, s => mergeTaskReply(s, taskId, reply));
     },
     async onLoadSpan(spanSessionId, runId, spanId) {
       if (activeSession) await loadSpanPayload(activeSession, spanSessionId, runId, spanId);

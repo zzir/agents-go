@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { Flash, Stack } from '@primer/react';
 import { FormDialog } from '@/components/FormDialog';
-import { canReference } from '@/lib/access';
 import { api, type ApiSchemas, type IMDefinition } from '@/lib/api';
 import { invalidate } from '@/lib/hooks';
 import { SESSION_LISTS } from '@/lib/sessionPages';
-import { hasMemory } from './imAgent';
+import { eligibleAgent } from './imAgent';
 
 type Account = ApiSchemas['handler.IMAccount'];
 type Agent = ApiSchemas['store.AgentConfig'];
@@ -22,7 +21,7 @@ function Changes({ account, definition, agents }: { account: Account; definition
   const fields = [
     ['Name', account.definition_name, definition.name],
     ['Response mode', modeLabel(account.response_mode), modeLabel(definition.response_mode)],
-    ['Agent', agentLabel(account.agent_config_id), agentLabel(definition.agent_config_id)],
+    ['Workbench agent', agentLabel(account.agent_config_id), agentLabel(definition.agent_config_id)],
     ['Description', account.description, definition.description],
   ].filter(([, before, after]) => (before || '') !== (after || ''));
   const replacingAgent = account.agent_config_id !== definition.agent_config_id;
@@ -58,8 +57,7 @@ export function IMReviewDialog({ definition, agents, account, stale, onClose, on
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const agent = agents.find(a => !!definition.agent_config_id && a.id === definition.agent_config_id
-    && canReference(definition, a) && hasMemory(a));
+  const agent = agents.find(a => a.id === definition.agent_config_id && eligibleAgent(definition, a));
   const blocked = saving || stale || !agent || !account.owned ||
     (account.enabled && account.agent_config_id !== definition.agent_config_id);
   const save = async () => {

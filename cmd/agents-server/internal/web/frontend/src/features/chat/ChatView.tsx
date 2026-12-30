@@ -3,26 +3,27 @@ import './chat.css';
 import { useState, useEffect, useCallback, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
 import { ActionMenu, ActionList, Button, Link } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
-import { api } from '@/lib/api';
+import { api, type ApiSchemas } from '@/lib/api';
+import { toolPolicy } from '@/features/agents/toolPolicy';
 import { CHECK_ICON } from '@/lib/markdownShared';
 import { rowKeys, type TimelineEntry } from '@/lib/timeline';
 import { labelRuns } from '@/lib/runLabels';
 import { turnSpeed, loadSpeedPref, saveSpeedPref } from '@/lib/turnSpeed';
-import { queuedInputMarkers } from '@/lib/queuedInputs';
 import { useScrollToBottom, useCopy } from '@/lib/hooks';
 import type { DraftPick } from '@/features/commands/commands';
 import type { Drafts, WorkflowPick } from '@/lib/drafts';
 import { composerWorkspaceRows, composerSandboxView, workspaceLabel, type SessionBinding } from '@/lib/binding';
 import { useSandboxes, useWorkspaces } from '@/lib/useWorkspaces';
-import { parseTaskNotification, TASK_KIND_WORKFLOW, type InjectQueue, type TaskStatus } from '@/lib/protocol';
+import { parseTaskNotification, TASK_KIND_WORKFLOW, type InjectQueue } from '@/lib/protocol';
 import type { SessionState } from '@/lib/useSessionState';
-import type { TaskState } from '@/lib/taskEvents';
+import type { TaskActionReply } from '@/lib/taskEvents';
 import { ChatSessionProvider, useDerivedChatTasks, type ChatSessionState, type ChatActions } from '@/features/chat/ChatSessionContext';
 import { BackgroundListPanel, BackgroundDetailPanel, BackgroundMissingPanel } from '@/features/chat/BackgroundPanel';
 import { InlineMeta } from '@/components/InlineMeta';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { ScopeHint, collidingNames } from '@/components/AgentPicker';
 import { Loading } from '@/components/Loading';
+import { LoadError } from '@/components/LoadError';
 import { SystemMessage } from '@/features/chat/SystemMessage';
 import { TurnBlock } from '@/features/chat/TurnBlock';
 import { UserMessage } from '@/features/chat/UserMessage';
@@ -39,8 +40,7 @@ import type { AttachmentMeta } from '@/lib/attachments';
 import { WorkflowStrip } from '@/features/chat/WorkflowStrip';
 import { ComposerDock } from '@/features/chat/ComposerDock';
 import { latestChecklist } from '@/lib/checklist';
-import { TraceDrawer, TraceRunPanel, TraceRunMissingPanel, type TraceGroupView } from '@/features/chat/TracePanel';
-import { groupTraceRuns, lastGenerationSpan } from '@/lib/traceGroups';
+import { TraceInspector } from './TraceInspector';
 import { ContextPanel } from '@/features/chat/ContextPanel';
 import { ChatTopBar } from '@/features/chat/ChatTopBar';
 import { useInspectorNavigation } from './useInspectorNavigation';
@@ -54,14 +54,7 @@ import { toast } from '@/lib/toast';
 // the list row was.
 export type InspectorPanel = null | { kind: 'trace' } | { kind: 'run'; runId: string } | { kind: 'tasks' } | { kind: 'task'; taskId: string } | { kind: 'context' };
 
-interface AgentConfig {
-  id: string;
-  name: string;
-  avatar?: string;
-  scope?: string;
-  // The behavior group, read for the Vision flag (image input gate).
-  behavior?: { vision?: boolean };
-}
+type AgentConfig = ApiSchemas['store.AgentConfig'] & { id: string; name: string };
 
 // Restartable jump-target flash, shared by trace reverse-navigation and the
 // TOC rail.
@@ -96,12 +89,10 @@ export interface ChatViewActions {
   // Forces one compaction pass now (the Context panel's button); resolves
   // after the timeline reload that follows a fold.
   onCompact: () => Promise<void>;
-  onRegenerate: (userEntryId: string, userContent: string, agentConfigId: string, workspaceId?: string) => void;
+  onRegenerate: (userEntryId: string, agentConfigId: string, workspaceId?: string) => void;
   onWatchTask: (sid: string, taskId: string, childSessionId: string) => void;
   onUnwatchTask: (sid: string) => void;
-  // Applies a server-confirmed task state change (the stop API response) —
-  // the fallback when no hub broadcast will come (paused task after restart).
-  onPatchTask: (sid: string, taskId: string, patch: Partial<TaskState>) => void;
+  onPatchTask: (sid: string, taskId: string, reply: TaskActionReply) => void;
   // Loads one trace span's payload (left out of the listing) into the panel
   // showing it, from the session whose stored rows hold the span.
   onLoadSpan: (spanSessionId: string, runId: string, spanId: string) => Promise<void>;
@@ -135,12 +126,9 @@ interface ChatViewProps {
   imKind?: string;
   imSource?: IMSessionSource;
   derivedFrom?: string;
-  approvalExpires?: string;
   // The session's workspace binding, or null while unbound — invariant 27.
   sessionBinding?: SessionBinding | null;
-  // The session's OWN run waits on a decision (the server's word): a message
-  // sent now abandons that pause, and the composer says so.
-  ownPending?: boolean;
+  pending?: ChatSessionState['pending'];
   // The session as the socket layer keeps it: timeline, stream, live run,
   // tasks. One reference per session, replaced on change.
   state: SessionState;
@@ -150,25 +138,35 @@ interface ChatViewProps {
 }
 
 export function ChatView({
-  drafts, pendingPick, onPickApplied, sessionId, personalSession, sessionName, sessionAgentId, imKind, imSource, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, taskAttention, actions,
+  drafts, pendingPick, onPickApplied, sessionId, personalSession, sessionName, sessionAgentId, imKind, imSource, derivedFrom, sessionBinding, pending, state, panel, taskAttention, actions,
 }: ChatViewProps) {
   // The rendered timeline drops the entries no longer on the active branch;
   // the trace panel still lists their runs, so it reads the raw entries.
   const messages = state.messages;
   const {
-    entries, loaded, loadError, streaming, reasoning, running, compacting, diagnostics, traceRuns,
-    liveRunId, tracesLoaded, tracesError, traceBefore, before, loadingEarlier, earlierError, tasks, tasksLoaded, tasksError, taskView, queued,
+    entries, loaded, loadError, branchPending, streaming, reasoning, running, compacting, diagnostics, traceRuns,
+    liveRunId, traceBefore, before, loadingEarlier, earlierError, tasks, tasksLoaded, tasksError, taskView, queued,
   } = state;
   const {
     onSend, onCancel, onApprove, onApproveAll, onReject, onInject, onFork, onSwitchBranch, onCompact, onRegenerate,
-    onWatchTask, onUnwatchTask, onPatchTask, onLoadSpan, onPanelChange, onTerminalOpen, onSettingsOpen, onRetryTasks, onLoadTraces, onLoadEarlier,
+    onWatchTask, onUnwatchTask, onPatchTask, onLoadSpan, onPanelChange, onTerminalOpen, onSettingsOpen, onRetryTasks, onLoadEarlier,
   } = actions;
-  const { chat, remember } = useInspectorNavigation(sessionId, loaded || messages.length > 0 ? panel : null);
+  const { chat, remember, traceOpener } = useInspectorNavigation(sessionId, loaded || messages.length > 0 ? panel : null);
   const im = !!imKind;
   const detached = imKind === 'detached';
   const scheduled = imKind === 'schedule';
   const restricted = im && imKind !== 'thread' && imKind !== 'derived';
-  const imData = useIMHistory(im && !detached ? sessionId : null);
+  const imScope = useMemo(() => {
+    if (!im || detached) return;
+    const ids = new Set<string>();
+    for (const row of messages) if ('runId' in row && row.runId) ids.add(row.runId);
+    if (liveRunId) ids.add(liveRunId);
+    if (panel?.kind === 'trace' || panel?.kind === 'run') {
+      for (const id of Object.keys(traceRuns)) ids.add(id);
+    }
+    return [...ids].join(',');
+  }, [im, detached, messages, liveRunId, panel?.kind, traceRuns]);
+  const imData = useIMHistory(im && !detached ? sessionId : null, imScope);
   const live = running && liveRunId === state.liveIM?.id ? state.liveIM : undefined;
   const imView = useMemo(() => im ? imMessages(imData.history, live, imData.accounts, imData.emoji) : undefined,
     [im, imData.history, live, imData.accounts, imData.emoji]);
@@ -203,7 +201,6 @@ export function ChatView({
     saveSessionWorkspace(sessionId || '', id);
   }, [sessionId, saveSessionWorkspace]);
 
-  const [traceActiveRun, setTraceActiveRun] = useState<string | null>(null);
   const { data: agentConfigs, error: agentsError, reload: reloadAgents } = useRunnableAgents<AgentConfig>();
   // Whether the composer can send at all; null agents are a list not yet in
   // hand, never "no agents".
@@ -352,25 +349,11 @@ export function ChatView({
     return (workflow ? 'workflow result: ' : 'task result: ') + which;
   }, [tasks, im, imData.history, imData.error, detached]);
 
-  const { turnRunMap, userRunMap, runLabels, staleRuns } = useMemo(
-    () => labelRuns(state.messages, entries, traceRuns, runLabelFor),
-    [state.messages, entries, traceRuns, runLabelFor],
+  const labels = useMemo(
+    () => labelRuns(messages, entries, traceRuns, runLabelFor),
+    [messages, entries, traceRuns, runLabelFor],
   );
-
-  // Wake-up run → the run whose spawn_task started the chain, read off the
-  // trace's parent_run_id — invariant 22.
-  const traceRunParents = useMemo(() => {
-    const parents: Record<string, string> = {};
-    for (const [rid, evs] of Object.entries(traceRuns)) {
-      for (const ev of evs) {
-        if (ev.parent_run_id && ev.parent_run_id !== rid) {
-          parents[rid] = ev.parent_run_id;
-          break;
-        }
-      }
-    }
-    return parents;
-  }, [traceRuns]);
+  const { turnRunMap, userRunMap } = labels;
 
   // Each run's output throughput, for the turn footer's duration ↔ speed flip.
   const turnSpeeds = useMemo(() => {
@@ -386,21 +369,15 @@ export function ChatView({
     setShowSpeed(next);
   }, [showSpeed]);
 
-  // The Traces lens's entries: a run with its wake-up runs chained under it,
-  // each run's events as a segment.
-  const { traceGroups, traceRootOf } = useMemo(() => {
-    const { groups, rootOf } = groupTraceRuns(Object.keys(traceRuns), traceRunParents);
-    const views: TraceGroupView[] = groups.map(g => ({ rootId: g.rootId, segments: g.runIds.map(rid => ({ runId: rid, events: traceRuns[rid] || [] })) }));
-    return { traceGroups: views, traceRootOf: rootOf };
-  }, [traceRuns, traceRunParents]);
-
-  // A turn's Trace button opens its run's lens, landing on the run's last model call.
-  const openTrace = useCallback((runId: string) => {
+  // From a turn, focus its last model call. From the list, restore the row on Back.
+  const [traceActiveRun, setTraceActiveRun] = useState<string | null>(null);
+  const openTrace = useCallback((runId: string, source: 'list' | HTMLButtonElement | null) => {
+    if (source === 'list') remember('trace', runId);
+    // A menu item unmounts before the Inspector opens. Keep its anchor instead.
+    traceOpener.current = source === 'list' ? null : source;
+    setTraceActiveRun(source === 'list' ? null : runId);
     onPanelChange({ kind: 'run', runId });
-    setTraceActiveRun(runId);
-  }, [onPanelChange]);
-  // The trace opened from a turn lands on that run's last model call.
-  const traceFocusSpan = useMemo(() => traceActiveRun ? lastGenerationSpan(traceRuns[traceActiveRun])?.span_id : undefined, [traceActiveRun, traceRuns]);
+  }, [onPanelChange, remember, traceOpener]);
 
   const compact = useCallback(() => { void onCompact(); }, [onCompact]);
 
@@ -416,44 +393,12 @@ export function ChatView({
   const backgroundItems = chatTasks.items;
   const inspectedItem = panel?.kind === 'task' ? backgroundItems.find(it => it.id === panel.taskId) : undefined;
 
-  const stopTask = useCallback(async (taskId: string) => {
+  const taskAction = useCallback(async (taskId: string, action: 'stop' | 'retry' | 'dismiss') => {
     try {
-      const info = await (api.tasks.stop(taskId) as Promise<{ status?: string }>);
-      // Apply the confirmed state directly: after a restart the hub has no
-      // record of the run, so no run.cancelled broadcast will arrive.
-      if (sessionId && info?.status) {
-        onPatchTask(sessionId, taskId, { status: info.status as TaskStatus, pendingCallId: undefined, pendingToolName: undefined });
-      }
+      const info = await api.tasks[action](taskId);
+      if (sessionId && info?.task_id === taskId) onPatchTask(sessionId, taskId, info);
     } catch (e) {
-      toast.error((e as Error).message || 'Stop failed');
-    }
-  }, [sessionId, onPatchTask]);
-
-  const retryTask = useCallback(async (taskId: string) => {
-    try {
-      const info = await (api.tasks.retry(taskId) as Promise<{ status?: string; attempt?: number; max_attempts?: number }>);
-      // The confirmed state, applied without waiting for the broadcast (as stopTask
-      // does): a button left on "failed" invites a second click that will be refused.
-      if (sessionId && info?.status) {
-        onPatchTask(sessionId, taskId, {
-          status: info.status as TaskStatus, attempt: info.attempt,
-          maxAttempts: info.max_attempts, summary: undefined, dismissed: false,
-        });
-      }
-    } catch (e) {
-      toast.error((e as Error).message || 'Retry failed');
-    }
-  }, [sessionId, onPatchTask]);
-
-  // Hides a finished bar without giving up the row (the Tasks panel keeps it; a
-  // retry un-dismisses server-side). The server broadcasts task.updated; the
-  // local patch spares the round trip.
-  const dismissTask = useCallback(async (taskId: string) => {
-    try {
-      await api.tasks.dismiss(taskId);
-      if (sessionId) onPatchTask(sessionId, taskId, { dismissed: true });
-    } catch (e) {
-      toast.error((e as Error).message || 'Dismiss failed');
+      toast.error((e as Error).message || `Could not ${action} task`);
     }
   }, [sessionId, onPatchTask]);
 
@@ -468,14 +413,6 @@ export function ChatView({
     onWatchTask(sessionId, inspectedId, inspectedChild);
     return () => onUnwatchTask(sessionId);
   }, [sessionId, inspectedId, inspectedChild, inspectedApproval, onWatchTask, onUnwatchTask]);
-
-  // Runs the trace panel can offer "jump to message" for: those with an anchor
-  // in the RENDERED timeline. A regenerated-away attempt has none, so it gets
-  // no button.
-  const messageRunIds = useMemo(
-    () => new Set([...Object.values(userRunMap), ...Object.values(turnRunMap)]),
-    [userRunMap, turnRunMap],
-  );
 
   // Reverse navigation: scroll the chat to the run's user message and flash
   // it, mirroring the message → trace direction of openTrace.
@@ -505,8 +442,8 @@ export function ChatView({
   // Bound sessions claim no workspace (the server uses the binding); unbound ones
   // carry the choice, since a regen can be the first workspace-carrying run.
   const regenWorkspaceId = sessionBinding ? '' : workspaceId;
-  const handleRegen = useCallback((messageId: string, content: string) => {
-    onRegenerate(messageId, content, agentConfigId, regenWorkspaceId);
+  const handleRegen = useCallback((entryId: string) => {
+    onRegenerate(entryId, agentConfigId, regenWorkspaceId);
   }, [onRegenerate, agentConfigId, regenWorkspaceId]);
 
   // The session scope every transcript component reads (invariant 38); each value
@@ -521,18 +458,21 @@ export function ChatView({
     for (const a of agentConfigs || []) m[a.id] = a.name;
     return m;
   }, [agentConfigs]);
+  // Only a pause in the session's own run would be abandoned on send.
+  const ownPending = pending?.find(call => !call.task_id);
   const workspaceBound = !!sessionBinding?.workspaceId;
   const checklist = useMemo(() => latestChecklist(messages), [messages]);
-  const traceMarkers = useMemo(() => queuedInputMarkers(messages, imView?.preview), [messages, imView]);
   const session = useMemo<ChatSessionState>(
-    () => ({ sessionId, im, running, compacting, diagnostics, agentAvatars, agentNames, tasksError, workspaceBound, checklist }),
-    [sessionId, im, running, compacting, agentAvatars, agentNames, diagnostics, tasksError, workspaceBound, checklist],
+    () => ({ sessionId, im, running, compacting, diagnostics, agentAvatars, agentNames, tasksError, workspaceBound, checklist, pending }),
+    [sessionId, im, running, compacting, agentAvatars, agentNames, diagnostics, tasksError, workspaceBound, checklist, pending],
   );
   const turnActions = useMemo<ChatActions>(() => ({
     approve: detached ? undefined : onApprove, approveAll: im ? undefined : onApproveAll, reject: detached ? undefined : onReject,
     fork: restricted ? undefined : onFork, switchBranch: im ? undefined : onSwitchBranch, regenerate: im ? undefined : handleRegen,
-    openTrace, compact: restricted ? undefined : compact, inspectTask, retryTask, stopTask, dismissTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
-  }), [im, detached, restricted, onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, compact, inspectTask, retryTask, stopTask, dismissTask, onLoadSpan, onSettingsOpen, onRetryTasks]);
+    retryTask: id => taskAction(id, 'retry'), stopTask: id => taskAction(id, 'stop'), dismissTask: id => taskAction(id, 'dismiss'),
+    openTrace, openContext: () => onPanelChange({ kind: 'context' }), compact: restricted ? undefined : compact,
+    inspectTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
+  }), [im, detached, restricted, onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, onPanelChange, compact, inspectTask, taskAction, onLoadSpan, onSettingsOpen, onRetryTasks]);
 
   const workflowStrip = <WorkflowStrip onShowFailures={() => {
     onPanelChange({ kind: 'tasks' });
@@ -645,7 +585,7 @@ export function ChatView({
           <ActionMenu>
             {/* Text-only: at composer size an avatar reads as clutter; the
                 dropdown rows carry the avatars. */}
-            <ActionMenu.Button size="small" variant="invisible" title={selectedAgentLabel}>
+            <ActionMenu.Button variant="invisible" title={selectedAgentLabel}>
               {selectedAgentLabel}
             </ActionMenu.Button>
             <ActionMenu.Overlay>
@@ -728,7 +668,7 @@ export function ChatView({
         const rid = userRunMap[i] || (traceBefore ? m.runId : undefined);
         return (
           <UserMessage
-            key={keys[i]}
+            key={sessionId + '/' + keys[i]}
             content={m.content}
             imMessage={imView?.find(m.runId, m.content)}
             imNames={imView?.names}
@@ -749,82 +689,14 @@ export function ChatView({
 
   const isEmpty = loaded && !before && messages.length === 0;
 
-  // The run lens's entry: the exchange holding the run the URL names (a
-  // wake-up run resolves to its root's).
-  const inspectedGroup = panel?.kind === 'run' ? traceGroups.find(g => g.rootId === (traceRootOf[panel.runId] || panel.runId)) : undefined;
-
-  // The first page can omit a deep link's run or an earlier parent. Resolve
-  // lineage before displaying totals, without fetching any span payloads.
-  const needsHistory = !!traceBefore && (panel?.kind === 'run' || panel?.kind === 'trace') &&
-    ((panel.kind === 'run' && !inspectedGroup) || Object.values(traceRunParents).some(id => !traceRuns[id]));
-  useEffect(() => {
-    if (needsHistory && tracesLoaded && !tracesError) onLoadTraces('all');
-  }, [needsHistory, tracesLoaded, tracesError, onLoadTraces]);
-
-  const traceCount = traceBefore ? traceGroups.length + '+' : traceGroups.length;
-  const retryTraces = () => onLoadTraces(state.traceRetry ?? 'latest');
-  const [jump, setJump] = useState<string | null>(null);
-  useEffect(() => {
-    if (!jump) return;
-    if (inspectedGroup?.rootId !== jump || earlierError) { setJump(null); return; }
-    if (loadingEarlier) return;
-    if (messageRunIds.has(jump)) jumpToRun(jump);
-    else if (before) { onLoadEarlier(); return; }
-    setJump(null);
-  }, [jump, inspectedGroup, earlierError, loadingEarlier, messageRunIds, jumpToRun, before, onLoadEarlier]);
-
   // The Inspector's lenses, rendered by the empty branch too: a session that
   // never spoke can still own background work (a workflow started on it) and
   // open the task lens.
   const sidePanels = (
     <>
-      {panel?.kind === 'trace' && (
-        <TraceDrawer
-          loading={!tracesLoaded || needsHistory}
-          error={tracesError}
-          onRetry={retryTraces}
-          groups={needsHistory ? [] : traceGroups}
-          loadOlder={traceBefore ? () => onLoadTraces('older') : undefined}
-          liveRunId={liveRunId}
-          runLabels={runLabels}
-          imLabels={imView?.labels}
-          imRuns={imView?.runs}
-          staleRuns={staleRuns}
-          markers={traceMarkers}
-          // Opened from the list, a run has no span to land on.
-          onOpen={rid => { remember('trace', rid); setTraceActiveRun(null); onPanelChange({ kind: 'run', runId: rid }); }}
-          onClose={() => onPanelChange(null)}
-        />
-      )}
-      {panel?.kind === 'run' && inspectedGroup && !needsHistory && (
-        <TraceRunPanel
-          key={inspectedGroup.rootId}
-          error={tracesError}
-          onRetry={retryTraces}
-          group={inspectedGroup}
-          question={imView?.labels[inspectedGroup.rootId]?.title || runLabels[inspectedGroup.rootId]}
-          total={traceCount}
-          liveRunId={liveRunId}
-          imRuns={imView?.runs}
-          staleRuns={staleRuns}
-          markers={traceMarkers}
-          focusSpanId={inspectedGroup.segments.some(s => s.runId === traceActiveRun) ? traceFocusSpan : undefined}
-          onJump={messageRunIds.has(inspectedGroup.rootId) ? () => jumpToRun(inspectedGroup.rootId)
-            : before && !staleRuns.has(inspectedGroup.rootId) ? () => setJump(inspectedGroup.rootId) : undefined}
-          onBack={() => onPanelChange({ kind: 'trace' })}
-          onClose={() => onPanelChange(null)}
-        />
-      )}
-      {panel?.kind === 'run' && (!inspectedGroup || needsHistory) && (
-        <TraceRunMissingPanel
-          error={tracesError}
-          onRetry={retryTraces}
-          runId={panel.runId}
-          total={traceCount}
-          loading={!tracesLoaded || needsHistory}
-          onBack={() => onPanelChange({ kind: 'trace' })}
-          onClose={() => onPanelChange(null)}
-        />
+      {(panel?.kind === 'trace' || panel?.kind === 'run') && (
+        <TraceInspector panel={panel} state={state} actions={actions} labels={labels} imView={imView}
+          focusRun={traceActiveRun} onOpen={rid => openTrace(rid, 'list')} onJump={jumpToRun} />
       )}
       {panel?.kind === 'context' && sessionId && (
         <ContextPanel
@@ -868,7 +740,7 @@ export function ChatView({
 
   // A selected session whose timeline is still loading, or could not be. No
   // session has nothing to load, so it falls through to the composer below.
-  if (sessionId && !loaded && messages.length === 0) {
+  if (sessionId && !branchPending && !loaded && messages.length === 0) {
     return scoped(
       <div className="chat-main">
         <div className="chat-content">
@@ -887,18 +759,19 @@ export function ChatView({
 
   // No session yet, or an empty one: the same centered composer. Sending with no
   // session creates one (app-level handleSend).
-  if (!sessionId || (isEmpty && !im)) {
+  if (!sessionId || (isEmpty && !im && !branchPending)) {
+    const setup = !sessionId && gate.state === 'none';
     return scoped(
       <div ref={chat} className={'chat-main' + (panel && sessionId ? ' trace-open' : '')}>
         <div className="chat-content">
           {topBar}
           <div className="chat-content chat-content-centered">
             {/* Keep the greeting while agents load. */}
-            {!sessionId && gate.state === 'none'
+            {setup
               ? <FirstMileCard onSettingsOpen={onSettingsOpen} />
               : <Greeting />}
             {workflowStrip}
-            <MessageInput
+            {!setup && <MessageInput
               shortcuts={!sessionId && gate.state === 'ready'}
               agentId={agentConfigId}
               drafts={drafts}
@@ -912,7 +785,11 @@ export function ChatView({
               allowAttachments={allowAttachments}
               toolbar={inputToolbar}
               plusItems={plusItems}
-            />
+            />}
+            {!sessionId && selectedAgent && <div className="FormControl-caption composer-policy">
+              {selectedWorkspace && 'Workspace file and command tools enabled. '}{toolPolicy(selectedAgent.approval)}{' '}
+              <Link as="button" type="button" onClick={() => onSettingsOpen('agents')}>Agent settings</Link>
+            </div>}
           </div>
         </div>
         {sessionId ? sidePanels : null}
@@ -924,8 +801,8 @@ export function ChatView({
     <div ref={chat} className={'chat-main' + (panel ? ' trace-open' : '')}>
       <div className="chat-content">
         {topBar}
-        {im ? <IMSession key={sessionId} source={imSource} detached={detached} scheduled={scheduled} task={imKind === 'task'} derived={imKind === 'derived'} derivedFrom={derivedFrom} pending={ownPending}
-          onStop={scheduled && running ? () => handleCancel() : undefined} approvalExpires={approvalExpires} {...imData} />
+        {im ? <IMSession key={sessionId} source={imSource} detached={detached} scheduled={scheduled} task={imKind === 'task'} derived={imKind === 'derived'} derivedFrom={derivedFrom} pending={!!ownPending}
+          onStop={scheduled && running ? () => handleCancel() : undefined} approvalExpires={ownPending?.expires_at} {...imData} />
           : derivedFrom && <div className="im-banner"><DerivedSource id={derivedFrom} /></div>}
         <div className="chat-messages-area">
           <div ref={composedScrollRef} className="chat-messages" onClick={handleCopyClick}>
@@ -937,10 +814,13 @@ export function ChatView({
                   {loadingEarlier ? 'Loading…' : earlierError ? 'Retry earlier messages' : 'Load earlier messages'}
                 </Button>
               </div>}
-              {messages.map(renderMessage)}
+              {branchPending ? loadError
+                ? <LoadError what="the selected attempt" error={loadError} onRetry={actions.onRetryLoad} />
+                : <Loading kind="panel" />
+                : messages.map(renderMessage)}
             </div>
           </div>
-          <ChatToc items={tocItems} scrollElRef={chatElRef} onJump={jumpToMsg} />
+          {!branchPending && <ChatToc items={tocItems} scrollElRef={chatElRef} onJump={jumpToMsg} />}
           {!restricted && <ComposerDock
             following={isSticky}
             transcriptRef={chatElRef}
@@ -954,7 +834,7 @@ export function ChatView({
               <div className="chat-queued" aria-live="polite">
                 {queued.map(q => (
                   <div key={q.clientMsgId} className="chat-queued-item">
-                    <span className="chat-queued-note">{q.queue === 'follow_up' ? 'Queued until this run ends' : 'Queued until this step ends'}</span>
+                    <span className="chat-queued-note">{q.queue === 'follow_up' ? 'Queued until run ends' : 'Queued until step ends'}</span>
                     <span className="chat-queued-text">{q.text}</span>
                   </div>
                 ))}
@@ -969,7 +849,7 @@ export function ChatView({
               onSend={handleSend}
               onCancel={handleCancel}
               disabled={running || (!im && !agentConfigId)}
-              blocked={im ? undefined : gate.blocked}
+              blocked={branchPending ? (loadError ? 'Retry loading this attempt before sending' : 'Loading the selected attempt…') : im ? undefined : gate.blocked}
               hint={ownPending ? PENDING_HINT : target?.intent === 'slack' ? 'Wait to send locally, or join the Slack reply' : undefined}
               running={running}
               onLocalSend={im ? handleLocalSend : undefined}

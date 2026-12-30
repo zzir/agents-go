@@ -40,11 +40,18 @@ describe('account changes', () => {
     expect(localStorage.getItem(TOKEN_KEY)).toBe('second');
   });
 
-  it('only signs out the account that sent a failed request', async () => {
+  it('keeps the login when a member lacks permission for an operation', async () => {
+    setToken('member', { persist: true });
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 403 }));
+    await expect(api.auth.users.list()).rejects.toMatchObject({ status: 403 });
+    expect(getToken()).toBe('member');
+  });
+
+  it.each([401, 403])('only signs out the account whose profile request returned %i', async status => {
     const logout = vi.fn();
     window.addEventListener('auth:logout', logout);
     try {
-      vi.stubGlobal('fetch', async () => new Response(null, { status: 401 }));
+      vi.stubGlobal('fetch', async () => new Response(null, { status }));
       setToken('first', { persist: true });
       const stale = api.auth.me();
       setToken('second', { persist: true });

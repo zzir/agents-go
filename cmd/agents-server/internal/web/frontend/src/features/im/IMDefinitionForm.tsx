@@ -1,15 +1,26 @@
 import { useState } from 'react';
-import { Flash, Heading, Stack, Textarea, TextInput } from '@primer/react';
+import { Flash, Heading, Link, Stack, Textarea, TextInput } from '@primer/react';
 import { AgentPicker } from '@/components/AgentPicker';
 import { HubEditor } from '@/components/HubEditor';
-import { canReference } from '@/lib/access';
 import { api, type ApiSchemas, type IMDefinition, type IMDefinitionFields } from '@/lib/api';
-import { fc, seg } from '@/lib/form';
+import { fc, seg, useFormDraft } from '@/lib/form';
 import { useMe } from '@/lib/me';
+import { settingsHash, viewHash } from '@/lib/route';
 import { toast } from '@/lib/toast';
-import { hasMemory, responseModeHint } from './imAgent';
+import { eligibleAgent, responseModeHint } from './imAgent';
 
 type Agent = ApiSchemas['store.AgentConfig'];
+
+export function AgentSetup({ global = false, installed = false }: { global?: boolean; installed?: boolean }) {
+  return (
+    <Flash variant="warning">
+      {installed ? 'This connection needs its original agent. '
+        : global ? 'A global agent is required. ' : 'No eligible agent. '}
+      <Link href={settingsHash(viewHash(null, null, 'im'), 'agents')}>Open Settings → Agents</Link>
+      {' '}and enable Memory tools under Tools &amp; access → Memory &amp; sessions.
+    </Flash>
+  );
+}
 
 function draft(initial?: IMDefinition, duplicate?: boolean): IMDefinitionFields {
   const name = initial?.name || '';
@@ -23,11 +34,11 @@ function draft(initial?: IMDefinition, duplicate?: boolean): IMDefinitionFields 
 
 export function useBehavior(agents: Agent[], initial?: IMDefinition, duplicate = false) {
   const { me } = useMe();
-  const [form, setForm] = useState(() => draft(initial, duplicate));
+  const { form, set } = useFormDraft(() => draft(initial, duplicate));
   const editing = duplicate ? undefined : initial;
   const global = editing?.scope === 'global';
   const holder = editing || { scope: 'private', owner_id: me?.id };
-  const choices = agents.filter((a): a is Agent & { id: string } => !!a.id && canReference(holder, a) && hasMemory(a));
+  const choices = agents.filter(a => eligibleAgent(holder, a));
   const agent = choices.find(a => a.id === form.agent_config_id);
   const values = { ...form, name: form.name.trim(), description: form.description.trim() };
   const dirty = JSON.stringify(values) !== JSON.stringify(draft(initial, duplicate));
@@ -35,30 +46,30 @@ export function useBehavior(agents: Agent[], initial?: IMDefinition, duplicate =
   const descriptionTooLong = [...values.description].length > 300;
   const active = form.response_mode === 'active';
   const saveIssue = !values.name ? 'Enter a name' : nameTooLong ? 'Shorten the name'
-    : !agent ? 'Choose an agent' : descriptionTooLong ? 'Shorten the description'
+    : !agent ? 'Choose a workbench agent' : descriptionTooLong ? 'Shorten the description'
     : active && !values.description ? 'Enter a description' : undefined;
-  return { form, setForm, editing, global, choices, agent, values, dirty, nameTooLong, descriptionTooLong, active, saveIssue };
+  return { form, set, editing, global, choices, agent, values, dirty, nameTooLong, descriptionTooLong, active, saveIssue };
 }
 
 export function BehaviorFields({ behavior, nameTaken = false }: { behavior: ReturnType<typeof useBehavior>; nameTaken?: boolean }) {
-  const { form, setForm, editing, global, choices, agent, nameTooLong, descriptionTooLong, active } = behavior;
+  const { form, set, editing, global, choices, agent, nameTooLong, descriptionTooLong, active } = behavior;
   return (
     <>
       <div className="hub-field-pair">
         {fc('Name', <TextInput block aria-label="Name" value={form.name} aria-invalid={nameTooLong || nameTaken}
-          onChange={e => setForm({ ...form, name: e.target.value })} />,
+          onChange={e => set('name', e.target.value)} />,
           'Up to 35 characters.', { missing: !behavior.values.name, error: nameTaken ? 'You already have a connection with this name.'
             : nameTooLong ? 'Shorten the name to 35 characters.' : undefined })}
-        {fc('Agent', <AgentPicker block className="im-agent-picker" agents={choices} value={form.agent_config_id}
-          onChange={agent_config_id => setForm({ ...form, agent_config_id })} />,
-          global ? 'Requires a global agent with memory tools.' : 'Requires memory tools.', { missing: !agent })}
+        {!!choices.length && fc('Workbench agent', <AgentPicker block ariaLabel="Workbench agent" className="im-agent-picker" agents={choices} value={form.agent_config_id}
+          onChange={id => set('agent_config_id', id)} />,
+          global ? 'Requires a global agent with memory tools.' : 'Supplies the model and tools. Memory tools required.', { missing: !agent })}
       </div>
-      {!choices.length ? <Flash variant="warning">Enable memory tools on an eligible agent in Settings.</Flash>
+      {!choices.length ? <AgentSetup global={global} />
         : !agent && (editing || form.agent_config_id) && <Flash variant="warning">Agent unavailable. Select a new agent.</Flash>}
-      {seg('Response mode', form.response_mode, [['passive', 'Passive'], ['active', 'Active']],
-        value => setForm({ ...form, response_mode: value === 'active' ? 'active' : 'passive' }), responseModeHint(form.response_mode))}
+      {seg('Response mode', form.response_mode, [['passive', 'Mentions and follow-ups'], ['active', 'Also relevant posts']],
+        value => set('response_mode', value === 'active' ? 'active' : 'passive'), responseModeHint(form.response_mode), { narrow: 'dropdown' })}
       {fc('Description', <Textarea block rows={2} aria-label="Description" placeholder="When should this agent reply?"
-        aria-invalid={descriptionTooLong} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />,
+        aria-invalid={descriptionTooLong} value={form.description} onChange={e => set('description', e.target.value)} />,
         'Public · 300 characters max', { required: active, missing: active && !behavior.values.description,
           error: descriptionTooLong ? 'Shorten the description to 300 characters.' : undefined })}
     </>
@@ -96,7 +107,7 @@ export function IMDefinitionForm({ initial, duplicate, stale, agents, onSaved, o
       saveLabel={editing ? 'Save changes' : 'Create agent'} onSave={() => void save()} onCancel={onCancel}
       error={stale ? 'This agent changed. Copy your edits and reopen it.' : error}>
       <Stack as="section" className="hub-editor-section" gap="normal">
-        <Heading as="h3" variant="small">General</Heading>
+        <Heading as="h3" variant="small">Slack behavior</Heading>
         <BehaviorFields behavior={behavior} />
       </Stack>
       <Stack as="section" className="hub-editor-section" gap="condensed">

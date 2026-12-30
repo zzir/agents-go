@@ -98,10 +98,16 @@ function staleTaskRow(cur: TaskState, status: TaskStatus, attempt: number): bool
   return TERMINAL_TASK_STATUSES.has(cur.status) && !TERMINAL_TASK_STATUSES.has(status);
 }
 
-// Apply stored task rows and their spawn cards together. Events during this
-// read already supplied the latest step and approval for the same attempt.
+export function syncTaskMessages(messages: TimelineEntry[], task: TaskState) {
+  const { taskId: id, toolCallId, label, status, summary, attempt } = task;
+  if (!toolCallId) return messages;
+  return syncTaskCard(messages, toolCallId, { id, label, status, summary, attempt }) ?? messages;
+}
+
+// Snapshots, broadcasts and action replies share the same attempt boundary.
+// A live update during a list read already supplied the latest step and approval.
 export function mergeTaskRows(s: SessionState, rows: TaskRow[], changed?: ReadonlySet<string>): SessionState {
-  const tasks = { ...s.tasks };
+  let tasks = s.tasks;
   let messages = s.messages;
   for (const row of rows) {
     if (!row.task_id || !isTaskAttempt(row.attempt)) continue;
@@ -111,32 +117,53 @@ export function mergeTaskRows(s: SessionState, rows: TaskRow[], changed?: Readon
     const sameAttempt = cur?.attempt === row.attempt;
     const live = isLive(stored.status) && sameAttempt && changed?.has(row.task_id);
     const status = live ? cur.status : stored.status;
-    const runId = live ? cur.runId : stored.runId;
+    const runId = live ? cur.runId : row.pending_run_id || stored.runId;
+    const call = status === 'input_required' && row.pending_call_id;
+    const updated = stored.updatedAt || Date.now();
     const keepDecision = status === 'input_required' && sameAttempt && (!runId || cur.pendingDecision?.run_id === runId);
     const next: TaskState = {
       ...cur, taskId: row.task_id, runId,
-      label: cur?.label || stored.label,
+      label: stored.label || cur?.label || '',
       toolCallId: cur?.toolCallId || stored.toolCallId,
       agentConfigId: cur?.agentConfigId || stored.agentConfigId,
       kind: cur?.kind || stored.kind,
       state: live ? cur.state ?? stored.state : stored.state ?? cur?.state,
-      dismissed: live ? cur.dismissed ?? stored.dismissed : stored.dismissed,
+      dismissed: !isLive(status) && !!(stored.dismissed || (sameAttempt && cur.dismissed)),
+      lastTool: sameAttempt ? cur.lastTool : undefined,
       childSessionId: cur?.childSessionId || stored.childSessionId,
       status, attempt: row.attempt,
-      ...(!keepDecision && { pendingCallId: undefined, pendingDecision: undefined, pendingToolName: undefined, pendingAgentId: undefined }),
+      pendingCallId: call || (keepDecision ? cur.pendingCallId : undefined),
+      pendingDecision: call ? childDecision(runId, row.pending_approval_id) : keepDecision ? cur.pendingDecision : undefined,
+      pendingToolName: call ? row.pending_tool_name : keepDecision ? cur.pendingToolName : undefined,
+      pendingAgentId: keepDecision ? cur.pendingAgentId : undefined,
       maxAttempts: stored.maxAttempts ?? cur?.maxAttempts,
-      summary: live ? cur.summary : stored.summary ?? (cur?.attempt === row.attempt ? cur.summary : undefined),
-      createdAt: stored.createdAt || cur?.createdAt,
-      updatedAt: live && isLive(status) ? cur.updatedAt || stored.updatedAt : stored.updatedAt || cur?.updatedAt,
+      summary: live ? cur.summary : stored.summary ?? (sameAttempt ? cur.summary : undefined),
+      createdAt: stored.createdAt || cur?.createdAt || updated,
+      updatedAt: live ? cur.updatedAt || updated : updated,
     };
+    if (tasks === s.tasks) tasks = { ...tasks };
     tasks[row.task_id] = next;
-    if (next.toolCallId) {
-      messages = syncTaskCard(messages, next.toolCallId, {
-        id: row.task_id, label: next.label, status, summary: next.summary, attempt: row.attempt,
-      }) ?? messages;
-    }
+    messages = syncTaskMessages(messages, next);
   }
-  return { ...s, tasks, messages };
+  return tasks === s.tasks ? s : { ...s, tasks, messages };
+}
+
+export type TaskActionReply = Pick<TaskRow, 'attempt' | 'status' | 'summary' | 'max_attempts' | 'dismissed'>;
+
+// REST can be the only confirmation after a restart. Within a known attempt
+// it can confirm an ending, but cannot supersede a live approval or result.
+export function mergeTaskReply(s: SessionState, taskId: string, reply: TaskActionReply): SessionState {
+  const cur = s.tasks[taskId];
+  const { attempt, status, summary, max_attempts } = reply;
+  if (!isTaskAttempt(cur?.attempt) || !isTaskAttempt(attempt)) return s;
+  if (reply.dismissed) {
+    if (attempt !== cur.attempt || !TERMINAL_TASK_STATUSES.has(cur.status) || cur.dismissed) return s;
+    return { ...s, tasks: { ...s.tasks, [taskId]: { ...cur, dismissed: true } } };
+  }
+  if (!status || (attempt === cur.attempt && (isLive(status) || TERMINAL_TASK_STATUSES.has(cur.status)))) return s;
+  return mergeTaskRows(s, [{
+    task_id: taskId, attempt, status, summary, max_attempts, dismissed: false,
+  }]);
 }
 
 // A durable pending approval that belongs to a background task, as
@@ -177,7 +204,6 @@ interface TaskRunMeta {
   parentSid: string;
   label: string;
   taskId: string;
-  toolCallId?: string;
   kind?: string;
 }
 
@@ -269,33 +295,25 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
 
   const updateTask = (runId: string, patch: Partial<TaskState>) => {
     const meta = runs[runId];
-    if (!meta) return;
+    if (!meta) return false;
+    let applied = false;
     deps().updateSS(meta.parentSid, s => {
-      // A late result belongs to the attempt that started this run.
       const cur = s.tasks[meta.taskId];
-      if (!cur || cur.attempt !== meta.attempt) return s;
-      // A workflow step run ending is NOT the workflow ending (task.updated says
-      // which): keep the run-level facts, drop the verdict.
+      if (!cur || cur.attempt !== meta.attempt || !isLive(cur.status)) return s;
+      // Steps share an attempt. A late result cannot settle the next step's approval.
+      const current = cur.pendingDecision?.run_id ?? cur.runId;
+      if (current && current !== runId) return s;
+      // Only task.updated can settle the entire workflow.
       if ((meta.kind || cur.kind) === TASK_KIND_WORKFLOW && patch.status && TERMINAL_TASK_STATUSES.has(patch.status)) {
         const { status: _status, summary: _summary, ...runFacts } = patch;
         patch = runFacts;
       }
-      let next = { ...s, tasks: { ...s.tasks, [meta.taskId]: { ...cur, updatedAt: Date.now(), ...patch } } };
-      // A terminal outcome also folds into the spawn card — the live
-      // counterpart of the update entry the server appends (invariant 21).
-      if (meta.toolCallId && patch.status) {
-        const merged = next.tasks[meta.taskId];
-        const msgs = syncTaskCard(next.messages, meta.toolCallId, {
-          id: meta.taskId,
-          label: merged.label || meta.label,
-          status: patch.status,
-          summary: patch.summary ?? cur.summary,
-          attempt: meta.attempt,
-        });
-        if (msgs) next = { ...next, messages: msgs };
-      }
-      return next;
+      applied = true;
+      const task = { ...cur, updatedAt: Date.now(), ...patch };
+      const messages = patch.status ? syncTaskMessages(s.messages, task) : s.messages;
+      return { ...s, tasks: { ...s.tasks, [meta.taskId]: task }, messages };
     });
+    return applied;
   };
 
   const endRun = (runId: string) => {
@@ -311,71 +329,19 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
       if (!p.parent_session_id) return false;
       const { task_id: taskId, attempt } = p;
       if (deps().isDeleted(p.parent_session_id) || !taskId || !isTaskAttempt(attempt)) return true;
-      runs[p.run_id] = { parentSid: p.parent_session_id, label: p.label || '', taskId, attempt, toolCallId: p.tool_call_id, kind: p.kind };
-      deps().updateSS(p.parent_session_id, s => {
-        const cur = s.tasks[taskId];
-        if (cur && staleTaskRow(cur, 'working', attempt)) return s;
-        const rearmed = p.tool_call_id
-          ? syncTaskCard(s.messages, p.tool_call_id, { id: taskId, label: p.label, attempt })
-          : null;
-        const task: TaskState = {
-          ...cur, taskId, runId: p.run_id, label: p.label || '', kind: p.kind || cur?.kind, status: 'working',
-          attempt, maxAttempts: p.max_attempts || cur?.maxAttempts, toolCallId: p.tool_call_id,
-          childSessionId: p.session_id, createdAt: cur?.createdAt || Date.now(), updatedAt: Date.now(),
-          summary: undefined, dismissed: false, pendingCallId: undefined, pendingDecision: undefined, pendingToolName: undefined,
-        };
-        return { ...s, messages: rearmed || s.messages, tasks: { ...s.tasks, [taskId]: task } };
-      });
+      runs[p.run_id] = { parentSid: p.parent_session_id, label: p.label || '', taskId, attempt, kind: p.kind };
+      deps().updateSS(p.parent_session_id, s => mergeTaskRows(s, [{
+        task_id: taskId, attempt, status: 'working', run_id: p.run_id, child_session_id: p.session_id,
+        label: p.label, kind: p.kind, max_attempts: p.max_attempts, tool_call_id: p.tool_call_id,
+      }]));
       // A resume segment of the watched task re-announces itself; make sure
       // the view has a live turn to stream into.
       updateTaskView(p.run_id, view => ({ ...view, messages: ensureLiveTurn(view.messages, p.run_id) || view.messages }));
       return true;
     },
 
-    // The task's own state from the server that owns it: for a workflow the ONLY
-    // source of the task-level status and current step. Merged under the durable
-    // rows' no-move-backwards rule.
     taskUpdated(p) {
-      const { attempt } = p;
-      if (!p.parent_session_id || !p.task_id || !isTaskAttempt(attempt)) return;
-      const status = (p.status || 'working') as TaskStatus;
-      const updated = (p.updated_at ? Date.parse(p.updated_at) : undefined) || Date.now();
-      deps().updateSS(p.parent_session_id, s => {
-        const cur = s.tasks[p.task_id];
-        if (cur && staleTaskRow(cur, status, attempt)) return s;
-        const paused = status === 'input_required';
-        const next: TaskState = {
-          ...(cur || { taskId: p.task_id, label: '' }),
-          taskId: p.task_id, runId: p.pending_run_id,
-          label: p.label || cur?.label || '',
-          kind: p.kind || cur?.kind,
-          state: p.state ?? cur?.state,
-          status,
-          attempt,
-          maxAttempts: p.max_attempts ?? cur?.maxAttempts,
-          summary: p.summary ?? (cur?.attempt === attempt ? cur.summary : undefined),
-          toolCallId: cur?.toolCallId || p.tool_call_id,
-          childSessionId: cur?.childSessionId || p.child_session_id,
-          agentConfigId: p.agent_config_id || cur?.agentConfigId,
-          createdAt: cur?.createdAt || updated,
-          updatedAt: updated,
-          // A task that moved on (a new step, a retry) has no decision pending;
-          // only a pause keeps the approval the run events attached.
-          pendingCallId: paused ? (p.pending_call_id || cur?.pendingCallId) : undefined,
-          pendingDecision: paused ? (p.pending_call_id ? childDecision(p.pending_run_id, p.pending_approval_id) : cur?.pendingDecision) : undefined,
-          pendingToolName: paused ? (p.pending_tool_name || cur?.pendingToolName) : undefined,
-          pendingAgentId: paused ? cur?.pendingAgentId : undefined,
-          // Live again clears a dismissal (a retry brings the row back); a terminal
-          // row carries the flag as the server has it (another window's dismissal).
-          dismissed: TERMINAL_TASK_STATUSES.has(status) ? (p.dismissed ?? cur?.dismissed) : false,
-        };
-        // The card that spawned it follows the task's state, not its runs'.
-        const callId = next.toolCallId;
-        const messages = callId
-          ? syncTaskCard(s.messages, callId, { id: p.task_id, label: next.label, status, summary: p.summary, attempt }) ?? s.messages
-          : s.messages;
-        return { ...s, tasks: { ...s.tasks, [p.task_id]: next }, messages };
-      });
+      if (p.parent_session_id) deps().updateSS(p.parent_session_id, s => mergeTaskRows(s, [p]));
     },
 
     step(p) {
@@ -516,11 +482,11 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
 
     interrupted(p) {
       if (!isBackgroundRun(p.run_id)) return false;
-      updateTask(p.run_id, { status: 'input_required' });
+      const applied = updateTask(p.run_id, { status: 'input_required' });
       // High-signal, once per pause: background approvals are easy to miss. A
       // workflow step has no entry here; its name is on the execution row.
       const meta = runs[p.run_id];
-      toast.info(meta ? 'Task "' + (meta.label || p.run_id.slice(0, 8)) + '" needs approval' : 'A workflow step needs approval');
+      if (!meta || applied) toast.info(meta ? 'Task "' + (meta.label || p.run_id.slice(0, 8)) + '" needs approval' : 'A workflow step needs approval');
       return true;
     },
 

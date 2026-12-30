@@ -83,7 +83,7 @@ popups still blocks it. The row keeps the authorization URL for the flow it
 started: while it is `needs_auth` or `authorizing`, an **Open sign-in page**
 link sits beside the button and opens the same page in a tab. Finish there;
 the panel's polling picks the result up (the popup's own notification is only
-a shortcut). The ChatGPT sign-in under Providers offers the same link beside
+a shortcut). The ChatGPT sign-in under Model connections offers the same link beside
 its paste field.
 
 ## A server stuck at "authorizing"

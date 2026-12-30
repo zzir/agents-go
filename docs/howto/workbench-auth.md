@@ -105,8 +105,9 @@ per configured provider.
   the reconnect's auth frame decides afresh. Signing out, revoking a PAT
   and changing a role also close the user's connections outright (the web
   terminal included); a still-valid credential reconnects and carries on.
-  The UI fetches `/auth/me` once at app level and again whenever the socket
-  reconnects, since that close is how a changed role reaches it.
+  The UI uses one `/auth/me` request to verify the stored login and load
+  the profile. It fetches the profile again on socket reconnect to pick
+  up role changes. A temporary failure lets you retry without signing out.
 - **Where the browser keeps the token.** In OAuth mode the session token
   lives in `localStorage`, so every tab shares the 30-day session and a
   sign-out in one tab reloads the others; token mode keeps the static token
@@ -154,7 +155,7 @@ for what admins and members can read and change.
 
 Review the [deployment trust boundary](workbench-deploy.md#trust-boundary)
 before sharing infrastructure with a team.
-In Settings, admins can filter Agents, Providers, MCP servers and Skills by
+In Settings, admins can filter Agents, Model connections, MCP servers and Skills by
 owner. Each list opens on **Show: Mine**. Select **All** in that menu to
 include other members' rows. Team controls are under **Administration**. See
 [invariant 61](../explanation/workbench-invariants.md#forms-and-navigation) and

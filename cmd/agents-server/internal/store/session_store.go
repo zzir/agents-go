@@ -33,6 +33,18 @@ func (s *Session) IsIM() bool { return s.Origin == "im" }
 // Detached reports an IM transcript that cannot be resumed.
 func (s *Session) Detached() bool { return s.IsIM() && s.IMKind == "detached" }
 
+// CheckAutomationTarget applies to ordinary triggers and manual workflows.
+// Slack schedules and tool calls use their own launch rules.
+func (s *Session) CheckAutomationTarget() error {
+	if s.IsIM() {
+		return errors.New("ordinary triggers and manual workflows cannot target Slack sessions")
+	}
+	if s.Hidden {
+		return errors.New("select a conversation outside a background task")
+	}
+	return nil
+}
+
 // OpenEntries returns the entry store of the session currently answering to id.
 func (s *SessionStore) OpenEntries(ctx context.Context, id string) (*EntryStore, error) {
 	ref, err := RefFor(ctx, s.db, id)
@@ -95,6 +107,8 @@ func (s *SessionStore) List(ctx context.Context, ownerID string) ([]Session, err
 // or the first user message, plus IM sources in workbench listings. Pinned
 // sessions come whole with the first page.
 type SessionPage struct {
+	// IDs restricts a listing before pagination. Nil leaves it unrestricted.
+	IDs []string
 	// Within limits model access before applying search and pagination.
 	Within *Session
 	// Origin selects "chat" or "im". Empty and "all" include both.
@@ -119,6 +133,9 @@ func (s *SessionStore) ListPage(ctx context.Context, ownerID string, page Sessio
 			q = q.Where("s.owner_id = ?", ownerID)
 		} else {
 			q = q.Where("s.origin <> 'im'")
+		}
+		if page.IDs != nil {
+			q = q.Where("s.id IN (?)", bun.List(page.IDs))
 		}
 		if src := page.Within; src != nil {
 			if src.IsIM() {

@@ -159,13 +159,6 @@ func (r *Runner) StartRun(sessionID, agentConfigID, workspaceID string, input Ru
 	})
 }
 
-// startWakeRun is StartRun for a task notification delivery: same launch, plus
-// the lineage (the run whose spawn started the chain) the trace records.
-// withholdTrust is set for a delivery of work a trigger started.
-func (r *Runner) startWakeRun(sessionID, agentConfigID, workspaceID, input, parentRunID string, withholdTrust bool) (string, error) {
-	return r.startRunReserved(store.NewID(), sessionID, agentConfigID, workspaceID, RunInput{Text: input, WithholdTrust: withholdTrust}, parentRunID, nil, nil)
-}
-
 // startRunReserved launches a run under a caller-chosen id (a task's row
 // carries it before the launch); reserved, when non-nil, runs once the session
 // is RESERVED and before the launch, an error from it withdrawing the reservation.
@@ -175,14 +168,13 @@ func (r *Runner) startRunReserved(runID, sessionID, agentConfigID, workspaceID s
 		return "", err
 	}
 	if input.im != plan.im {
-		r.withdrawRun(runID, sessionID, seg)
-		return "", ErrIMBinding
+		err = ErrIMBinding
+	} else if reserved != nil {
+		err = reserved()
 	}
-	if reserved != nil {
-		if err := reserved(); err != nil {
-			r.withdrawRun(runID, sessionID, seg)
-			return "", err
-		}
+	if err != nil {
+		r.withdrawRun(runID, sessionID, seg, !input.fromOrder)
+		return "", err
 	}
 	if r.OnRunAttach != nil {
 		r.OnRunAttach(runID)
@@ -203,9 +195,13 @@ func (r *Runner) startRunReserved(runID, sessionID, agentConfigID, workspaceID s
 
 // withdrawRun gives a registered run's slot back before it launched. A status
 // derived while the slot was held named the run as live: publish it again.
-func (r *Runner) withdrawRun(runID, sessionID string, seg *runSegment) {
+func (r *Runner) withdrawRun(runID, sessionID string, seg *runSegment, retryOrders bool) {
 	r.hub.unregister(runID, seg)
 	r.PublishSessionStatus(r.hub.rootCtx, sessionID)
+	// Instructions may have arrived during the reservation. No postRun follows.
+	if retryOrders {
+		r.drainSessionOrders(r.hub.rootCtx, sessionID)
+	}
 }
 
 // An IM segment settles before the session is released. postRun and
@@ -313,23 +309,14 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	}
 
 	// From the hub record, as the run registered, not a second store lookup.
-	var task *TaskMeta
-	var ownerID string
-	if info, ok := r.hub.Info(runID); ok {
-		task, ownerID = info.Task, info.OwnerID
-	}
-	// The run's own grants, kept by run id for a resume and the tasks it spawns.
+	info, _ := r.hub.Info(runID)
+	task, ownerID := info.Task, info.OwnerID
 	sess, lookupErr := r.Deps.Sessions.Get(ctx, sessionID)
 	var im *imExecution
-	if lookupErr == nil && sess.IsIM() {
-		im, lookupErr = r.execution(ctx, sess, runID, agentConfigID, workspaceID)
-		if im != nil && (im.run.Status != "running" || (spec.built != nil && spec.built.im == nil)) {
-			lookupErr = store.ErrIMAccess
-		}
-		if (task != nil) != (sess.IMKind == "task") || sess.OwnerID != ownerID {
-			lookupErr = store.ErrIMAccess
-		}
+	if lookupErr == nil {
+		im, lookupErr = r.segmentIM(ctx, sess, info, spec.built)
 	}
+	// The run's own grants, kept by run id for a resume and the tasks it spawns.
 	if im != nil || r.withholdsTrust(ctx, runID, task, spec.fresh, spec.input.WithholdTrust) {
 		own := r.Deps.SandboxManager.Trust().WithholdRun(trustSessionID(sessionID, task), runID)
 		ctx = sandboxes.WithRunTrust(ctx, own)
@@ -477,7 +464,8 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// The session THIS run writes: a task's is its own, not the parent's the
 	// run context names (trustSessionID).
 	built.runSessionID = sessionID
-	if spec.fresh && spec.input.Direct && im == nil && task == nil {
+	freshChat := spec.fresh && task == nil && im == nil
+	if freshChat && spec.input.Direct {
 		built.selectSkill(spec.input.Text)
 	}
 	partial.reviewOutput = built.reviewOutput
@@ -549,7 +537,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	res, err := r.drainStream(stream, runID, sendEvent, &partial, built.AgentIDs)
 	// Only the first pause of a direct turn is eligible. A second pause
 	// always follows the ordinary durable approval path.
-	personal := spec.fresh && task == nil && im == nil && !sess.Hidden && spec.wakeParentRunID == "" && !spec.input.WithholdTrust
+	personal := freshChat && !sess.Hidden && spec.wakeParentRunID == "" && !spec.input.WithholdTrust
 	if err == nil && personal && spec.input.Direct && len(spec.input.AttachmentIDs) == 0 && ctrl.Pending().Empty() {
 		if r.reviewCommand(ctx, built, res, ctrl, spec.input.Text, sessionID, runID, ownerID) {
 			r.hub.setControl(runID, ctrl)
@@ -636,6 +624,7 @@ func (r *Runner) resumeSegment(runID, sessionID, agentConfigID, workspaceID stri
 			// subscribers and goes back to interrupted.
 			r.hub.abortResume(runID, seg, reopened)
 			r.PublishSessionStatus(r.hub.rootCtx, sessionID)
+			r.drainSessionOrders(r.hub.rootCtx, sessionID)
 			return "", verr
 		}
 	}
@@ -707,30 +696,29 @@ func (r *Runner) CancelRun(runID string) {
 }
 
 func (r *Runner) stopRun(runID string, graceful bool) {
+	ctx := r.hub.rootCtx
 	if r.IM != nil {
-		r.IM.StopRelay(r.hub.rootCtx, runID)
+		r.IM.StopRelay(ctx, runID)
 	}
 	if graceful && r.hub.StopAfterTurn(runID) {
 		return
 	}
-	if info, ok := r.hub.Info(runID); ok && info.Status == RunInterrupted && info.Task == nil {
-		if pending, err := r.Deps.PendingApprovals.Get(r.hub.rootCtx, runID); err == nil {
-			r.abandonApproval(r.hub.rootCtx, pending, protocol.RunCancelStopped)
-			return
-		}
+	info, _ := r.hub.Info(runID)
+	pausedChat := info.Status == RunInterrupted && info.Task == nil
+	if !pausedChat && r.hub.Cancel(runID) {
+		return
 	}
-	if !r.hub.Cancel(runID) {
-		// A restart leaves a durable pause without a hub record.
-		if pending, err := r.Deps.PendingApprovals.Get(r.hub.rootCtx, runID); err == nil {
-			if sess, err := r.Deps.Sessions.Get(r.hub.rootCtx, pending.SessionID); err == nil && sess.IsIM() {
-				if sess.IMKind == "task" {
-					if task, err := r.Deps.Tasks.ByChildSession(r.hub.rootCtx, sess.ID); err == nil && task.RunID == runID {
-						_, _ = r.StopTask(task.ID, false)
-					}
-					return
-				}
-				r.abandonApproval(r.hub.rootCtx, pending, protocol.RunCancelStopped)
-			}
+	pending, err := r.Deps.PendingApprovals.Get(ctx, runID)
+	if err != nil {
+		// A concurrent resume may have claimed the pause.
+		if pausedChat {
+			r.hub.Cancel(runID)
 		}
+		return
 	}
+	if pausedChat {
+		r.abandonApproval(ctx, pending, protocol.RunCancelStopped)
+		return
+	}
+	r.stopRestoredIMApproval(ctx, pending)
 }

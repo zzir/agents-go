@@ -7,6 +7,7 @@ import { buildTimeline, type EntryView, type TimelineEntry, type ToolCall } from
 
 // A fetched timeline: the assembled messages and the raw entries they came from.
 interface FetchedTimeline {
+  reset?: boolean;
   after?: string;
   before?: string;
   timeline: SessionState['messages'];
@@ -48,7 +49,7 @@ export async function fetchTimeline(sid: string, window?: { after?: string; curr
   const before = previous ? previous.before : page.before;
   const prefix = previous && !pendingAll?.length && completedPrefix(previous, rows);
   if (prefix) return { entries, timeline: prefix.concat(buildTimeline(rows)), taskPending: [], before, after: page.after };
-  return { ...projectTimeline(entries, pendingAll), before, after: page.after };
+  return { ...projectTimeline(entries, pendingAll), before, after: page.after, reset: page.reset };
 }
 
 // An ordinary new turn replaces its optimistic copy. Only reuse the prefix

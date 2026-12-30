@@ -36,7 +36,7 @@ export function UserMenu({ onSettingsOpen, hubs, compact }: UserMenuProps) {
       align={compact && hubs ? 'end' : 'start'}
       side={inFooter ? 'outside-top' : undefined}
       anchorOffset={hubs ? 12 : undefined}
-      width="medium"
+      width="small"
       overlayProps={{ role: 'dialog', 'aria-label': 'Account menu' }}
       focusZoneSettings={{ bindKeys: FocusKeys.ArrowAll | FocusKeys.HomeAndEnd | FocusKeys.Tab, focusOutBehavior: 'wrap' }}
       renderAnchor={props => (
@@ -55,19 +55,13 @@ export function UserMenu({ onSettingsOpen, hubs, compact }: UserMenuProps) {
       )}
     >
       <ActionList className="user-menu-actions">
-        {user && (
-          <ActionList.Group className="user-menu-identity">
-            <ActionList.GroupHeading as="h2" auxiliaryText={user.email}>{displayName(user)}</ActionList.GroupHeading>
-          </ActionList.Group>
-        )}
-        {error && (
+        {error && <>
           <ActionList.Item onSelect={() => { setOpen(false); reload(); }}>
             <ActionList.LeadingVisual><SyncIcon /></ActionList.LeadingVisual>
             Retry loading account
-            <ActionList.Description variant="block">Couldn&apos;t load who is signed in.</ActionList.Description>
           </ActionList.Item>
-        )}
-        <ActionList.Divider />
+          <ActionList.Divider />
+        </>}
         {hubs && <>
           <ActionList.Item active={hubs.active === 'workflows'} aria-current={hubs.active === 'workflows' ? 'page' : undefined}
             onSelect={() => { setOpen(false); hubs.onWorkflows(); }}>

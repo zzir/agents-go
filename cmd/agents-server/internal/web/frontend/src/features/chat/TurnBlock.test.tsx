@@ -7,10 +7,10 @@ import { createRoot } from 'react-dom/client';
 vi.mock('@primer/react', () => ({
   Label: ({ children }: { children: ReactNode }) => <span>{children}</span>,
   ActionList: {
-    Item: ({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) =>
-      <button role="menuitem" disabled={disabled} onClick={onSelect}>{children}</button>,
+    Item: ({ children, onSelect, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) =>
+      <button role="menuitem" onClick={onSelect} {...props}>{children}</button>,
     LeadingVisual: () => null,
-    Description: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+    Description: ({ children }: { children: ReactNode }) => <span className="description">{children}</span>,
   },
   Tooltip: ({ children, text }: { children: ReactNode; text: string }) => <span data-tooltip={text}>{children}</span>,
   Button: ({ children, className, onClick, disabled }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" disabled={disabled} className={className} onClick={onClick}>{children}</button>,
@@ -73,13 +73,11 @@ describe('endpointTrouble', () => {
 });
 
 describe('ErrorCard', () => {
-  it('offers Open Providers on an endpoint failure, and opens them', () => {
+  it('opens model connections directly on an endpoint failure', () => {
     const open = vi.fn();
     const { host, unmount } = mount(<ErrorCard message="no API key configured for this agent" onOpenProviders={open} />);
-    // The disclosure is collapsed by default; open it to reach the body.
-    act(() => (host.querySelector('.disclosure-header') as HTMLElement).click());
-    const button = host.querySelector('.error-card-actions button') as HTMLButtonElement | null;
-    expect(button?.textContent).toBe('Open Providers');
+    const button = host.querySelector('.error-card-summary button') as HTMLButtonElement | null;
+    expect(button?.textContent).toBe('Open model connections');
     act(() => button!.click());
     expect(open).toHaveBeenCalledTimes(1);
     unmount();
@@ -227,7 +225,8 @@ describe('TurnBlock controls', () => {
     const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, agentAvatars: {}, workspaceBound: true });
     const got = labels(host);
     toggleMenu(host);
-    expect(host.querySelector('[role="menu"]')?.textContent).toContain("The new session shares this workspace's files.");
+    expect(control(host, 'Fork')?.title).toContain("shares this workspace's files");
+    expect(control(host, 'Fork')?.textContent).toBe('Fork');
     expect(got).toContain("Regenerate — the workspace's files keep what the first attempt changed");
     expect(got).toContain("Next attempt — attempts share the workspace's files");
     unmount();
@@ -235,10 +234,10 @@ describe('TurnBlock controls', () => {
 
   const session = { sessionId: 's1', running: false, compacting: false, agentAvatars: {} };
   const control = (host: HTMLElement, label: string) =>
-    Array.from(host.querySelectorAll('button')).find(b => b.textContent === label || b.ariaLabel === label);
+    Array.from(host.querySelectorAll('button')).find(b => b.firstChild?.textContent === label || b.ariaLabel === label);
   const more = 'More response actions';
   const toggleMenu = (host: HTMLElement) => act(() => control(host, more)!.click());
-  const menuItems = (host: HTMLElement) => Array.from(host.querySelectorAll('[role="menuitem"]'), item => item.textContent);
+  const menuItems = (host: HTMLElement) => Array.from(host.querySelectorAll('[role="menuitem"]'), item => item.firstChild?.textContent);
   const generation = { name: 'model', type: 'generation', data: { model: 'alpha', input: [] } };
 
   it('opens an earlier run by id without offering Replay before its spans load', () => {
@@ -246,8 +245,10 @@ describe('TurnBlock controls', () => {
     const { host, unmount } = turn(session, { ...actions, openTrace, fork: undefined });
     toggleMenu(host);
     expect(menuItems(host)).toEqual(['Trace']);
-    act(() => control(host, 'Trace')!.click());
-    expect(openTrace).toHaveBeenCalledWith('run1');
+    const trace = control(host, 'Trace')!;
+    trace.focus();
+    act(() => trace.click());
+    expect(openTrace).toHaveBeenCalledWith('run1', control(host, more));
     unmount();
   });
 
@@ -255,13 +256,15 @@ describe('TurnBlock controls', () => {
     const fork = vi.fn(), openTrace = vi.fn(), switchBranch = vi.fn(), regenerate = vi.fn();
     const { host, unmount } = turn(session, { ...actions, fork, openTrace, switchBranch, regenerate },
       { spans: [generation, { ...generation, data: { ...generation.data, model: 'beta' } }, { name: 'tool', type: 'function' }] });
-    expect(host.querySelector('.turn-actions.mobile-actions')).not.toBeNull();
+    expect(host.querySelector('.turn-actions')).not.toBeNull();
     expect(labels(host)).toEqual(['Previous attempt', 'Next attempt', 'Copy', 'Regenerate', more]);
     expect(host.querySelectorAll('.turn-actions button')).toHaveLength(5);
+    expect(control(host, 'Trace')).toBeUndefined();
     toggleMenu(host);
     expect(menuItems(host)).toEqual(['Trace', 'Replay', 'Fork']);
+    expect(host.querySelector('[role="menu"] .description')).toBeNull();
     act(() => control(host, 'Trace')!.click());
-    expect(openTrace).toHaveBeenCalledWith('run1');
+    expect(openTrace).toHaveBeenCalledExactlyOnceWith('run1', control(host, more));
     toggleMenu(host);
     act(() => control(host, 'Replay')!.click());
     expect(host.querySelector('[role="menu"]')).toBeNull();
@@ -280,7 +283,13 @@ describe('TurnBlock controls', () => {
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(fork).toHaveBeenCalledWith('m1');
     expect(switchBranch).toHaveBeenCalledWith('b');
-    expect(regenerate).toHaveBeenCalledWith('e1', 'go');
+    expect(regenerate).toHaveBeenCalledWith('e1');
+    unmount();
+  });
+
+  it('omits Regenerate for an image-only prompt', () => {
+    const { host, unmount } = turn(session, actions, { prompt: { entryId: 'e1', content: '' } });
+    expect(labels(host)).not.toContain('Regenerate');
     unmount();
   });
 
@@ -308,6 +317,16 @@ describe('TurnBlock controls', () => {
       expect(menuItems(host)).toEqual(['Trace', 'Fork']);
       unmount();
     }
+  });
+
+  it('explains an incomplete request in the menu without selecting another model call', () => {
+    const incomplete = { ...generation, data: { ...generation.data, tools: ['[omitted: the stored payload was pruned]'] } };
+    const { host, unmount } = turn(session, actions, { spans: [generation, incomplete] });
+    toggleMenu(host);
+    expect(control(host, 'Replay')?.disabled).toBe(true);
+    expect(control(host, 'Replay')?.textContent).toContain('Tool definitions (expired)');
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    unmount();
   });
 
   it('offers only Replay for a recorded failure in a read-only session', () => {
@@ -377,6 +396,34 @@ describe('TurnBlock controls', () => {
     unmount();
   });
 
+  it('offers context or provider recovery before retry and names completed tools', () => {
+    const regenerate = vi.fn(), openContext = vi.fn(), compact = vi.fn(), openSettings = vi.fn();
+    const callbacks = { ...actions, regenerate, openContext, compact, openSettings };
+    const parts = (code: string) => [
+      { type: 'tools' as const, toolCalls: [
+        { tool_call_id: 'done', tool_name: 'write_file', arguments: '{}', output: 'ok', status: 'completed' },
+        { tool_call_id: 'skipped', tool_name: 'read_file', arguments: '{}', output: null, status: 'not_run' },
+      ] },
+      { type: 'error' as const, content: 'Raw error', code },
+    ];
+    const m = turn(session, callbacks, { parts: parts('context_overflow') });
+    expect(m.host.querySelector('.error-card-summary button')?.textContent).toBe('Review context');
+    expect(m.host.querySelector('.error-card')?.textContent).toMatch(/write_file.*may run again/);
+    expect(m.host.querySelector('.error-card')?.textContent).not.toContain('read_file');
+    expect(m.host.querySelector('.error-card pre')).toBeNull();
+    act(() => control(m.host, 'Review context')!.click());
+    expect(openContext).toHaveBeenCalledOnce();
+    expect(compact).not.toHaveBeenCalled();
+    act(() => control(m.host, 'Compact')!.click());
+    expect(compact).toHaveBeenCalledOnce();
+    m.rerender(view(session, callbacks, { parts: parts('provider_error') }));
+    act(() => control(m.host, 'Open model connections')!.click());
+    expect(openSettings).toHaveBeenCalledExactlyOnceWith('providers');
+    expect(regenerate).not.toHaveBeenCalled();
+    expect(control(m.host, 'Retry')).toBeDefined();
+    m.unmount();
+  });
+
   it('offers one Retry without expanding details and preserves the turn trace', () => {
     const regenerate = vi.fn(), openTrace = vi.fn();
     const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, agentAvatars: {}, workspaceBound: true },
@@ -390,13 +437,13 @@ describe('TurnBlock controls', () => {
     expect(retry.textContent).toBe('Retry');
     expect(retry.parentElement?.dataset.tooltip).toContain("the workspace's files");
     act(() => retry.click());
-    expect(regenerate).toHaveBeenCalledWith('e1', 'go');
-    act(() => host.querySelector<HTMLButtonElement>('.disclosure-header')!.click());
-    expect(host.querySelector('pre')?.textContent).toBe('timeout');
+    expect(regenerate).toHaveBeenCalledWith('e1');
     const trace = host.querySelector<HTMLButtonElement>('.error-card-actions button')!;
     expect(trace.textContent).toBe('View trace');
     act(() => trace.click());
-    expect(openTrace).toHaveBeenCalledWith('run1');
+    expect(openTrace).toHaveBeenCalledWith('run1', trace);
+    act(() => host.querySelector<HTMLButtonElement>('.disclosure-header')!.click());
+    expect(host.querySelector('pre')?.textContent).toBe('timeout');
     unmount();
   });
 

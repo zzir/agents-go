@@ -9,7 +9,9 @@ import { createRoot } from 'react-dom/client';
 vi.mock('@primer/react', () => {
   const ActionList = ({ children }: { children?: ReactNode }) => <ul>{children}</ul>;
   ActionList.Item = ({ children, onSelect }: { children?: ReactNode; onSelect?: () => void }) => <li><button type="button" onClick={onSelect}>{children}</button></li>;
+  ActionList.Description = () => null;
   const ActionMenu = ({ children }: { children?: ReactNode }) => <>{children}</>;
+  ActionMenu.Button = ({ children }: { children: ReactNode }) => <button aria-haspopup="menu">{children}</button>;
   ActionMenu.Anchor = ({ children }: { children?: ReactNode }) => <>{children}</>;
   ActionMenu.Overlay = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {
@@ -38,7 +40,7 @@ const SESSION: ChatSessionState = { sessionId: 's1', running: true, compacting: 
 const noop = () => {};
 const resolve = async () => {};
 
-function mount(toolCall: ToolCall, stale?: boolean, onInspectTask?: (taskId: string) => void, im = false) {
+function mount(toolCall: ToolCall, stale?: boolean, onInspectTask?: (taskId: string) => void, im = false, reviewBlocked = false) {
   const approve = vi.fn();
   const reject = vi.fn();
   const actions: ChatActions = { approve, reject, openTrace: noop, inspectTask: noop, retryTask: resolve, stopTask: resolve, dismissTask: resolve };
@@ -48,7 +50,7 @@ function mount(toolCall: ToolCall, stale?: boolean, onInspectTask?: (taskId: str
   act(() => {
     root.render(
       <ChatSessionProvider session={{ ...SESSION, im }} actions={actions} tasks={deriveChatTasks({})}>
-        <ToolCallCard toolCall={toolCall} live stale={stale} onInspectTask={onInspectTask} />
+        <ToolCallCard toolCall={toolCall} live reviewBlocked={reviewBlocked} stale={stale} onInspectTask={onInspectTask} />
       </ChatSessionProvider>,
     );
   });
@@ -63,6 +65,16 @@ const pending = (tool_name: string, args: Record<string, unknown>): ToolCall => 
   tool_call_id: 'c1', tool_name, arguments: JSON.stringify(args), needs_approval: true,
   approvalRunId: identity.run_id, approval_id: identity.approval_id,
 } as ToolCall);
+
+it('blocks stale decisions from both buttons and keyboard shortcuts', () => {
+  const blocked = mount(pending('exec_command', { cmd: 'ls' }), false, undefined, false, true);
+  expect(blocked.buttons()).toHaveLength(0);
+  const header = blocked.host.querySelector('.disclosure-header')!;
+  for (const key of ['y', 'n']) header.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+  expect(blocked.approve).not.toHaveBeenCalled();
+  expect(blocked.reject).not.toHaveBeenCalled();
+  blocked.unmount();
+});
 
 it('reveals the failed output and individual elapsed time when the group opens', () => {
   const m = mount({ tool_call_id: 'failed', tool_name: 'search', arguments: '{}', status: 'completed',
@@ -139,7 +151,8 @@ describe('ToolCallCard approval', () => {
 
   it('offers exec_command its three trust tiers and a reject, each sending its scope', () => {
     const m = mount(pending('exec_command', { cmd: 'ls -la' }));
-    expect(m.buttons().map(b => b.textContent)).toEqual(['Approve once', 'Trust this command', 'Trust all this session', 'Reject', 'Reject with reason…']);
+    expect(m.host.querySelector('[aria-haspopup="menu"]')?.textContent).toBe('Trust for this session');
+    expect(m.buttons().map(b => b.textContent)).toEqual(['Approve once', 'Reject', 'Reject with reason…', 'Trust for this session', 'Trust this command', 'Trust all this session']);
     const header = m.host.querySelector('.disclosure-header')!;
     expect(header.getAttribute('aria-disabled')).toBe('true');
     expect(header.querySelector('.disclosure-chevron')).toBeNull();

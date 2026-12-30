@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Label, TreeView, useConfirm } from '@primer/react';
+import { IconButton, Label, TreeView, useConfirm } from '@primer/react';
 import { ChevronRightIcon, FileDirectoryIcon, FileIcon, TrashIcon } from '@primer/octicons-react';
 import { api, type ApiSchemas, type MemoryScopeRef } from '@/lib/api';
 import { toast } from '@/lib/toast';
@@ -124,9 +124,8 @@ export function SessionMemoryTree({ files, selected, onOpen, onDelete, children 
     return next;
   });
   const remove = (path: string) => onDelete && (
-    <button type="button" className="memory-remove" aria-label={`Delete memory ${path}`} title={`Delete ${path}`} onClick={() => onDelete(path)}>
-      <TrashIcon size={14} />
-    </button>
+    <IconButton icon={TrashIcon} size="small" variant="invisible" className="memory-delete"
+      aria-label={`Delete memory ${path}`} onClick={() => onDelete(path)} />
   );
   const render = (folder: Folder, prefix: string, depth: number) => {
     const indent = Math.min(5, depth) * 12;

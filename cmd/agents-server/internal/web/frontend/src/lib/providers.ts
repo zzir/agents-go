@@ -1,4 +1,5 @@
-import { canReference, type ScopedRow } from './access';
+import { canReference } from './access';
+import type { ApiSchemas } from './api';
 
 // Display metadata for the provider backends the server registers: GET /provider-types
 // serves the machine facts (types, auth modes, unsupported features), this table the
@@ -61,11 +62,23 @@ export function providerMeta(value: string | undefined): ProviderMeta | undefine
   return PROVIDERS.find(p => p.type === (value || 'openai'));
 }
 
+type Provider = ApiSchemas['store.Provider'];
+
 // A new private chat agent needs a supported backend and a usable credential.
-export function readyForChat(p: ScopedRow & { type?: string; auth_mode?: string; api_key?: string; chatgpt_logged_in?: boolean }, meId?: string) {
+export function readyForChat(p: Provider, meId?: string) {
   const meta = providerMeta(p.type);
   if (!meta || meta.type === 'system_one' || !canReference({ scope: 'private', owner_id: meId }, p)) return false;
   return meta.type === 'openai' && p.auth_mode === 'chatgpt_login' ? !!p.chatgpt_logged_in : !!p.api_key;
+}
+
+// Never suggest changing someone else's connection or a shared credential.
+export function chatSetup<T extends Provider>(providers: T[], owner?: string) {
+  const ready = providers.filter(p => readyForChat(p, owner));
+  const repair = ready.length ? [] : providers.filter(p => {
+    const meta = providerMeta(p.type);
+    return owner && p.owner_id === owner && p.scope !== 'global' && meta && meta.type !== 'system_one';
+  });
+  return { ready, repair };
 }
 
 /** The server-reported facts for a provider_type value, once fetched. */

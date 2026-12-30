@@ -1,46 +1,44 @@
 /* Use the viewport breakpoint even when the Inspector or a hub is narrow.
-   Primer's ButtonBase supplies data-size and data-variant on action buttons,
-   including menu anchors and dialog controls. Leave full rows and switches alone. */
+   Reserve 44px per target. Primer still paints the controls and focus rings. */
 @media (max-width: 767px) {
-  :is(.side-panel, .hub-view, .mobile-actions) button[data-size]:where([data-variant]),
+  /* Small toolbar actions and icon buttons. Session rows own their menu target. */
+  button[data-size][data-variant]:not(:where(.session-kebab *)),
   .mobile-header .user-menu-compact,
-  .sidebar-more-button,
-  .lens-tabs button,
-  .ctx-body .memory-remove {
+  .lens-tabs button {
     position: relative;
     min-width: var(--touch-target);
     height: var(--touch-control);
-    min-height: var(--touch-control);
     margin-block: var(--touch-inset);
+    font-size: var(--base-text-size-sm);
   }
 
-  /* Primer draws the shared track and positions each segment's hit area
-     relative to its own item. Reserve the vertical space around the track. */
-  :is(.hub-view, .mobile-actions) [data-component="SegmentedControl"] {
-    height: var(--touch-control);
-    margin-block: var(--touch-inset);
-  }
-  :is(.hub-view, .mobile-actions) [data-component="SegmentedControl.Button"] {
-    min-width: var(--touch-target);
+  /* Forms, list actions and dialogs use the same rhythm even when portaled. */
+  button[data-component="Button"]:not([data-size="small"]),
+  button[data-component="Dialog.FooterButton"][data-size],
+  :is(.list-toolbar, .settings-editor, .settings-form, .hub-editor, .hub-empty-actions, [data-component="Dialog.Body"])
+    button:is([data-component="Button"], [data-component="ActionMenu.Button"]),
+  [data-component="SegmentedControl"],
+  [data-component="TextInput"]:has(> input, > select) {
+    height: var(--base-size-36);
+    margin-block: var(--base-size-4);
+    font-size: var(--base-text-size-sm);
   }
 
-  :is(.side-panel, .hub-view, .mobile-actions) button:is([data-component="IconButton"], [data-component="Dialog.CloseButton"]),
-  .mobile-header .user-menu-compact,
-  .ctx-body .memory-remove {
+  button[data-size]:is([data-component="IconButton"], [data-component="Dialog.CloseButton"]):not(:where(.session-kebab *)),
+  .mobile-header .user-menu-compact {
     width: var(--touch-control);
     min-width: var(--touch-control);
     margin-inline: var(--touch-inset);
+    padding: 0;
     justify-content: center;
   }
 
-  /* Reserve the extra space in layout. The transparent extension belongs to
-     the button, so a tap in the margin follows the same native click path. */
-  :is(.side-panel, .hub-view, .mobile-actions) button[data-size]:where([data-variant])::after,
-  :is(.hub-view, .mobile-actions) [data-component="SegmentedControl.Button"] > button::before,
+  /* A segment's native button is positioned relative to its own item. */
+  [data-component="SegmentedControl.Button"] { min-width: var(--touch-target); }
+  button[data-size][data-variant]:not(:where(.session-kebab *))::after,
+  [data-component="SegmentedControl.Button"] > button::before,
   .mobile-header .user-menu-compact::after,
-  .sidebar-more-button::after,
-  .lens-tabs button::after,
-  .ctx-body .memory-remove::after {
+  .lens-tabs button::after {
     content: "";
     position: absolute;
     top: 50%;
@@ -51,28 +49,37 @@
     height: var(--touch-target);
   }
 
+  /* The input itself handles taps in the transparent space above and below
+     the border. Keep the adjacent reveal/clear button's target unclipped. */
+  [data-component="TextInput"]:has(> input, > select) {
+    overflow: visible;
+    padding-block: 0;
+    align-items: center;
+  }
+  [data-component="TextInput"] > :is(input, select) {
+    height: var(--touch-target);
+    min-width: 0;
+    background-color: transparent;
+  }
+  [data-component="TextInput"] > :is(input, select, textarea) {
+    font-size: var(--base-text-size-md);
+  }
+  [data-component="TextInput.Action"] button[data-size] { margin-block: 0; }
+
   /* Keep Primer's tooltip and its hover bridge outside the tap area. */
-  :is(.side-panel, .hub-view, .mobile-actions) [popover][data-direction^="s"] {
-    translate: 0 var(--touch-inset);
-  }
-  :is(.side-panel, .hub-view, .mobile-actions) [popover][data-direction^="n"] {
-    translate: 0 calc(-1 * var(--touch-inset));
-  }
+  [data-component="Tooltip"][data-direction^="s"] { translate: 0 var(--touch-inset); }
+  [data-component="Tooltip"][data-direction^="n"] { translate: 0 calc(-1 * var(--touch-inset)); }
 
   /* Keep the session filter and all three icon targets on one line. */
   .sidebar-actions { gap: 0; padding-inline: var(--base-size-4); }
   .sidebar-actions .sidebar-origin-suffix { display: none; }
   .sidebar-actions .sidebar-origin { min-width: var(--touch-target); }
   .mobile-header-actions { gap: var(--base-size-4); }
-  .user-menu-actions button { min-height: var(--touch-target); align-content: center; }
   .sidebar-search { padding-bottom: var(--base-size-8); }
-  /* The input clips its contents inside the border. Leave 44px for Clear. */
-  .sidebar-search .TextInput-wrapper,
-  .list-toolbar .list-toolbar-search {
-    min-height: calc(var(--touch-target) + 2 * var(--borderWidth-thin));
-    padding-block: 0;
-  }
-  :is(.sidebar-search, .list-toolbar) input { font-size: 16px; }
+  /* Leave room for the status filter and New action at 360px. */
+  .list-toolbar-search { flex-basis: 8rem; }
+  .list-toolbar-search input { text-overflow: ellipsis; }
+  [data-component="ButtonGroup"] > div { margin-inline-end: 0; }
 
   /* Stop stays at the far edge, separated from the approval controls. */
   .side-panel :is(.task-row-actions, .lens-extra-actions) { column-gap: var(--touch-inset); }
@@ -80,7 +87,6 @@
 
   /* Primer overlaps adjacent borders. Keep the split Reject control joined
      and put the arrow's extra hit area entirely outside the shared edge. */
-  :is(.side-panel, .process-timeline) [data-component="ButtonGroup"] > div { margin-inline-end: 0; }
   :is(.side-panel, .process-timeline) [data-component="ButtonGroup"] button[data-component="IconButton"] {
     margin-inline: 0 var(--base-size-12);
     border-inline-start-color: transparent;
@@ -90,9 +96,15 @@
   }
 }
 
+/* Keep the search hint and clear action visible on the narrowest phones. */
+@media (max-width: 374px) {
+  .list-toolbar-search [data-component="TextInput.LeadingVisual"] { display: none; }
+}
+
 /* Menus are portaled outside the dialog or panel that opened them. */
 @media (max-width: 767px), (pointer: coarse) {
-  :is(.session-actions-menu, .row-actions-menu) [role="menuitem"] {
+  .user-menu-actions button { min-height: var(--touch-target); align-content: center; }
+  [role="menu"] [role^="menuitem"] {
     min-height: var(--touch-target);
   }
 }

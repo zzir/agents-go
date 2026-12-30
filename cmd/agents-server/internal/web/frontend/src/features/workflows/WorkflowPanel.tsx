@@ -167,7 +167,7 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
       </PageHeader>
 
       <ListToolbar inputRef={searchRef} search={{ placeholder: 'Search workflows', value: search, onChange: changeSearch }}>
-        {canCreate && <Button size="small" variant="primary" onClick={() => { setTemplate(null); startAdd(); }}>New workflow</Button>}
+        {canCreate && <Button variant="primary" onClick={() => { setTemplate(null); startAdd(); }}>New workflow</Button>}
       </ListToolbar>
       {error && <LoadError what="workflows" error={error} onRetry={reload} />}
       {!!workflows.length && !visible.length && !error && (

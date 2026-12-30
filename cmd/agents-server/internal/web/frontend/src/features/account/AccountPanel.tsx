@@ -131,7 +131,7 @@ function PatSection() {
         error={error}
         onRetry={reload}
         search={{ placeholder: 'Search tokens', match: (p, q) => (p.name || '').toLowerCase().includes(q) }}
-        actions={<Button size="small" variant="primary" onClick={() => setCreating(true)}>New token</Button>}
+        actions={<Button variant="primary" onClick={() => setCreating(true)}>New token</Button>}
         empty={<HubEmpty icon={KeyIcon} title="No tokens yet" />}
       />
       {creating && (

@@ -69,7 +69,7 @@ export function IMTurnReceipts({ outcome }: { outcome: IMTurnOutcome }) {
       )}
       {reply && (
         <Disclosure variant="plain" {...replyStatus(outcome)}>
-          {deliveries.length ? deliveries.map(p => <IMReceipt key={p.id} message={p} />) : 'No delivery recorded.'}
+          {deliveries.length ? deliveries.map(p => <IMReceipt key={p.id} message={p} review />) : 'No delivery recorded.'}
         </Disclosure>
       )}
     </div>

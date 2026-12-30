@@ -40,7 +40,7 @@ function AdminStatus({ children }: StatusProps) {
 
 export function IMEntry({ onOpen, selected }: { onOpen: () => void; selected: boolean }) {
   return <IMStatus>{({ info, count }) => (
-    <span className="im-entry mobile-actions">
+    <span className="im-entry">
       <IconButton icon={CommentDiscussionIcon} variant="invisible" tooltipDirection="e" aria-current={selected ? 'page' : undefined} onClick={onOpen}
         aria-label="IM" description={info ? 'Manage IM · ' + info : 'Manage IM'} />
       {count && <span className="im-count" aria-hidden="true">{count}</span>}

@@ -65,7 +65,10 @@ func SearchHistory(entries []Entry, q HistoryQuery) (hits []Entry, more bool) {
 		}
 		path = path[:end]
 	}
-	calls := CallToolNames(path)
+	var calls map[string]string
+	if q.ToolName != "" {
+		calls = CallToolNames(path)
+	}
 	for i := len(path) - 1; i >= 0; i-- {
 		if !MatchesHistory(path[i], q, calls) {
 			continue
@@ -103,16 +106,12 @@ func MatchesHistory(e Entry, q HistoryQuery, calls map[string]string) bool {
 	if e.Kind != EntryKindItem {
 		return false
 	}
-	text := RenderItem(e.Item)
-	if text == "" {
-		return false
-	}
-	role := ItemRole(e.Item)
+	p := ProbeItem(e.Item)
+	role := p.itemRole()
 	if q.Role != "" && role != q.Role {
 		return false
 	}
 	if q.ToolName != "" {
-		p := ProbeItem(e.Item)
 		name := p.Name
 		if p.Type == "function_call_output" {
 			name = calls[p.CallID]
@@ -121,5 +120,6 @@ func MatchesHistory(e Entry, q HistoryQuery, calls map[string]string) bool {
 			return false
 		}
 	}
-	return q.Query == "" || strings.Contains(strings.ToLower(text), strings.ToLower(q.Query))
+	text := p.render()
+	return text != "" && (q.Query == "" || strings.Contains(strings.ToLower(text), strings.ToLower(q.Query)))
 }

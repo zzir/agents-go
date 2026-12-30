@@ -346,8 +346,7 @@ func (h *AuthHandler) Login(c *gin.Context) error {
 	return nil
 }
 
-// Check is the SPA's stored-credential probe: an authenticated route (the
-// middleware did the check) that answers nothing but ok.
+// Check lets clients validate a credential without requesting the user profile.
 //
 //	@Summary	Validate the presented credential
 //	@Tags		auth

@@ -1289,6 +1289,61 @@ func awaitState(t *testing.T, runner *Runner, taskID string) (*store.Task, *stor
 	return row, st
 }
 
+func TestRunWorkflowKeepsLaunchNameAndSession(t *testing.T) {
+	for _, change := range []string{"rename workflow", "replace session"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := t.Context()
+			r, _, wf := workflowFixture(t, "")
+			name := strings.Repeat("review", 11)
+			wf.Name, wf.Steps[0].PauseBefore = name, true
+			if err := r.Deps.Workflows.Update(ctx, wf.ID, wf, nil); err != nil {
+				t.Fatal(err)
+			}
+			sessions := r.Deps.Sessions
+			sess := mkSession(t, sessions, wf.OwnerID, store.DefaultSessionName, false)
+			// The first step pauses synchronously before Spawn returns.
+			r.OnBroadcast = func(ctx context.Context, env *protocol.Envelope, _, _ string) {
+				if env.Type != protocol.EventTaskUpdated {
+					return
+				}
+				if change == "rename workflow" {
+					wf.Name = "renamed"
+					if err := r.Deps.Workflows.Update(ctx, wf.ID, wf, nil); err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				if err := sessions.Delete(ctx, sess.ID); err != nil {
+					t.Fatal(err)
+				}
+				if err := sessions.Create(ctx, &store.Session{ID: sess.ID, OwnerID: sess.OwnerID, Name: sess.Name}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info, err := r.RunWorkflow(ctx, wf.ID, sess.ID, "brief", store.WorkflowOrigin{Kind: store.OriginPerson})
+			if err != nil || info.Label != name {
+				t.Fatalf("launch = %+v, error %v", info, err)
+			}
+			current, err := sessions.Get(ctx, sess.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			notes, err := store.NewEntryStoreFor(r.db, current.Ref()).GetEntries(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if change == "replace session" {
+				if current.Gen == sess.Gen || current.Name != sess.Name || len(notes) != 0 {
+					t.Fatalf("replacement session got title %q and %d notes", current.Name, len(notes))
+				}
+			} else if wf.Name == name || current.Name != store.ClipName(name) || len(notes) != 1 ||
+				notes[0].Display == nil || notes[0].Display.Extra["workflow_name"] != name {
+				t.Fatalf("wrong launch title %q or notes %+v", current.Name, notes)
+			}
+		})
+	}
+}
+
 // A person can run a workflow too — the same start the tool makes, with the
 // brief they wrote — against a session that exists.
 func TestRunWorkflowStartsAnExecutionForAPerson(t *testing.T) {

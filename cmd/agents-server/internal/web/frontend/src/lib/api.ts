@@ -56,7 +56,8 @@ async function rawFetch(path: string, opts: RequestInit = {}): Promise<Response>
   if (!t && tokenChanged()) throw new Error('Sign in again to continue');
   if (t) headers['Authorization'] = `Bearer ${t}`;
   const res = await fetch(`${BASE}${path}`, { ...opts, headers });
-  if (res.status === 401) {
+  // A refusal at /auth/me rejects the login. Elsewhere a 403 only denies that operation.
+  if (res.status === 401 || (path === '/auth/me' && res.status === 403)) {
     if (t === getToken()) {
       clearToken();
       window.dispatchEvent(new Event('auth:logout'));
@@ -86,22 +87,8 @@ export async function login(token: string): Promise<boolean> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token }),
   });
-  if (!res.ok) throw new Error('invalid token');
-  setToken(token, { persist: false });
-  return true;
-}
-
-// Probes the stored credential. Only a refusal (401/403) clears the token; any
-// other failure rejects with its status so the caller can retry rather than sign out.
-export async function checkAuth(): Promise<boolean> {
-  const t = getToken();
-  if (!t) return false;
-  const res = await fetch(`${BASE}/auth/check`, {
-    headers: { 'Authorization': `Bearer ${t}` },
-  });
-  if (t !== getToken()) return false;
-  if (res.status === 401 || res.status === 403) { clearToken(); return false; }
   if (!res.ok) throw httpError(res);
+  setToken(token, { persist: false });
   return true;
 }
 
@@ -232,8 +219,9 @@ export const api = {
     get: (id: string | number) => request<S['handler.sessionDetail']>(`/sessions/${id}`),
     // One page of the caller's sessions (lib/sessionPages.ts): limit unpinned
     // rows after `before`, matching q and origin; no options is the whole list.
-    list: (opts: { limit?: number; before?: string; q?: string; origin?: SessionOrigin } = {}) => {
+    list: (opts: { limit?: number; before?: string; q?: string; origin?: SessionOrigin; attention?: boolean } = {}) => {
       const p = new URLSearchParams();
+      if (opts.attention) p.set('attention', 'true');
       if (opts.limit) p.set('limit', String(opts.limit));
       if (opts.before) p.set('before', opts.before);
       if (opts.q) p.set('q', opts.q);
@@ -487,7 +475,6 @@ export const api = {
   },
   im: {
     listDefinitions: () => request<IMDefinition[]>('/im/definitions'),
-    getDefinition: (id: string) => request<IMDefinition>(`/im/definitions/${id}`),
     createDefinition: (data: IMDefinitionFields) =>
       request<IMDefinition>('/im/definitions', { method: 'POST', body: JSON.stringify(data) }),
     updateDefinition: (id: string, data: IMDefinitionFields & { version: number }) =>
@@ -530,7 +517,10 @@ export const api = {
       request<null>(`/im/accounts/${id}/deliveries/${message}`, { method: 'POST', body: JSON.stringify(data) }),
     // The dictionary is cached for a day. Keep the previous full table out of new sessions.
     emoji: () => request<Record<string, string>>('/im/emoji?v=1'),
-    history: (id: string) => request<S['handler.IMHistory']>(`/im/sessions/${id}`),
+    history: (id: string, runIds?: string[]) => {
+      const query = runIds === undefined ? '' : '?run_ids=' + encodeURIComponent(runIds.join(','));
+      return request<S['handler.IMHistory']>(`/im/sessions/${id}${query}`);
+    },
   },
   runs: {
     // Queues input on a live run; 409 when the run is paused, starting or over.
@@ -550,11 +540,11 @@ export const api = {
       const qs = p.toString();
       return request(`/tasks${qs ? '?' + qs : ''}`);
     },
-    stop: (id: string | number, graceful = false) => request(`/tasks/${id}/stop`, { method: 'POST', body: JSON.stringify({ graceful }) }),
-    retry: (id: string | number) => request(`/tasks/${id}/retry`, { method: 'POST' }),
+    stop: (id: string | number, graceful = false) => request<S['bridge.TaskInfo']>(`/tasks/${id}/stop`, { method: 'POST', body: JSON.stringify({ graceful }) }),
+    retry: (id: string | number) => request<S['bridge.TaskInfo']>(`/tasks/${id}/retry`, { method: 'POST' }),
     // Hides a finished task from the chat strip; the panel keeps it, a retry
     // brings it back.
-    dismiss: (id: string | number) => request(`/tasks/${id}/dismiss`, { method: 'POST' }),
+    dismiss: (id: string | number) => request<S['store.Task']>(`/tasks/${id}/dismiss`, { method: 'POST' }),
   },
   sandboxes: {
     ...crud<S['store.Sandbox']>('/sandboxes'),

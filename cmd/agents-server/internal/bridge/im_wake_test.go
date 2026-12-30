@@ -11,7 +11,7 @@ import (
 )
 
 func TestIMWakeAfterFailedDelivery(t *testing.T) {
-	for _, mode := range []string{"first", "fragment", "followup", "abandon", "revoked", "no delivery"} {
+	for _, mode := range []string{"first", "fragment", "followup", "abandon", "revoked", "no delivery", "partial batch"} {
 		t.Run(mode, func(t *testing.T) { testIMWakeAfterFailedDelivery(t, mode) })
 	}
 }
@@ -122,11 +122,23 @@ func testIMWakeAfterFailedDelivery(t *testing.T, mode string) {
 		return
 	}
 	service.check = func(context.Context, *store.IMRun) error { return nil }
-	drain(store.WakeDelivered)
+	if mode == "partial batch" {
+		// A second result retires after the pending read, before the claim.
+		stale := *w
+		stale.ID, stale.SourceID, stale.Attempt, stale.Payload = store.NewID(), store.NewID(), store.NewID(), "obsolete"
+		ok, err := r.Deps.Wakeups.Owe(ctx, &stale)
+		if err != nil || !ok {
+			t.Fatal("missing second wake", err)
+		}
+		must(r.Deps.Wakeups.CancelFor(ctx, stale.Kind, stale.SourceID, stale.Attempt))
+		r.wake(ctx, root.SessionID, []store.Wakeup{*w, stale})
+	} else {
+		drain(store.WakeDelivered)
+	}
 	history, err := db.History(ctx, root.SessionID)
 	must(err)
 	wake := history[0]
-	if wake.Source != "wake" || wake.ParentID != root.ID || wake.Destination != "thread" || wake.ThreadTS != thread || !wake.Proactive {
+	if wake.Source != "wake" || wake.ParentID != root.ID || wake.Destination != "thread" || wake.ThreadTS != thread || !wake.Proactive || wake.Input != w.Payload {
 		t.Fatalf("wake lost original destination: %+v", wake)
 	}
 	if status := awaitRunSettled(t, r, wake.ID); status != RunCompleted {

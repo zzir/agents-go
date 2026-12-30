@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -275,6 +276,64 @@ func TestTracePayloadPruneKeepsTheRows(t *testing.T) {
 	// Nothing left to prune: a stripped session is not counted again.
 	if n, err := ts.PrunePayloadBefore(ctx, cutoff); err != nil || n != 0 {
 		t.Fatalf("second prune = %d (%v)", n, err)
+	}
+}
+
+func TestTraceRetentionPreservesNewSpans(t *testing.T) {
+	for _, mode := range []string{"rows", "payload"} {
+		for _, timing := range []string{"after discovery", "after pruning"} {
+			t.Run(mode+"/"+timing, func(t *testing.T) {
+				ctx := t.Context()
+				db := newTestDB(t)
+				sid := NewID()
+				store := NewTraceStore(db)
+				w := store.NewSpanWriter(sid, 0)
+				span := func(id, data string) *TraceEvent {
+					return &TraceEvent{RunID: NewID(), Kind: "span", SpanID: id, Name: "generation", Data: data}
+				}
+				old := span("old", `{"input":[`+item("user", "shared")+`]}`)
+				if err := w.Insert(ctx, old); err != nil {
+					t.Fatal(err)
+				}
+				cutoff := time.Now().UTC().AddDate(0, 0, -7)
+				backdate(t, store, old, cutoff.Add(-time.Hour))
+
+				// Write through the same cache, reusing a blob from the old span.
+				want := `{"input":[` + item("user", "shared") + `,` + item("user", "new") + `]}`
+				write := func() {
+					if err := w.Insert(ctx, span("fresh", want)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if timing == "after discovery" {
+					db = db.WithQueryHook(afterEntryRead(sync.OnceFunc(write)))
+				}
+				sweep := NewTraceStore(db)
+				if mode == "rows" {
+					if n, err := sweep.DeleteOlderThan(ctx, cutoff); err != nil || n != 1 {
+						t.Fatalf("removed %d rows, want 1: %v", n, err)
+					}
+				} else {
+					expected := 1
+					if timing == "after discovery" {
+						expected = 0
+					}
+					if n, err := sweep.PrunePayloadBefore(ctx, cutoff); err != nil || n != expected {
+						t.Errorf("pruned %d sessions, want %d: %v", n, expected, err)
+					}
+				}
+				if timing == "after pruning" {
+					if n := blobCount(t, store, sid); n != 0 {
+						t.Fatalf("retained %d expired blobs", n)
+					}
+					write()
+				}
+				got, err := store.GetBySpan(ctx, sid, "fresh")
+				if err != nil || !sameJSON(got.Data, want) {
+					t.Fatalf("new span = %+v, want payload %s: %v", got, want, err)
+				}
+			})
+		}
 	}
 }
 

@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
 import { api } from './api';
 import type { TaskRow } from './protocol';
 import { fetchTimeline, reconcileTimeline } from './sessionTimeline';
-import { syncTaskCard } from './streamReducer';
-import { mergeTaskRows, withPendingTaskApprovals, type TaskPendingApproval } from './taskEvents';
+import { mergeTaskRows, syncTaskMessages, withPendingTaskApprovals, type TaskPendingApproval } from './taskEvents';
 import { TRACE_RUNS, tracePage, refreshTraces, traceEventFromRow, withSpanPayload, type TraceRow } from './traceRows';
 import { toast } from './toast';
 import { buildTimeline, type EntryView } from './timeline';
@@ -12,7 +11,7 @@ import type { SessionState, UpdateSSFn } from './useSessionState';
 export function useSessionReads(
   updateSS: UpdateSSFn, getSession: (sid: string) => SessionState, selected: string | null,
   eventsRef: RefObject<{ activeSession: () => string | null }>,
-  runMapRef: RefObject<Record<string, string>>, deletedRef: RefObject<Set<string>>,
+  runs: ReadonlyMap<string, unknown>, deletedRef: RefObject<Set<string>>,
 ) {
   // A key marks a loaded or in-flight read. Removing it also fences late
   // responses. During a read, remember the task IDs the socket has advanced.
@@ -54,7 +53,7 @@ export function useSessionReads(
     updateSS(sid, s => s.loadError || (!after && s.loadingEarlier)
       ? { ...s, loadError: undefined, loadingEarlier: after ? s.loadingEarlier : false } : s);
     try {
-      const { timeline, entries, taskPending, pausedRunId, before, after: nextAfter } = await fetchTimeline(sid, { current, after });
+      const { timeline, entries, taskPending, pausedRunId, before, after: nextAfter, reset } = await fetchTimeline(sid, { current, after });
       if (reads.timeline.get(sid) !== read) return;
       // Expiry may have arrived before a restored card was even on screen.
       if (read.resolved && (pausedRunId || taskPending.length)) {
@@ -62,7 +61,7 @@ export function useSessionReads(
         return loadTimeline(sid, true);
       }
       reads.timeline.set(sid, null);
-      if (pausedRunId && !runMapRef.current[pausedRunId]) reads.restoredPauses.add(sid);
+      if (pausedRunId && !runs.has(pausedRunId)) reads.restoredPauses.add(sid);
       // A new decision may arrive before the task row identifies its retry.
       const pending = taskPending.filter(p => p.task_id && !read.changed.has(p.task_id));
       const listing = reads.tasks.get(sid);
@@ -71,14 +70,17 @@ export function useSessionReads(
         const next = withPendingTaskApprovals(s, pending);
         // A terminal refresh may race a resume, whose turn is temporarily
         // absent from both history and approvals.
-        if (refresh && s.running) return next;
+        if (refresh && s.running && !s.branchPending) return next;
+        // An amendment can change an older page without moving its boundary.
+        if (reset) reads.earlier.delete(sid);
         let messages = reconcileTimeline(s, timeline, entries);
         for (const id of read.changed) {
           const t = next.tasks[id];
-          if (t?.toolCallId) messages = syncTaskCard(messages, t.toolCallId, { id, label: t.label, status: t.status, summary: t.summary, attempt: t.attempt }) ?? messages;
+          if (t) messages = syncTaskMessages(messages, t);
         }
         return { ...next, messages, entries, loaded: true, before, after: nextAfter,
-          loadingEarlier: before === s.before && s.loadingEarlier, earlierError: undefined };
+          branchPending: s.branchPending?.moving ? s.branchPending : undefined,
+          loadingEarlier: !reset && before === s.before && s.loadingEarlier, earlierError: undefined };
       });
     } catch (err) {
       if (reads.timeline.get(sid) !== read) return;
@@ -86,7 +88,7 @@ export function useSessionReads(
       updateSS(sid, s => ({ ...s, loadError: (err as Error)?.message || 'Could not load the session' }));
       throw err;
     }
-  }, [deferDetails, getSession, reads, runMapRef, updateSS]);
+  }, [deferDetails, getSession, reads, runs, updateSS]);
 
   // Live changes after a request started win for their task alone. Other
   // rows may have advanced while the conversation was in the background.
@@ -167,13 +169,20 @@ export function useSessionReads(
   }, [updateSS]);
 
   // A branch move, compaction or workflow note changed the stored path.
-  const reloadSession = useCallback(async (sid: string) => {
+  const reloadSession = useCallback(async (sid: string, branchLeaf?: string) => {
     if (deletedRef.current.has(sid)) return;
-    updateSS(sid, s => ({ ...s, loaded: false, entries: [], before: undefined, after: undefined, loadingEarlier: false }));
+    updateSS(sid, s => ({ ...s, loaded: false, entries: [], before: undefined, after: undefined, loadingEarlier: false,
+      branchPending: branchLeaf ? { leaf: branchLeaf } : s.branchPending }));
     if (deferDetails(sid)) return;
+    if (branchLeaf) {
+      // A branch changes the path and its approvals. Tasks and trace runs span all attempts.
+      reads.timeline.delete(sid);
+      await loadTimeline(sid).catch(() => undefined);
+      return;
+    }
     forgetReads(sid);
     await loadSession(sid).catch(() => toast.error('Could not reload the session'));
-  }, [deferDetails, deletedRef, forgetReads, loadSession, updateSS]);
+  }, [deferDetails, deletedRef, forgetReads, loadSession, loadTimeline, reads, updateSS]);
 
   const loadEarlier = useCallback(async (sid: string) => {
     const { before } = getSession(sid);

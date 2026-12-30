@@ -36,4 +36,11 @@ describe('withSpanPayload', () => {
     expect(withSpanPayload(runs, 'r9', 'g', full)).toBe(runs);
     expect(withSpanPayload(runs, 'r1', 'nope', full)).toBe(runs);
   });
+
+  it('drops stale live attachment URLs when the stored span can no longer resolve them', () => {
+    const live = { ...runs.r1[1], attachments: [{ id: 'gone', url: 'https://example.org/expired' }] };
+    const current = { ...full, data: { input: [{ content: [{ type: 'input_image', image_url: 'agents-attachment:gone' }] }] } };
+    const next = withSpanPayload({ r1: [live] }, 'r1', 'g', current);
+    expect(next.r1[0].attachments).toBeUndefined();
+  });
 });

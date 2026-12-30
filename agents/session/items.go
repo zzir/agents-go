@@ -97,7 +97,10 @@ func UserText(items []InputItem) string {
 // ItemRole classifies an item's wire JSON: a message's role, "tool" for a
 // function call or its output, "" for anything else.
 func ItemRole(raw json.RawMessage) string {
-	p := ProbeItem(raw)
+	return ProbeItem(raw).itemRole()
+}
+
+func (p ItemProbe) itemRole() string {
 	switch p.Type {
 	case "function_call", "function_call_output":
 		return "tool"
@@ -110,7 +113,10 @@ func ItemRole(raw json.RawMessage) string {
 // RenderItem is an item's readable text: a message's content, a function call
 // as name(arguments), an output's text; "" for an item with nothing to say.
 func RenderItem(raw json.RawMessage) string {
-	p := ProbeItem(raw)
+	return ProbeItem(raw).render()
+}
+
+func (p ItemProbe) render() string {
 	switch p.Type {
 	case "function_call":
 		if p.Name == "" {
@@ -125,7 +131,7 @@ func RenderItem(raw json.RawMessage) string {
 	if p.Role == "" && p.Type != "message" {
 		return ""
 	}
-	return textFromRaw(raw)
+	return contentText(p.Content)
 }
 
 // JSONText unwraps a JSON string, the raw JSON for a structured payload; "" for
@@ -147,17 +153,24 @@ func textFromRaw(raw []byte) string {
 	var probe struct {
 		Content json.RawMessage `json:"content"`
 	}
-	if json.Unmarshal(raw, &probe) != nil || len(probe.Content) == 0 {
+	if json.Unmarshal(raw, &probe) != nil {
+		return ""
+	}
+	return contentText(probe.Content)
+}
+
+func contentText(content json.RawMessage) string {
+	if len(content) == 0 {
 		return ""
 	}
 	var s string
-	if json.Unmarshal(probe.Content, &s) == nil {
+	if json.Unmarshal(content, &s) == nil {
 		return s
 	}
 	var parts []struct {
 		Text string `json:"text"`
 	}
-	if json.Unmarshal(probe.Content, &parts) != nil {
+	if json.Unmarshal(content, &parts) != nil {
 		return ""
 	}
 	var b strings.Builder

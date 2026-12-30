@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +19,17 @@ import (
 // blobBatch bounds one statement's element count: an IN list or a multi-row
 // insert of hashes, under every driver's bind limit.
 const blobBatch = 500
+
+// One server owns the database (invariant 63). All TraceStore handles share
+// these locks so retention cannot remove a blob between a cache hit and commit.
+var tracePayloads [256]struct {
+	sync.Mutex
+	generation uint64
+}
+
+func traceStripe(sessionID string) uint32 {
+	return crc32.ChecksumIEEE([]byte(sessionID)) % uint32(len(tracePayloads))
+}
 
 // TraceStore persists and queries trace events. A span's payload is held in
 // trace_blobs, referenced by hash from the span row (decisions §5.50).
@@ -33,11 +45,11 @@ func NewTraceStore(db *bun.DB) *TraceStore {
 // SpanWriter inserts one run's spans, remembering which elements the session
 // already holds so a generation span writes only the items new since the last call.
 type SpanWriter struct {
-	s         *TraceStore
-	sessionID string
-	elemCap   int
-	mu        sync.Mutex
-	seen      map[[hashSize]byte]struct{} // nil until the first insert warms it
+	s          *TraceStore
+	sessionID  string
+	elemCap    int
+	generation uint64
+	seen       map[[hashSize]byte]struct{} // protected by the session's stripe
 }
 
 // NewSpanWriter returns a writer for sessionID's spans; elemCap bounds one
@@ -49,18 +61,10 @@ func (s *TraceStore) NewSpanWriter(sessionID string, elemCap int) *SpanWriter {
 // Insert stores ev as a span of the writer's session.
 func (w *SpanWriter) Insert(ctx context.Context, ev *TraceEvent) error {
 	ev.SessionID = w.sessionID
-	w.mu.Lock()
-	if w.seen == nil {
-		if err := w.warm(ctx); err != nil {
-			w.mu.Unlock()
-			return err
-		}
-	}
-	w.mu.Unlock()
 	return w.s.insert(ctx, ev, w.elemCap, w)
 }
 
-// warm loads the hashes the session already holds. Called under mu.
+// warm loads the hashes the session still holds after the last sweep.
 func (w *SpanWriter) warm(ctx context.Context) error {
 	var hashes [][]byte
 	if err := w.s.db.NewSelect().Model((*TraceBlob)(nil)).Column("hash").
@@ -77,18 +81,8 @@ func (w *SpanWriter) warm(ctx context.Context) error {
 }
 
 func (w *SpanWriter) has(h [hashSize]byte) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	_, ok := w.seen[h]
 	return ok
-}
-
-func (w *SpanWriter) add(hashes [][hashSize]byte) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	for _, h := range hashes {
-		w.seen[h] = struct{}{}
-	}
 }
 
 // Insert stores a single trace event, its payload split into trace_blobs.
@@ -100,11 +94,20 @@ func (s *TraceStore) Insert(ctx context.Context, ev *TraceEvent) error {
 // insert splits ev's payload, writes the unseen elements and the row in one
 // transaction, and only then tells the writer what landed.
 func (s *TraceStore) insert(ctx context.Context, ev *TraceEvent, elemCap int, w *SpanWriter) error {
-	ev.CreatedAt = time.Now().UTC()
 	meta, layout, elems := splitPayload(ev.Data, elemCap)
+	stripe := &tracePayloads[traceStripe(ev.SessionID)]
+	stripe.Lock()
+	defer stripe.Unlock()
+	if w != nil && len(elems) > 0 && (w.seen == nil || w.generation != stripe.generation) {
+		if err := w.warm(ctx); err != nil {
+			return err
+		}
+		w.generation = stripe.generation
+	}
+	ev.CreatedAt = time.Now().UTC()
 	ev.Data, ev.Layout, ev.Refs = meta, "", nil
 	var blobs []TraceBlob
-	var written [][hashSize]byte
+	inSpan := map[[hashSize]byte]struct{}{}
 	if layout != nil {
 		lb, err := json.Marshal(layout)
 		if err != nil {
@@ -112,7 +115,6 @@ func (s *TraceStore) insert(ctx context.Context, ev *TraceEvent, elemCap int, w 
 		}
 		ev.Layout = string(lb)
 		hashes := make([][hashSize]byte, len(elems))
-		inSpan := map[[hashSize]byte]struct{}{}
 		for i, e := range elems {
 			h := sha256.Sum256(e)
 			hashes[i] = h
@@ -120,7 +122,6 @@ func (s *TraceStore) insert(ctx context.Context, ev *TraceEvent, elemCap int, w 
 				continue
 			}
 			inSpan[h] = struct{}{}
-			written = append(written, h)
 			blobs = append(blobs, TraceBlob{SessionID: ev.SessionID, Hash: h[:], Body: encodeBody(e)})
 		}
 		ev.Refs = packRefs(hashes)
@@ -138,7 +139,9 @@ func (s *TraceStore) insert(ctx context.Context, ev *TraceEvent, elemCap int, w 
 		return fmt.Errorf("inserting trace event: %w", err)
 	}
 	if w != nil {
-		w.add(written)
+		for h := range inSpan {
+			w.seen[h] = struct{}{}
+		}
 	}
 	return nil
 }
@@ -359,7 +362,7 @@ func (s *TraceStore) DeleteOlderThan(ctx context.Context, cutoff time.Time) (int
 		return n, fmt.Errorf("finding trace blobs without events: %w", err)
 	}
 	for _, sid := range orphaned {
-		if _, err := s.db.NewDelete().Model((*TraceBlob)(nil)).Where("session_id = ?", sid).Exec(ctx); err != nil {
+		if _, err := s.pruneSession(ctx, sid, time.Time{}); err != nil {
 			return n, fmt.Errorf("deleting trace blobs of session %s: %w", sid, err)
 		}
 	}
@@ -377,21 +380,51 @@ func (s *TraceStore) PrunePayloadBefore(ctx context.Context, cutoff time.Time) (
 		Scan(ctx, &sessions); err != nil {
 		return 0, fmt.Errorf("finding sessions with prunable trace payload: %w", err)
 	}
+	n := 0
 	for _, sid := range sessions {
-		err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-			if _, err := tx.NewDelete().Model((*TraceBlob)(nil)).Where("session_id = ?", sid).Exec(ctx); err != nil {
-				return err
-			}
-			_, err := tx.NewUpdate().Model((*TraceEvent)(nil)).
-				Set("layout = NULL").Set("refs = NULL").
-				Where("session_id = ?", sid).Exec(ctx)
-			return err
-		})
+		pruned, err := s.pruneSession(ctx, sid, cutoff)
 		if err != nil {
-			return 0, fmt.Errorf("pruning trace payload of session %s: %w", sid, err)
+			return n, fmt.Errorf("pruning trace payload of session %s: %w", sid, err)
+		}
+		if pruned {
+			n++
 		}
 	}
-	return len(sessions), nil
+	return n, nil
+}
+
+// Recheck a candidate while holding off new spans. A zero cutoff requires
+// that the session still has no trace events.
+func (s *TraceStore) pruneSession(ctx context.Context, sid string, cutoff time.Time) (bool, error) {
+	stripe := &tracePayloads[traceStripe(sid)]
+	stripe.Lock()
+	defer stripe.Unlock()
+	pruned := false
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		live := tx.NewSelect().Model((*TraceEvent)(nil)).Where("session_id = ?", sid)
+		if !cutoff.IsZero() {
+			live = live.Where("created_at >= ?", cutoff)
+		}
+		if active, err := live.Exists(ctx); err != nil || active {
+			return err
+		}
+		if !cutoff.IsZero() {
+			res, err := tx.NewUpdate().Model((*TraceEvent)(nil)).
+				Set("layout = NULL").Set("refs = NULL").
+				Where("session_id = ? AND layout IS NOT NULL", sid).Exec(ctx)
+			if err != nil {
+				return err
+			}
+			if n, err := res.RowsAffected(); err != nil || n == 0 {
+				return err
+			}
+		}
+		stripe.generation++
+		pruned = true
+		_, err := tx.NewDelete().Model((*TraceBlob)(nil)).Where("session_id = ?", sid).Exec(ctx)
+		return err
+	})
+	return pruned, err
 }
 
 // ForkBySession copies the trace events of the given runs from srcSessionID
@@ -399,6 +432,15 @@ func (s *TraceStore) PrunePayloadBefore(ctx context.Context, cutoff time.Time) (
 func (s *TraceStore) ForkBySession(ctx context.Context, srcSessionID, dstSessionID string, runIDs []string) error {
 	if len(runIDs) == 0 {
 		return nil
+	}
+	// Keep the source references valid until the destination has its own blobs.
+	src, dst := traceStripe(srcSessionID), traceStripe(dstSessionID)
+	first, last := &tracePayloads[min(src, dst)], &tracePayloads[max(src, dst)]
+	first.Lock()
+	defer first.Unlock()
+	if first != last {
+		last.Lock()
+		defer last.Unlock()
 	}
 	var events []TraceEvent
 	if err := s.db.NewSelect().Model(&events).

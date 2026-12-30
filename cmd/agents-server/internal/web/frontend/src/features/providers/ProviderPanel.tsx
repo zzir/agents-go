@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ActionList, Button, TextInput, Label, Link, Select, Stack } from '@primer/react';
+import { ChevronRightIcon } from '@primer/octicons-react';
 import { SecretInput } from '@/components/SecretInput';
 import { DetailList } from '@/components/DetailList';
 import { FormActions } from '@/components/FormActions';
@@ -12,45 +13,29 @@ import { filterRows } from '@/lib/listFilter';
 import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference } from '@/lib/access';
 import { useMe } from '@/lib/me';
 import { ResourceRow } from '@/components/ResourceRow';
-import { api } from '@/lib/api';
+import { api, type ApiSchemas } from '@/lib/api';
 import { BADGE } from '@/lib/badges';
 import { SECRET_MASK } from '@/lib/binding';
 import { usePanelSearch } from '@/lib/panelSearch';
 import { invalidate, useApi, useCrud } from '@/lib/hooks';
-import { fc } from '@/lib/form';
+import { fc, useFormDraft } from '@/lib/form';
 import { toast } from '@/lib/toast';
 import { listEmpty } from '@/features/settings/listEmpty';
 import { useAgentSetup, useSetupStep } from '@/features/settings/AgentSetup';
 import { openSettingsTab } from '@/features/settings/settingsLink';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
-import { DEFAULT_BASE_URL, readyForChat, decisionModel, decisionURL, supportsDecisions, PROVIDERS, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
+import { DEFAULT_BASE_URL, chatSetup, readyForChat, decisionModel, decisionURL, supportsDecisions, PROVIDERS, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
 
 // A configured endpoint and its credential. Agents and fallbacks point
 // here by id, so this panel is the one place a model-API key is entered.
-interface Provider {
-  id: string;
-  name: string;
-  type?: string;
-  auth_mode?: string;
-  api_key?: string;
-  base_url?: string;
-  chatgpt_logged_in?: boolean;
-  scope?: string;
-  owner_id?: string;
-}
+type Provider = ApiSchemas['store.Provider'] & { id: string; name: string };
 
-interface ProviderFormData {
-  name: string;
-  type: string;
-  auth_mode: string;
-  api_key: string;
-  base_url: string;
-}
-
-const EMPTY: ProviderFormData = { name: '', type: '', auth_mode: '', api_key: '', base_url: '' };
+const EMPTY = { name: '', type: '', auth_mode: '', api_key: '', base_url: '' };
+type ProviderFormData = typeof EMPTY;
 
 interface ProviderFormProps {
   initial?: ProviderFormData | null;
+  setup?: boolean;
   // The saved row being edited; Test runs against what is stored.
   providerId?: string;
   onSave: (form: ProviderFormData) => void;
@@ -63,9 +48,10 @@ interface ProviderFormProps {
 // testOutcome is what one Test connection answered, in a line.
 type TestOutcome = { ok: boolean; text: string };
 
-function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving, providerTypes }: ProviderFormProps) {
-  const [form, setForm] = useState<ProviderFormData>(initial || EMPTY);
-  const set = (k: keyof ProviderFormData, v: string) => setForm(prev => ({ ...prev, [k]: v }));
+function ProviderForm({ initial, providerId, setup, onSave, onCancel, onDelete, saving, providerTypes }: ProviderFormProps) {
+  const { form, set, setForm } = useFormDraft(initial || (setup ? { ...EMPTY, name: 'My connection' } : EMPTY));
+  const [expanded, setExpanded] = useState(false);
+  const guided = setup && !expanded;
   // Test connection lists the provider's models with the STORED key: the
   // answer is a count or the status the provider gave, never the key.
   const [testing, setTesting] = useState(false);
@@ -105,7 +91,7 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
   const systemOne = meta?.type === 'system_one';
   const chat = meta?.type === 'chat_completions';
   const decisions = supportsDecisions(form, providerTypes);
-  const capabilities = systemOne ? 'Decision models only' : decisions ? 'Responses and decision models' : '';
+  const capabilities = systemOne ? 'Decision models only' : decisions && !guided ? 'Responses and decision models' : '';
   const switchBackend = (type: string) => {
     if (type === meta?.value) return;
     setTested(null);
@@ -127,6 +113,7 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
   // endpoint, leave the stored URL empty even after opening the disclosure.
   const invalidURL = systemOne && !!form.base_url.trim() && !decisionURL(form.base_url.trim());
   const saveIssue = !form.name.trim() ? 'Enter a name' : !meta ? 'Choose a backend'
+    : guided && !chatgpt && !form.api_key.trim() ? 'Enter an API key'
     : staleKeyHint || (systemOne && !form.api_key.trim()) ? 'Update the API key'
     : invalidURL || (systemOne && !form.base_url.trim()) ? 'Check the base URL' : undefined;
   const baseURL = fc('Base URL', <TextInput block value={form.base_url} validationStatus={invalidURL ? 'error' : undefined}
@@ -147,7 +134,7 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
         <div className="settings-field-pair">
           {fc('Backend', <Select block name="type" value={meta?.value ?? form.type} onChange={e => switchBackend(e.target.value)}>
             {!meta && <Select.Option value={form.type} disabled>Unsupported ({form.type})</Select.Option>}
-            {PROVIDERS.map(p => <Select.Option key={p.type} value={p.value}>{p.label}</Select.Option>)}
+            {PROVIDERS.map(p => guided && p.type === 'system_one' ? null : <Select.Option key={p.type} value={p.value}>{p.label}</Select.Option>)}
           </Select>, meta ? capabilities : 'Choose a supported backend and configure its credentials. Check the model IDs on agents and fallbacks using this provider.', { missing: !meta })}
           {supportsChatGPT && fc('Authentication', <Select block name="auth_mode" value={form.auth_mode} onChange={e => {
             const mode = e.target.value;
@@ -165,7 +152,7 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
           {fc('API key', <SecretInput aria-label="API key" block value={form.api_key}
             onChange={e => { set('api_key', e.target.value); setTested(null); }} placeholder="sk-…" />,
             staleKeyHint ?? (initial?.api_key && !form.api_key && !systemOne ? 'Saving with an empty key removes the stored key.' : null),
-            { required: systemOne, missing: !!staleKeyHint || (systemOne && !form.api_key.trim()) })}
+            { required: systemOne || guided, missing: !!staleKeyHint || ((systemOne || guided) && !form.api_key.trim()) })}
           {systemOne || chat || initialBaseURL ? baseURL : (
             <div className="settings-groups">
               <SettingsGroup title="Custom endpoint" summary={form.base_url.trim() || 'Server default'}>
@@ -174,7 +161,10 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
             </div>
           )}
         </>}
-        {meta && providerId && (
+        {guided && <div>
+          <Button variant="invisible" leadingVisual={ChevronRightIcon} onClick={() => setExpanded(true)}>Show all provider settings</Button>
+        </div>}
+        {!guided && meta && providerId && (
           <div className="settings-groups">
             <SettingsGroup title="Test provider" summary={testSummary}>
               <Stack gap="condensed">
@@ -212,7 +202,9 @@ function ProviderDetails({ provider, providerTypes }: { provider: Provider; prov
     Backend: meta?.label ?? `Unsupported (${provider.type})`,
     Capabilities: meta?.type === 'system_one' ? 'Decision models only'
       : supportsDecisions(provider, providerTypes) ? 'Responses and decision models' : null,
-    'Next step': !meta ? 'Ask the provider owner to choose a supported backend.' : null,
+    'Next step': !meta ? 'Ask the provider owner to choose a supported backend.'
+      : chatgpt && !provider.chatgpt_logged_in ? 'Ask the provider owner to sign in.'
+      : !chatgpt && !provider.api_key ? 'Ask the provider owner to add an API key.' : null,
     Authentication: !meta ? null : chatgpt ? 'ChatGPT sign-in' : 'API key',
     'Sign-in status': chatgpt ? (provider.chatgpt_logged_in ? 'Signed in' : 'Signed out') : null,
     'API key': meta && !chatgpt && provider.api_key ? SECRET_MASK : null,
@@ -231,11 +223,15 @@ export function ProviderPanel() {
   const rowEditable = (p: Provider) => canEditRow(isAdmin, me?.id, p);
   const { items: providers, loading, error, adding, editing, startAdd, startEdit, cancel, save, saving, remove, reload } =
     useCrud<Provider, ProviderFormData>(api.providers, 'providers');
-  const onCreated = useSetupStep(setup?.tab === 'providers', loading || !!error,
-    !providers.length && !adding && !editing ? startAdd : undefined, id => {
-      const p = providers.find(row => row.id === id);
-      if (p && readyForChat(p, me?.id)) createAgent(p);
-    });
+  const { ready, repair } = chatSetup(setup ? providers : [], me?.id);
+  const onCreated = useSetupStep(setup?.tab === 'providers', loading || !!error, () => {
+    if (adding || editing || ready.length) return;
+    if (!repair.length) startAdd();
+    else if (repair.length === 1 && repair[0].auth_mode !== 'chatgpt_login') startEdit(repair[0]);
+  }, id => {
+    const p = ready.find(row => row.id === id);
+    if (p) createAgent(p);
+  });
   const [query, setQuery] = usePanelSearch();
   const scopeFilter = useScopeFilter();
   const rows = filterRows(providers, { mine: !!scopeFilter?.mine, meId: me?.id, query }, p => `${p.name} ${p.base_url || ''} ${p.type || ''}`);
@@ -296,9 +292,13 @@ export function ProviderPanel() {
     api_key: p.api_key || '', base_url: p.base_url || '',
   });
 
+  const guided = !!setup && (adding || repair.some(p => p.id === editing?.id));
   const saveAndHint = async (f: ProviderFormData) => {
     const ok = await save(f, onCreated);
-    if (ok && editing) invalidate('provider-models:' + editing.id);
+    if (ok && editing) {
+      invalidate('provider-models:' + editing.id);
+      if (guided) onCreated?.(editing.id);
+    }
     if (ok && adding) {
       setQuery('');
       if (f.auth_mode === 'chatgpt_login') toast.info('Sign in to ChatGPT to use this provider.');
@@ -309,28 +309,23 @@ export function ProviderPanel() {
     return ok;
   };
   const readOnly = !!editing && !rowEditable(editing);
+  const onDelete = editing && canDeleteRow(isAdmin, me?.id, editing)
+    ? async () => { if (await remove(editing.id, editing.name)) cancel(); } : null;
   const form = readOnly && editing ? <ProviderDetails provider={editing} providerTypes={providerTypes} />
-    : adding ? <ProviderForm saving={saving} onSave={saveAndHint} onCancel={cancel} providerTypes={providerTypes} />
-    : editing ? (
-      <ProviderForm saving={saving}
-        initial={toForm(editing)}
-        providerId={editing.id}
-        onSave={saveAndHint}
-        onCancel={cancel}
-        onDelete={async () => { if (await remove(editing.id, editing.name)) cancel(); }}
-        providerTypes={providerTypes}
-      />
+    : adding || editing ? (
+      <ProviderForm setup={guided} saving={saving} initial={editing && toForm(editing)} providerId={editing?.id}
+        onSave={saveAndHint} onCancel={cancel} onDelete={onDelete} providerTypes={providerTypes} />
     ) : null;
 
-  const title = adding ? 'New provider' : readOnly ? 'Provider details' : editing ? 'Edit provider' : 'Providers';
+  const title = adding ? 'New provider' : readOnly ? 'Provider details' : editing ? 'Edit provider' : 'Model connections';
   return (
     <ReadOnlyContext value={readOnly}>
       <CrudPanel title={title} onAdd={startAdd} onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} isEmpty={rows.length === 0}
         description={typesError ? <LoadError what="provider capabilities" error={typesError} onRetry={retryTypes} />
-          : setup && adding ? 'A provider connects the workbench to your model service.' : undefined}
+          : guided ? 'Step 1 of 2 · Connect a provider.'
+          : setup && !editing && repair.length ? 'Step 1 of 2 · Add an API key or sign in.' : undefined}
         search={{ value: query, onChange: setQuery, placeholder: 'Search providers' }}
-        onDelete={editing && canDeleteRow(isAdmin, me?.id, editing)
-          ? async () => { if (await remove(editing.id, editing.name)) cancel(); } : null}
+        onDelete={onDelete}
         {...listEmpty({ noun: 'providers', addLabel: 'New provider', total: providers.length, query, mine: !!scopeFilter?.mine,
           hint: 'A provider gives agents access to models.', addHint: 'Choose New provider to use an API key or sign in to ChatGPT.' })}>
         {rows.map(p => {
@@ -346,9 +341,11 @@ export function ProviderPanel() {
               } : undefined}
               title={p.name} onOpen={() => startEdit(p)}
               badges={<><ScopeBadge row={p} meId={me?.id} /><Label variant={BADGE.type}>{meta?.badge ?? 'Unsupported'}</Label></>}
-              sub={!meta ? 'Reconfiguration required' : !chatgpt && (p.base_url || 'Server default')}
+              sub={!meta ? 'Reconfiguration required' : !chatgpt && (!p.api_key ? 'API key missing' : p.base_url || 'Server default')}
               connectionAction={setup && ready
                 ? <Button size="small" variant="primary" onClick={() => createAgent(p)}>Create agent</Button>
+                : setup && !chatgpt && repair.includes(p)
+                  ? <Button size="small" onClick={() => startEdit(p)}>Add API key</Button>
                 : chatgpt && rowEditable(p) && !p.chatgpt_logged_in && !awaiting[p.id] &&
                   <Button size="small" onClick={() => handleLogin(p.id)}>Sign in</Button>}
               actions={<>
@@ -366,15 +363,15 @@ export function ProviderPanel() {
             >
               {chatgpt && rowEditable(p) && !p.chatgpt_logged_in && awaiting[p.id] && (
                 <div className="provider-sign-in">
-                  <TextInput size="small" className="provider-paste-input"
+                  <TextInput className="provider-paste-input"
                     aria-label="Paste the ChatGPT callback URL"
                     placeholder="Paste callback URL from popup…"
                     value={pasteURL[p.id] || ''}
                     onChange={e => setPasteURL(prev => ({ ...prev, [p.id]: e.target.value }))}
                     onKeyDown={e => { if (e.key === 'Enter' && !completing[p.id]) handleComplete(p.id); }} />
-                  <Button size="small" variant="primary" loading={!!completing[p.id]}
+                  <Button variant="primary" loading={!!completing[p.id]}
                     onClick={() => handleComplete(p.id)}>Complete</Button>
-                  <Button size="small" variant="invisible"
+                  <Button variant="invisible"
                     onClick={() => setAwaiting(prev => ({ ...prev, [p.id]: false }))}>Cancel</Button>
                   {authorizeURL[p.id] && (
                     <Link href={authorizeURL[p.id]} target="_blank" rel="noopener">Open sign-in page</Link>

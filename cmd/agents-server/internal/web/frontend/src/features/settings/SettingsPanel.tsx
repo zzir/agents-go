@@ -322,7 +322,7 @@ function SettingRow({ def, value, saving, onSave, agents }: SettingRowProps) {
         {caption && <FormControl.Caption>{caption}</FormControl.Caption>}
         {agents ? systemAgentInput(def, draft, setDraft, agents) : settingInput(def, draft, setDraft)}
         {changed && (
-          <Button onClick={() => onSave(draft)} aria-label={`Save ${def.label}`} disabled={saving} variant="primary" size="small">
+          <Button onClick={() => onSave(draft)} aria-label={`Save ${def.label}`} disabled={saving} variant="primary">
             {saving ? 'Saving…' : 'Save'}
           </Button>
         )}

@@ -1,6 +1,6 @@
 import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { memo, useState, useEffect, useMemo, useRef, useCallback, useId, type RefObject } from 'react';
-import { Button, CounterLabel, Dialog, SegmentedControl, Textarea, type SelectPanelItemInput } from '@primer/react';
+import { Banner, Button, CounterLabel, Dialog, SegmentedControl, Textarea, type SelectPanelItemInput } from '@primer/react';
 import { ChevronDownIcon, ChevronUpIcon, PlayIcon } from '@primer/octicons-react';
 import { AgentPicker } from '@/components/AgentPicker';
 import { Disclosure } from '@/components/Disclosure';
@@ -9,7 +9,7 @@ import { api } from '@/lib/api';
 import { useApi, useNarrow } from '@/lib/hooks';
 import { extraBodyError, providerMeta } from '@/lib/providers';
 import type { AttachmentMeta } from '@/lib/attachments';
-import { PayloadItem, payloadEntry, payloadItems, type PayloadRecord } from './TracePayload';
+import { PayloadItem, inputIssue, instructionMissing, isPayloadRecord, payloadEntry, payloadItems, replayAvailability, type PayloadRecord } from './TracePayload';
 import { ReplayOptions } from './ReplayOptions';
 import { ReplayResponse, RequestChanges, type ReplayAttempt } from './ReplayResponse';
 import './trace.css';
@@ -50,11 +50,11 @@ function recordedGeneration(data: PayloadRecord) {
     description: typeof h.description === 'string' && h.description
       ? h.description
       : 'Handoff to ' + String(h.agent_name || 'agent'),
-    parameters: h.parameters && typeof h.parameters === 'object' ? h.parameters : undefined,
+    parameters: isPayloadRecord(h.parameters) ? h.parameters : undefined,
     strict: h.strict === true,
   })).filter(t => t.name);
-  const s = data.output_schema as PayloadRecord | undefined;
-  const outputSchema = s?.schema && typeof s.schema === 'object' ? {
+  const s = data.output_schema;
+  const outputSchema = isPayloadRecord(s) && isPayloadRecord(s.schema) ? {
     name: typeof s.name === 'string' ? s.name : undefined,
     schema: s.schema,
     strict: s.strict === true,
@@ -66,7 +66,7 @@ function recordedGeneration(data: PayloadRecord) {
       model: typeof data.model === 'string' ? data.model : '',
       system_instructions: typeof data.system_instructions === 'string' ? data.system_instructions : '',
       input_items: Array.isArray(data.input) ? data.input : [],
-      model_settings: data.model_settings && typeof data.model_settings === 'object' ? data.model_settings : undefined,
+      model_settings: isPayloadRecord(data.model_settings) ? data.model_settings : undefined,
       tools: [...tools, ...handoffTools],
       output_schema: outputSchema,
     },
@@ -87,6 +87,7 @@ export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
   const { data: providers } = useApi(api.providers.list, [], 'providers');
   const agents = useMemo(() => agentList || [], [agentList]);
   const original = useMemo(() => recordedGeneration(data), [data]);
+  const unavailable = useMemo(() => replayAvailability(data, attachments), [data, attachments]);
   const { request, tools, handoffTools } = original;
   const [selectedId, setSelectedId] = useState(request.agent_config_id);
   const selectedAgent = agents.find(a => String(a.id) === selectedId);
@@ -179,20 +180,21 @@ export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
     try {
       const v: unknown = JSON.parse(items);
       if (!Array.isArray(v)) return { error: 'must be a JSON array' };
+      const issue = inputIssue(v, attachments);
+      if (issue) return { error: issue + ' missing or invalid.' };
       return { value: v };
     } catch (e) {
       return { error: (e as Error).message };
     }
-  }, [items]);
+  }, [items, attachments]);
   const settingsParsed = useMemo((): { value?: Record<string, unknown>; error?: string } => {
     const t = settingsText.trim();
     if (!t) return {};
     try {
       const v: unknown = JSON.parse(t);
-      if (!v || typeof v !== 'object' || Array.isArray(v)) return { error: 'must be a JSON object' };
-      const value = v as Record<string, unknown>;
-      const error = extraBodyError(value.extra_body);
-      return error ? { error } : { value };
+      if (!isPayloadRecord(v)) return { error: 'must be a JSON object' };
+      const error = extraBodyError(v.extra_body);
+      return error ? { error } : { value: v };
     } catch (e) {
       return { error: (e as Error).message };
     }
@@ -201,9 +203,10 @@ export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
   const modelName = model.trim() || selectedAgent?.model || 'Agent default';
   const provider = providers?.find(p => p.id === selectedAgent?.provider_id);
   const retiredProvider = !!provider && !providerMeta(provider.type);
+  const blocked = unavailable.request || (instructionMissing(instructions) ? 'System instructions contain an omission marker.' : undefined);
   // Review and Run share one immutable request. Later edits cannot change an attempt's diff.
   const draft = useMemo(() => {
-    if (!itemsParsed.value || settingsParsed.error) return;
+    if (blocked || !itemsParsed.value || settingsParsed.error) return;
     const sentTools = [
       ...allTools.filter(t => enabledTools.has(String(t.name || ''))),
       ...(includeHandoffs ? handoffTools : []),
@@ -217,7 +220,7 @@ export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
       tools: sentTools.length ? sentTools : undefined,
       output_schema: includeSchema ? request.output_schema : undefined,
     };
-  }, [selectedId, model, instructions, itemsParsed, settingsParsed, allTools, enabledTools,
+  }, [blocked, selectedId, model, instructions, itemsParsed, settingsParsed, allTools, enabledTools,
     includeHandoffs, handoffTools, includeSchema, request.output_schema]);
   const canRun = !!agentId && !retiredProvider && !!draft;
   // The first selection keeps the traced request, including explicit {}.
@@ -274,7 +277,6 @@ export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
     <Dialog
       {...dialogProps}
       returnFocusRef={returnFocusRef}
-      className="mobile-actions"
       onClose={onClose}
       renderBody={({ children }) => (
         <Dialog.Body className="trace-replay" style={{ padding: 0 }}>{children}</Dialog.Body>
@@ -300,12 +302,19 @@ export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
           {busy ? 'Cancel' : 'Run'}
         </Button>
       </div>
+      {blocked ? <Banner variant="warning" layout="compact" flush role="alert" title={blocked} /> : (
+        <div className="trace-replay-notice">
+          One model call. No tool execution or session changes.
+          {typeof data.model_used === 'string' && data.model_used !== request.model && <> The original call used <strong>{data.model_used}</strong>.</>}
+          {unavailable.output && <> {unavailable.output}</>}
+        </div>
+      )}
       {agentsError && !agents.length && <div className="trace-replay-warning" role="alert">{agentsError}</div>}
       {selectedId !== undefined && !agentId && !agentsError && (
         <div className="trace-replay-warning" role="alert">The original agent is unavailable or its name is ambiguous. Select an agent to replay this request.</div>
       )}
       {retiredProvider && (
-        <div className="trace-replay-warning" role="alert">Choose another agent or reconfigure the unsupported backend in Providers.</div>
+        <div className="trace-replay-warning" role="alert">Choose another agent or reconfigure the unsupported backend in Model connections.</div>
       )}
       {settingsParsed.error && !optsOpen && (
         <div className="trace-replay-warning" role="alert">Invalid model settings JSON. Open Options to fix it.</div>
@@ -337,16 +346,16 @@ export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
         <div className="trace-replay-col trace-replay-col-request" hidden={requestHidden}>
           <div className="trace-replay-inputbar">
             {!narrow && <h2>Request</h2>}
-            <SegmentedControl aria-label="Request view" size="small" onChange={i => setReview(i === 1)}>
+            <SegmentedControl aria-label="Request view" onChange={i => setReview(i === 1)}>
               <SegmentedControl.Button selected={!review}>Edit</SegmentedControl.Button>
               <SegmentedControl.Button selected={review}>Review changes</SegmentedControl.Button>
             </SegmentedControl>
           </div>
           {review && (
             <div className="replay-request-review" role="region" aria-label="Draft review" tabIndex={0}>
-              <h3>Original → Draft</h3>
-              {draft ? <RequestChanges original={request} request={draft} /> : (
-                <div className="trace-replay-warning" role="alert">Fix invalid JSON in Edit or Options to compare the draft.</div>
+              {!blocked && <h3>Original → Draft</h3>}
+              {draft ? <RequestChanges original={request} request={draft} /> : !blocked && (
+                <div className="trace-replay-warning">Fix invalid JSON in Edit or Options to compare the draft.</div>
               )}
               <h3>Original input</h3>
               {request.system_instructions && <pre className="trace-span-data">{request.system_instructions}</pre>}
@@ -359,13 +368,13 @@ export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
                 rows={4} block resize="vertical" placeholder="System instructions" />
             </Disclosure>
             <div className="trace-replay-inputbar">
-              <h3>Input items {itemsParsed.value && <CounterLabel>{itemsParsed.value.length}</CounterLabel>}</h3>
-              <SegmentedControl aria-label="Input items view" size="small" onChange={i => setItemsView(i === 0 ? 'list' : 'json')}>
+              <h3>Input {itemsParsed.value && <CounterLabel>{itemsParsed.value.length}</CounterLabel>}</h3>
+              <SegmentedControl aria-label="Input items view" onChange={i => setItemsView(i === 0 ? 'list' : 'json')}>
                 <SegmentedControl.Button selected={itemsView === 'list'}>List</SegmentedControl.Button>
                 <SegmentedControl.Button selected={itemsView === 'json'}>JSON</SegmentedControl.Button>
               </SegmentedControl>
               {itemsView === 'json' && (
-                <Button variant="invisible" size="small" disabled={!!itemsParsed.error}
+                <Button variant="invisible" disabled={!!itemsParsed.error}
                   onClick={() => setItems(JSON.stringify(itemsParsed.value, null, 2))}>Format</Button>
               )}
             </div>
@@ -386,7 +395,7 @@ export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
           </div>
         </div>
         <div className="trace-replay-col trace-replay-col-response" hidden={narrow && pane !== 'response'}>
-          <ReplayResponse original={original} attempts={attempts} busy={busy}
+          <ReplayResponse original={original} outputUnavailable={!!unavailable.output} attempts={attempts} busy={busy}
             streamText={streamText} streamReasoning={streamReasoning} error={error} />
         </div>
       </div>
@@ -400,7 +409,7 @@ const InputList = memo(function InputList({ items, attachments }: { items: unkno
   return (
     <div className="trace-replay-inputs">
       {items.map((it, i) => {
-        const item = (it && typeof it === 'object' ? it : { value: it }) as PayloadRecord;
+        const item = isPayloadRecord(it) ? it : { value: it };
         const entry = payloadEntry(item, attachments);
         return <PayloadItem key={i} tag={entry.tag} text={entry.text} images={entry.images} full={JSON.stringify(item, null, 2)} />;
       })}

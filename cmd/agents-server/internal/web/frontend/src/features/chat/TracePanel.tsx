@@ -17,10 +17,11 @@ import { CompactEmpty } from '@/components/CompactEmpty';
 import { Loading } from '@/components/Loading';
 import { LoadError } from '@/components/LoadError';
 import { activates } from '@/lib/activation';
+import { MessageCopyButton } from './MessageCopyButton';
 import { useChatActions, useChatSession, useReplay } from '@/features/chat/ChatSessionContext';
 import { diagnosticTooltip } from './errorSummary';
 import { ReplayDialog } from '@/features/chat/ReplayDialog';
-import { PayloadItem, TraceMetrics, payloadEntry, payloadItems, prettyMaybeJSON, toolOutputEntry, type PayloadRecord } from '@/features/chat/TracePayload';
+import { PayloadItem, TraceMetrics, isPayloadRecord, payloadEntry, payloadItems, prettyMaybeJSON, replayAvailability, toolOutputEntry, type PayloadRecord } from '@/features/chat/TracePayload';
 import { fmtDuration } from '@/lib/time';
 import type { AttachmentMeta } from '@/lib/attachments';
 import type { IMRun } from '@/lib/im';
@@ -86,19 +87,19 @@ function FunctionPayload({ data, indent }: { data: PayloadRecord; indent: number
   );
 }
 
-// Structured view of a generation span's data: the exact request body the
-// model received (instructions, tools, settings, items) and the items it returned.
+// Show what was recorded even if a missing field makes replay unavailable.
 function GenerationPayload({ data, attachments, indent }: { data: PayloadRecord; attachments?: AttachmentMeta[]; indent: number }) {
   const replay = useReplay();
+  const unavailable = replayAvailability(data, attachments);
   const input = payloadItems(data.input);
   const output = payloadItems(data.output);
   const tools = payloadItems(data.tools);
   const handoffs = payloadItems(data.handoffs);
-  const settingsRaw = data.model_settings && typeof data.model_settings === 'object' ? data.model_settings as PayloadRecord : null;
+  const settingsRaw = isPayloadRecord(data.model_settings) ? data.model_settings : null;
   const settings = settingsRaw && Object.keys(settingsRaw).length > 0 ? settingsRaw : null;
-  const outputSchema = data.output_schema && typeof data.output_schema === 'object' ? data.output_schema as PayloadRecord : null;
+  const outputSchema = isPayloadRecord(data.output_schema) ? data.output_schema : null;
   const instructions = typeof data.system_instructions === 'string' ? data.system_instructions : '';
-  const prompt = data.prompt && typeof data.prompt === 'object' ? data.prompt as PayloadRecord : null;
+  const prompt = isPayloadRecord(data.prompt) ? data.prompt : null;
   const promptID = prompt ? String(prompt.id ?? prompt.ID ?? '') : '';
   const promptVersion = prompt ? String(prompt.version ?? prompt.Version ?? '') : '';
   const partial = typeof data.partial_text === 'string' ? data.partial_text : '';
@@ -124,9 +125,12 @@ function GenerationPayload({ data, attachments, indent }: { data: PayloadRecord;
           )}
           {typeof data.fallback_index === 'number' && <span>Fallback #{data.fallback_index}</span>}
         </InlineMeta>
-        <IconButton icon={PlayIcon} variant="invisible" size="small" aria-label="Replay generation"
-          aria-haspopup="dialog" tooltipDirection="sw" onClick={replay.show} />
+        {!unavailable.request && <IconButton icon={PlayIcon} variant="invisible" size="small" aria-label="Replay generation"
+          aria-haspopup="dialog" tooltipDirection="sw" onClick={replay.show} />}
       </div>
+      {(unavailable.request || unavailable.output) && (
+        <div className="trace-span-note">{unavailable.request} {unavailable.output}</div>
+      )}
       <TraceMetrics values={[
         ['TTFT', data.time_to_first_token_ms, 'ms'],
         ['Cached', data.cached_tokens],
@@ -289,7 +293,7 @@ function useClippedLabel(measure: boolean, name: string) {
 }
 
 function spanHasDetails(s: TraceEventData): boolean {
-  return !!s.error || !!s.payloadOmitted || !!(s.data && Object.keys(s.data).length > 0);
+  return !!s.error || !!s.payloadOmitted || (s.type === 'generation' && !!s.ended_at) || !!(s.data && Object.keys(s.data).length > 0);
 }
 
 function SpanRow({ node, depth, range, loadSpan, focusSpanId, markers }: { node: SpanNode; depth: number; range: TimeRange | null; loadSpan?: (spanId: string) => Promise<void>; focusSpanId?: string; markers?: TraceMarker[] }) {
@@ -426,14 +430,14 @@ function SpanRow({ node, depth, range, loadSpan, focusSpanId, markers }: { node:
         <LoadError what="the payload" error={running ? 'A running span is not stored yet. Retry when it ends.' : payload.error}
           onRetry={() => setPayload('idle')} />
       )}
-      {open && s.data && extraData && !(omitted && payload === 'loading') && (
-        s.type === 'generation' && (s.data.input !== undefined || s.data.output !== undefined)
-          ? <GenerationPayload data={{ name: s.name.startsWith('generation:') ? displayName : undefined, ...s.data }} attachments={s.attachments} indent={indent} />
-          : s.type === 'function' && (s.data.input !== undefined || s.data.output !== undefined)
-            ? <FunctionPayload data={s.data} indent={indent} />
+      {open && !(omitted && payload === 'loading') && (
+        s.type === 'generation' && !omitted && (!running || d.input !== undefined || d.output !== undefined)
+          ? <GenerationPayload data={d} attachments={s.attachments} indent={indent} />
+          : extraData && (s.type === 'function' && (d.input !== undefined || d.output !== undefined)
+            ? <FunctionPayload data={d} indent={indent} />
             : <pre className="trace-span-data" style={{ marginLeft: indent }}>
-                {JSON.stringify(s.data, null, 2)}
-              </pre>
+                {JSON.stringify(d, null, 2)}
+              </pre>)
       )}
       {withMarkers(shown, markers || []).map((row, i) => row.marker
         ? <MarkerRow key={'m' + i} marker={row.marker} range={range} depth={depth + 1} />
@@ -785,12 +789,13 @@ interface TraceRunPanelProps extends Omit<TraceLensContext, 'runLabels'> {
   // onJump scrolls the chat to the run's user message; absent when the
   // conversation has no message for the run.
   onJump?: () => void;
+  jumping?: boolean;
+  jumpError?: string;
   onBack: () => void;
   onClose: () => void;
 }
 
-// The ID disclosure also reveals a question clipped in the list.
-export function TraceRunPanel({ group, question, total, liveRunId, imRuns, staleRuns, markers, focusSpanId, error, onRetry, onJump, onBack, onClose }: TraceRunPanelProps) {
+export function TraceRunPanel({ group, question, total, liveRunId, imRuns, staleRuns, markers, focusSpanId, error, onRetry, onJump, jumping, jumpError, onBack, onClose }: TraceRunPanelProps) {
   const isLive = groupLive(group, liveRunId, imRuns);
   const summary = useMemo(() => traceSummary(group.segments, imRuns), [group.segments, imRuns]);
   const stale = staleRuns.has(group.rootId);
@@ -803,12 +808,16 @@ export function TraceRunPanel({ group, question, total, liveRunId, imRuns, stale
         backLabel="Back to traces"
         marks={isLive && <StatusIcon status="working" />}
         id={group.rootId}
-        activity={question}
+        subject={question}
+        idAction={<MessageCopyButton text={group.rootId} label="Copy run ID" />}
         tags={tags.length ? tags : undefined}
         separateTags={tags.length > 1}
         actions={onJump && <IconButton icon={CommentIcon} variant="invisible" size="small" aria-label="Jump to message" tooltipDirection="sw" onClick={onJump} />}
       />
       {error && <LoadError what="traces" error={error} onRetry={onRetry} />}
+      {jumping && (jumpError
+        ? <LoadError what="earlier messages" error={jumpError} onRetry={onJump} />
+        : <Loading kind="inline" />)}
       <TraceDetail
         segments={group.segments}
         isLive={isLive}

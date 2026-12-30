@@ -319,10 +319,38 @@ func (s *IMStore) ThreadActivity(ctx context.Context, account string, version in
 	return rows, err
 }
 
-// History returns the authoritative provenance for a session.
-func (s *IMStore) History(ctx context.Context, sid string) ([]IMRun, error) {
+// IMHistorySummary keeps the session banner independent of the visible turns.
+type IMHistorySummary struct {
+	Status      string `json:"status,omitempty"`
+	Source      string `json:"source,omitempty"`
+	Destination string `json:"destination,omitempty"`
+	Proactive   bool   `json:"proactive,omitempty"`
+	Unknown     bool   `json:"unknown,omitempty"`
+	Failed      bool   `json:"failed,omitempty"`
+}
+
+// HistorySummary reports the latest run and outstanding delivery issues across all pages.
+func (s *IMStore) HistorySummary(ctx context.Context, sess *Session) (*IMHistorySummary, error) {
+	latest := s.db.NewSelect().Model((*IMRun)(nil)).Column("status", "source", "destination", "proactive").
+		Where("session_id=? AND session_gen=?", sess.ID, sess.Gen).OrderExpr("created_at DESC, id DESC").Limit(1)
+	attention := func(status string) *bun.SelectQuery {
+		return s.db.NewSelect().Model((*IMOutbound)(nil)).ColumnExpr("1").
+			Where("account_id=? AND session_id=? AND status=?", sess.IMAccountID, sess.ID, status)
+	}
+	var summary IMHistorySummary
+	err := s.db.NewSelect().ColumnExpr("latest.*, EXISTS (?) AS unknown, EXISTS (?) AS failed", attention("unknown"), attention("failed")).
+		TableExpr("(SELECT 1) AS banner").Join("LEFT JOIN (?) AS latest ON TRUE", latest).Scan(ctx, &summary)
+	return &summary, err
+}
+
+// History returns the requested runs. Only nil selects the full session.
+func (s *IMStore) History(ctx context.Context, sid string, runIDs ...string) ([]IMRun, error) {
 	var rows []IMRun
-	err := selectIMRuns(s.db, &rows).Where("session_id=?", sid).OrderExpr("created_at DESC").Scan(ctx)
+	q := selectIMRuns(s.db, &rows).Where("session_id=?", sid)
+	if runIDs != nil {
+		q = q.Where("im_runs.id IN (?)", bun.List(runIDs))
+	}
+	err := q.OrderExpr("created_at DESC").Scan(ctx)
 	return rows, err
 }
 
@@ -337,7 +365,7 @@ func blockingPosts(db bun.IDB) *bun.SelectQuery {
 }
 
 // Deliveries keeps actionable items ahead of recent history.
-func (s *IMStore) Deliveries(ctx context.Context, account, sid string) ([]IMOutbound, error) {
+func (s *IMStore) Deliveries(ctx context.Context, account, sid string, runIDs ...string) ([]IMOutbound, error) {
 	var rows []IMOutbound
 	q := s.db.NewSelect().Model(&rows).Relation("File").Where("im_outbound.account_id=?", account).
 		ColumnExpr("im_outbound.*").ColumnExpr(archivedDelivery + " AS archived").
@@ -346,6 +374,9 @@ func (s *IMStore) Deliveries(ctx context.Context, account, sid string) ([]IMOutb
 			(SELECT ad.original_id FROM im_approval_dms ad WHERE ad.outbound_id=im_outbound.id),im_outbound.id)) AS approval_status`)
 	if sid != "" {
 		q = q.Where("session_id=?", sid)
+		if runIDs != nil {
+			q = q.Where("im_outbound.run_id IN (?)", bun.List(runIDs))
+		}
 	} else {
 		// The pair is unique. Notices sent before a place exists still belong in the list.
 		q = q.ColumnExpr("p.name AS target_name, p.dm").

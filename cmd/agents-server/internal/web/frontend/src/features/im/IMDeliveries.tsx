@@ -4,6 +4,7 @@ import { FileIcon, MailIcon } from '@primer/octicons-react';
 import { formatBytes } from '@/features/memory/MemoryTree';
 import { api, type ApiSchemas } from '@/lib/api';
 import { useApi, invalidate } from '@/lib/hooks';
+import { useMe } from '@/lib/me';
 import { toast } from '@/lib/toast';
 import { LoadError } from '@/components/LoadError';
 import { slackPlace } from '@/lib/im';
@@ -17,6 +18,11 @@ import { IMRunStatus } from './IMRunStatus';
 import { Loading } from '@/components/Loading';
 
 type Delivery = ApiSchemas['store.IMOutbound'];
+type Account = ApiSchemas['handler.IMAccount'];
+
+function needsReview(m: Delivery) {
+  return m.status === 'unknown' || m.status === 'failed';
+}
 
 // A failed upload can be replaced by ordinary text parts. Once sharing
 // begins, the file may be visible even if Slack's response was lost.
@@ -24,26 +30,26 @@ function fileDelivery(message: Delivery) {
   return message.file && message.file.stage !== 'fallback' ? message.file : undefined;
 }
 
-export function DeliveryActions({ message, accountId, mayRetry }: { message: Delivery; accountId: string; mayRetry: boolean }) {
+function DeliveryActions({ message, account }: { message: Delivery; account: Account }) {
   const confirm = useConfirm();
   const [postedTS, setPostedTS] = useState('');
   const [busy, setBusy] = useState(false);
   const uncertain = message.status === 'unknown';
   const approvalDM = message.kind === 'approval_dm';
-  if (!uncertain && message.status !== 'failed') return null;
+  const accountId = account.id;
+  if (!account.owned || !accountId || !message.id || !message.version || message.account_id !== accountId) return null;
+  const mayRetry = account.enabled && account.verified;
   const file = fileDelivery(message);
   const retry = !message.archived && (!file || (!uncertain && (file.stage === 'planned' || file.stage === 'uploading')));
   const valid = /^\d{1,12}\.\d{1,6}$/.test(postedTS.trim());
   const resolve = async (action: 'posted' | 'retry' | 'abandon') => {
     if (action === 'abandon' && !await confirm({
-      className: 'mobile-actions',
       title: 'Abandon this delivery?', content: approvalDM
         ? 'Stops this notification. You can still review the request in the workbench.'
         : 'Stops this part and all remaining parts. Posted messages stay in Slack.',
       confirmButtonContent: 'Abandon', confirmButtonType: 'danger',
     })) return;
     if (action === 'retry' && uncertain && !await confirm({
-      className: 'mobile-actions',
       title: 'Risk posting a duplicate?', content: 'Check the channel or DM first. Only this part will be resent.',
       confirmButtonContent: 'Send again', confirmButtonType: 'danger',
     })) return;
@@ -52,18 +58,19 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
       await api.im.resolve(accountId, message.id!, {
         action, version: message.version!, ...(action === 'posted' && { posted_ts: postedTS.trim() }),
       });
-      invalidate('im:deliveries:' + accountId);
-      invalidate('im:accounts');
-      invalidate('im:schedules');
-      invalidate(/^im:schedule-runs:/);
-      // A scheduled channel post also has a receipt in its source thread.
-      if (message.schedule_run_id) invalidate(/^im:history:/);
-      else if (message.session_id) invalidate('im:history:' + message.session_id);
     } catch (e) {
       toast.error((e as Error).message);
+      if ((e as { status?: number }).status !== 409) return;
     } finally {
       setBusy(false);
     }
+    invalidate('im:deliveries:' + accountId);
+    invalidate('im:accounts');
+    invalidate('im:schedules');
+    invalidate(/^im:schedule-runs:/);
+    // A scheduled channel post also has a receipt in its source thread.
+    if (message.schedule_run_id) invalidate(/^im:history:/);
+    else if (message.session_id) invalidate('im:history:' + message.session_id);
   };
   return (
     <div className="im-resolution">
@@ -74,13 +81,17 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
         : approvalDM ? 'Use the notification timestamp from the approver’s DM. Retrying may send a duplicate.'
         : message.root ? 'Enter the opening message timestamp. Slack must confirm the delivery reference to link the thread.'
         : 'Enter this message’s Slack timestamp to confirm delivery. Retrying may post a duplicate.'}</p>}
+      {!uncertain && !retry && <p className="im-caption">{message.archived
+        ? 'Archived conversation. This part cannot be resent.'
+        : 'Check the original Slack thread. This file cannot be resent.'}</p>}
+      {retry && !mayRetry && <p className="im-caption">Enable and verify the connection to retry.</p>}
       <div className="im-actions">
         {uncertain && <>
-          <TextInput className="im-posted-time" size="small" value={postedTS} aria-label="Slack message timestamp" onChange={e => setPostedTS(e.target.value)} placeholder="Slack timestamp (ts)" />
-          <Button size="small" disabled={busy || !valid} onClick={() => void resolve('posted')}>Mark as posted</Button>
+          <TextInput className="im-posted-time" value={postedTS} aria-label="Slack message timestamp" onChange={e => setPostedTS(e.target.value)} placeholder="Slack timestamp (ts)" />
+          <Button disabled={busy || !valid} onClick={() => void resolve('posted')}>Mark as posted</Button>
         </>}
-        {retry && <Button size="small" disabled={busy || !mayRetry} title={mayRetry ? undefined : 'Enable and verify the connection to retry'} onClick={() => void resolve('retry')}>Retry</Button>}
-        <Button size="small" variant="danger" disabled={busy} onClick={() => void resolve('abandon')}>Abandon</Button>
+        {retry && <Button disabled={busy || !mayRetry} onClick={() => void resolve('retry')}>Retry</Button>}
+        <Button variant="danger" disabled={busy} onClick={() => void resolve('abandon')}>Abandon</Button>
       </div>
     </div>
   );
@@ -114,25 +125,37 @@ function FileSummary({ message: m }: { message: Delivery }) {
   </>;
 }
 
-export function IMReceipt({ message: m }: { message: Delivery }) {
+// A turn can contain many parts. Only expanded, unresolved parts need an account lookup.
+function TurnActions({ message }: { message: Delivery }) {
+  const { me } = useMe();
+  const { data, error } = useApi(me?.role === 'admin' ? api.im.overview : null, [], 'im:accounts');
+  const account = data?.accounts?.find(a => a.owned && a.id && a.id === message.account_id);
+  if (!account || error) return null;
+  return <DeliveryActions account={account} message={message} />;
+}
+
+export function IMReceipt({ message: m, account, review = false }: { message: Delivery; account?: Account; review?: boolean }) {
   return (
-    <InlineMeta as="div" className="im-caption">
-      <IMRunStatus status={m.status} />
-      <span>{kind(m)}{m.kind === 'approval_dm' && m.target_name && <> to <bdi>{m.target_name}</bdi></>}</span>
-      <IMRunStatus status={m.approval_status === 'pending' ? 'paused' : m.approval_status} />
-      <FileSummary message={m} />
-      {!!m.attempts && <span>{m.attempts} {m.attempts === 1 ? 'attempt' : 'attempts'}</span>}
-      {m.posted_ts && <code>{m.posted_ts}</code>}
-      {m.error && <span className={m.status === 'unknown' || m.status === 'failed' ? 'im-error' : undefined}>{m.error}</span>}
-    </InlineMeta>
+    <>
+      <InlineMeta as="div" className="im-caption">
+        <IMRunStatus status={m.status} />
+        <span>{kind(m)}{m.kind === 'approval_dm' && m.target_name && <> to <bdi>{m.target_name}</bdi></>}</span>
+        <IMRunStatus status={m.approval_status === 'pending' ? 'paused' : m.approval_status} />
+        <FileSummary message={m} />
+        {!!m.attempts && <span>{m.attempts} {m.attempts === 1 ? 'attempt' : 'attempts'}</span>}
+        {m.posted_ts && <code>{m.posted_ts}</code>}
+        {m.error && <span className={needsReview(m) ? 'im-error' : undefined}>{m.error}</span>}
+      </InlineMeta>
+      {needsReview(m) && (account ? <DeliveryActions key={m.version} account={account} message={m} />
+        : review && <TurnActions key={m.version} message={m} />)}
+    </>
   );
 }
 
 export function IMDeliveries({ account, openSession, onBack }: {
-  account: ApiSchemas['handler.IMAccount']; openSession: (id: string) => void; onBack: () => void;
+  account: Account; openSession: (id: string) => void; onBack: () => void;
 }) {
   const id = account.id!;
-  const mayRetry = !!account.enabled && !!account.verified;
   const { data, error, loading, reload } = useApi(() => api.im.deliveries(id), [id], 'im:deliveries:' + id);
   const [filter, setFilter] = useState('');
   const records = (data || []).filter(m => m.account_id === id);
@@ -140,10 +163,7 @@ export function IMDeliveries({ account, openSession, onBack }: {
   return (
     <>
       <IMRecordHeader parent="Back to agents" onBack={onBack} title="Recent deliveries"
-        description={<InlineMeta mode="stack">
-          <bdi>{account.name}</bdi>
-          {!mayRetry && 'Enable and verify this connection to retry.'}
-        </InlineMeta>}
+        description={<bdi>{account.name}</bdi>}
         records={records} status={filter} onStatus={setFilter} loading={loading} reload={reload} />
       {error && <LoadError what="deliveries" error={error} onRetry={reload} />}
       {loading && !data && <Loading kind="list" />}
@@ -152,35 +172,50 @@ export function IMDeliveries({ account, openSession, onBack }: {
           {filter ? 'Try a different status.' : 'Delivery attempts will appear here.'}
         </HubEmpty>
       )}
-      {!!messages.length && <div className="Box">
-        {messages.map(m => (
-          <IMRecord key={m.id} title={kind(m)} status={m.status} timestamp={m.created_at}
-            caption={<>
-              <bdi title={m.channel_id}>{slackPlace({ name: m.target_name, channel_id: m.channel_id, dm: m.dm })}</bdi>
-              <IMRunStatus status={m.approval_status === 'pending' ? 'paused' : m.approval_status} />
-              <FileSummary message={m} />
-              {!!m.attempts && m.attempts > 1 && <span>{m.attempts} attempts</span>}
-            </>}
-            onOpen={m.session_id && m.kind !== 'approval_dm' ? () => openSession(m.session_id!) : undefined}
-            actions={m.kind === 'approval_dm' && m.session_id &&
-              <Button size="small" onClick={() => openSession(m.session_id!)}>Open request</Button>}
-            notice={<>
-              {m.error && (m.status === 'failed' || m.status === 'unknown') && <p className="im-error">{m.error}</p>}
-              <DeliveryActions key={m.version} accountId={id} mayRetry={mayRetry} message={m} />
-            </>}>
-            <IMMetadata fields={[
-              ['Delivery ID', m.id, 'id'], ['Run ID', m.run_id, 'id'], ['Execution ID', m.schedule_run_id, 'id'],
-              ['Channel ID', m.channel_id, 'id'], ['Slack thread', m.thread_ts, 'code'], ['Slack timestamp', m.posted_ts, 'code'],
-              ['File ID', m.file?.id, 'id'], ['File name', m.file?.name], ['File size', m.file?.size ? formatBytes(m.file.size) : undefined],
-              ['File stage', m.file?.stage && stages[m.file.stage]], ['File note', m.file?.reason],
-              ['Request timestamp', m.generation, 'code'], ['Attempts', m.attempts || 0],
-              ['Note', m.status !== 'failed' && m.status !== 'unknown' ? m.error : undefined],
-              ['Created', m.created_at && formatTime(m.created_at, 'long')],
-              ['Updated', m.updated_at && formatTime(m.updated_at, 'long')],
-            ]} />
-          </IMRecord>
-        ))}
-      </div>}
+      {!!messages.length && !error && <DeliveryList account={account} messages={messages} openSession={openSession} />}
     </>
+  );
+}
+
+type ListProps = {
+  account: Account; messages: Delivery[]; openSession?: (id: string) => void;
+};
+
+export function IMDeliveryIssues({ account, messages }: Omit<ListProps, 'openSession'>) {
+  const issues = messages.filter(m => m.account_id === account.id && needsReview(m));
+  return issues.length ? <DeliveryList account={account} messages={issues} /> : <p>No deliveries need review.</p>;
+}
+
+function DeliveryList({ account, messages, openSession }: ListProps) {
+  return (
+    <div className="Box im-hub">
+      {messages.map(m => (
+        <IMRecord key={m.id} title={kind(m)} status={m.status} timestamp={m.created_at}
+          caption={<>
+            <bdi title={m.channel_id}>{slackPlace({ name: m.target_name, channel_id: m.channel_id, dm: m.dm })}</bdi>
+            <IMRunStatus status={m.approval_status === 'pending' ? 'paused' : m.approval_status} />
+            <FileSummary message={m} />
+            {!!m.attempts && m.attempts > 1 && <span>{m.attempts} attempts</span>}
+          </>}
+          onOpen={openSession && m.session_id && m.kind !== 'approval_dm' ? () => openSession(m.session_id!) : undefined}
+          actions={openSession && m.kind === 'approval_dm' && m.session_id &&
+            <Button size="small" onClick={() => openSession(m.session_id!)}>Open request</Button>}
+          notice={needsReview(m) && <>
+            {m.error && <p className="im-error">{m.error}</p>}
+            <DeliveryActions key={m.version} account={account} message={m} />
+          </>}>
+          <IMMetadata fields={[
+            ['Delivery ID', m.id, 'id'], ['Version', m.version], ['Run ID', m.run_id, 'id'], ['Execution ID', m.schedule_run_id, 'id'],
+            ['Channel ID', m.channel_id, 'id'], ['Slack thread', m.thread_ts, 'code'], ['Slack timestamp', m.posted_ts, 'code'],
+            ['File ID', m.file?.id, 'id'], ['File name', m.file?.name], ['File size', m.file?.size ? formatBytes(m.file.size) : undefined],
+            ['File stage', m.file?.stage && stages[m.file.stage]], ['File note', m.file?.reason],
+            ['Request timestamp', m.generation, 'code'], ['Attempts', m.attempts || 0],
+            ['Note', !needsReview(m) ? m.error : undefined],
+            ['Created', m.created_at && formatTime(m.created_at, 'long')],
+            ['Updated', m.updated_at && formatTime(m.updated_at, 'long')],
+          ]} />
+        </IMRecord>
+      ))}
+    </div>
   );
 }

@@ -137,6 +137,7 @@ breaking ties by ID. Filters apply before pagination, including pinned rows.
 | `limit` | Counts unpinned sessions. The first page includes all pinned sessions. Omit for the full list. |
 | `before` | Continue after this session ID. An inaccessible or out-of-filter cursor returns `404`. Restart pagination. |
 | `origin` | `chat` includes private forks. `im` includes detached transcripts. `all` or omitted includes both. |
+| `attention` | `true` limits the list to `requires_action` and `failed` sessions. Only `requires_action` contributes to the approval count. |
 | `q` | Case-insensitive match on title or readable first user message. Treats `%` and `_` literally. Ignores JSON keys, attachment URLs and later messages. |
 
 Slack search also matches assistant, channel, DM partner and original schedule
@@ -191,9 +192,9 @@ can be folded, the server returns `200` with `compacted: false`.
 
 | Mode | Context panel | Result |
 |---|---|---|
-| `summary` (default) | Compact now | Summarize older exchanges, keeping recent turns and call/result pairs together. Earlier summaries alone do not trigger another summary. |
-| `reset` | Reset now | Keep the newest user message and write a `reset: true` checkpoint with available session memory. |
-| `hybrid` | Reset now | Reset and request a recap of at most 300 words. A failed or empty recap leaves a plain reset. |
+| `summary` (default) | Compact context | Summarize older exchanges, keeping recent turns and call/result pairs together. Earlier summaries alone do not trigger another summary. |
+| `reset` | Reset context | Keep the newest user message and write a `reset: true` checkpoint with available session memory. |
+| `hybrid` | Reset context | Reset and request a recap of at most 300 words. A failed or empty recap leaves a plain reset. |
 
 #### Session memory
 
@@ -211,10 +212,13 @@ edge expands to keep consecutive entries of a run together.
 - Pass `before` to prepend older entries. Replace only the `before` cursor.
 - Pass `after` to append new entries. Replace only the `after` cursor.
   An unchanged session returns an empty array and the same cursor.
-- On `reset: true`, replace the whole window and both cursors. A stale
-  cursor, a gap larger than the limit or a changed projection can trigger
-  a reset. Branch moves, compactions and display updates can require a
-  complete transcript. Subsequent ordinary appends still return deltas.
+- On `reset: true`, replace the whole window and both cursors. Discard
+  outstanding pages even if their boundary is unchanged. A stale cursor,
+  a gap larger than the limit or a changed projection can trigger a reset.
+  A display update resets to the latest page and applies even to
+  targets on older pages. Updates do not consume the message limit.
+  Branch moves and compactions can require a complete transcript.
+  Subsequent ordinary appends still return deltas.
 
 Treat cursors as opaque and use them only within the same session. Invalid
 limits, malformed cursors and combining `before` with `after` return `400`.
@@ -310,7 +314,7 @@ use separate endpoints and never pause a run.
 |---|---|
 | `POST /approvals/:tool_call_id/approve` or `POST /approvals/:tool_call_id/reject` | Call ID in the path, `run_id` and `approval_id` in the query |
 | WebSocket `tool.approve` or `tool.reject` | `tool_call_id`, `run_id` and `approval_id` in the payload |
-| Task or workflow step | Use the child run. `task.updated` gives `pending_call_id`, `pending_run_id` and `pending_approval_id`. |
+| Task or workflow step | Use the child run. Ignore results from earlier steps even within one attempt. `task.updated` gives `pending_call_id`, `pending_run_id` and `pending_approval_id`. |
 
 Missing, ambiguous or stale IDs return `404` or WebSocket `approval_failed`.
 A live session run prevents approval (`409`). Resolving a pause with an
@@ -554,6 +558,11 @@ Retries do not queue at the cap.
 The chat timeline requires `task_id` and a positive integer `attempt` on
 task snapshots and live task events. A task's first attempt is 1. A late
 result from an earlier run cannot replace a newer attempt.
+
+Match retry, stop and dismiss responses to the task and attempt. A delayed
+response cannot reopen a finished attempt or replace a pending approval
+with a running status. Keep a dismissal across snapshots and broadcasts
+until a retry. Never transfer a pending decision to a new attempt or step.
 
 On replay, a tool call's `display.extra` needs `task_id`, `task_status`
 and `task_attempt` to show a task card. The call remains visible without
@@ -1201,9 +1210,9 @@ the workflow does.
 | `run.gap` | Events dropped. Resubscribe from `last_good`. If zero, older events are unavailable. Reload stored messages. |
 | `run.error` | [Failure](#run-error-codes). A rejected start includes `session_id` and any `input_id`. With `session_busy`, `run_id` can refer to the competing run. |
 | `run.cancelled` | `stopped`, [`superseded` or `expired`](#approvals--apiv1approvals), or `shutdown`. Startup marks interrupted tasks failed. |
-| `session.title_updated` | New session title |
+| `session.title_updated` | Automatic title. Apply it only to a default `New Session` name so replay preserves manual edits. |
 | `session.workspace_bound` | First permanent workspace binding, announced once |
-| `session.status` | Current status from `GET /sessions`. Relist after reconnect because status events have no replay. |
+| `session.status` | Current status from `GET /sessions`. A successful `POST /sessions/:id/branch` adds `branch_leaf` with the selected entry ID even if status is unchanged. Discard message cursors and reload history and approvals. Relist after reconnect because status events have no replay. |
 | `task.updated` | Merge by `task_id`. Sent on the run stream and to the owner's other connections. |
 | `im.changed` | Refresh the [Slack session or account](#im-connections-and-thread-delivery) and [memory proposals](#im-memory-proposals). |
 | `trace.span` | Live span. `payload_omitted` marks payloads exceeding 256 KiB. Fetch the stored span for details. |
@@ -1438,6 +1447,12 @@ of an attached conversation. Both use the original request's run ID.
 - `followups[id]` gives the current one-time request's `run_at`,
   `time_zone`, `fixed_message`, `post_to_channel` and execution `status`.
   Only an unrevised fixed reminder can include `message`.
+
+Pass `run_ids` as a comma-separated list of up to 100 UUIDs to limit
+runs, deliveries and both maps to those runs in this session. An empty
+list requests just the thread metadata and `summary`. The summary reports
+the latest run's status and route, plus `unknown` and `failed` delivery
+flags across the session. Omit `run_ids` for complete history.
 
 A reply can still be pending, unconfirmed, failed or cancelled. Match
 `deliveries` by `run_id`, `pause` and `kind: "reply"`. Check every part for

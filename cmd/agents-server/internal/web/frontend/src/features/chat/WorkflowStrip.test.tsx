@@ -46,6 +46,7 @@ describe('WorkflowStrip', () => {
     const pendingDecision = { run_id: 'child', approval_id: 'pause' };
     act(() => { root.render(<Harness actions={{ ...ACTIONS, approve, reject }} />); });
     act(() => { setTasks({ w: { taskId: 'w', label: 'build', kind: 'workflow', status: 'input_required',
+      state: { step_id: 'check', steps: [{ id: 'check', name: 'Verify' }] },
       pendingCallId: 'c', pendingToolName: 'start_step', pendingDecision } }); });
     act(() => [...container.querySelectorAll('button')].find(button => button.textContent === action)!.click());
     if (action === 'Approve') expect(approve).toHaveBeenCalledWith('c', 'once', pendingDecision);
@@ -53,13 +54,20 @@ describe('WorkflowStrip', () => {
     act(() => root.unmount());
   });
 
-  it('directs IM pauses to the task details so a tool cannot be approved without its preview', () => {
+  it.each([
+    [true, 'start_step', '', true],
+    [false, 'memory_write', '', true],
+    [false, 'start_step', 'Review this before continuing', true],
+    [false, 'start_step', '', false],
+  ] as const)('opens details before deciding (IM: %s, tool: %s, input: %s, writable: %s)', (im, tool, input, writable) => {
     const container = document.createElement('div');
     const root = createRoot(container);
     const inspectTask = vi.fn();
-    act(() => { root.render(<Harness im actions={{ ...ACTIONS, inspectTask }} />); });
+    const actions = writable ? { ...ACTIONS, approve: noop, reject: noop } : ACTIONS;
+    act(() => { root.render(<Harness im={im} actions={{ ...actions, inspectTask }} />); });
     act(() => { setTasks({ w: { taskId: 'w', label: 'build', kind: 'workflow', status: 'input_required',
-      pendingCallId: 'c', pendingToolName: 'memory_write', pendingDecision: { run_id: 'child', approval_id: 'pause' } } }); });
+      state: { step_id: 'verify', steps: [{ id: 'verify', name: 'Verify' }], pending_input: input },
+      pendingCallId: 'c', pendingToolName: tool, pendingDecision: { run_id: 'child', approval_id: 'pause' } } }); });
     expect(container.textContent).not.toContain('Approve');
     const review = container.querySelector<HTMLButtonElement>('.wf-bar-actions button')!;
     expect(review.textContent).toBe('Review');
@@ -118,8 +126,8 @@ describe('WorkflowStrip', () => {
       b: { taskId: 'b', label: 'test', kind: 'workflow', status: 'failed', attempt: 1, maxAttempts: 2 },
     }));
     const click = (selector: string) => act(async () => container.querySelector<HTMLButtonElement>(selector)!.click());
-    await click('.mobile-actions button[aria-label="Stop workflow"]');
-    await click('.mobile-actions button[aria-label="Dismiss workflow notification"]');
+    await click('.wf-bar-actions button[aria-label="Stop workflow"]');
+    await click('.wf-bar-actions button[aria-label="Dismiss workflow notification"]');
     expect(stopTask).toHaveBeenCalledExactlyOnceWith('a');
     expect(dismissTask).toHaveBeenCalledExactlyOnceWith('b');
     expect(inspectTask).not.toHaveBeenCalled();

@@ -105,22 +105,10 @@ func (p *processedResponse) hasToolsToRun() bool {
 // run items and pending tool/handoff actions.
 func processModelResponse(
 	agent *Agent,
-	tools []*Tool,
-	handoffs []Handoff,
+	targets map[string]toolTarget,
 	resp *ModelResponse,
 	toolNotFound ToolNotFoundBehavior,
 ) (*processedResponse, error) {
-	handoffMap := make(map[string]Handoff, len(handoffs))
-	for _, h := range handoffs {
-		handoffMap[h.ToolName] = h
-	}
-	// A tool with no OnInvoke fails AT INVOCATION as a UserError; filtering it
-	// here would route the call to not-found and blame the model.
-	functionMap := make(map[string]*Tool)
-	for _, t := range tools {
-		functionMap[t.Name] = t
-	}
-
 	pr := &processedResponse{}
 	for _, output := range resp.Output {
 		switch output.Type {
@@ -133,13 +121,13 @@ func processModelResponse(
 			call := functionCall{CallID: fc.CallID, Name: fc.Name, Arguments: fc.Arguments, Raw: output}
 			pr.ToolsUsed = append(pr.ToolsUsed, fc.Name)
 			pr.CallIDs = append(pr.CallIDs, fc.CallID)
-			if h, ok := handoffMap[fc.Name]; ok {
+			target := targets[fc.Name]
+			if target.handoff != nil {
 				pr.NewItems = append(pr.NewItems, NewModelItem(ItemHandoffCall, agent, output))
-				pr.Handoffs = append(pr.Handoffs, toolRunHandoff{Handoff: h, Call: call})
+				pr.Handoffs = append(pr.Handoffs, toolRunHandoff{Handoff: *target.handoff, Call: call})
 				continue
 			}
-			ft, ok := functionMap[fc.Name]
-			if !ok {
+			if target.tool == nil {
 				if toolNotFound == ToolNotFoundReturnToModel {
 					// Record the call and let executeToolsAndSideEffects synthesize
 					// an error output, so the model can correct itself next turn.
@@ -150,7 +138,7 @@ func processModelResponse(
 				return nil, NewModelBehaviorError("tool %q not found on agent %q", fc.Name, agent.Name)
 			}
 			pr.NewItems = append(pr.NewItems, NewModelItem(ItemToolCall, agent, output))
-			pr.Functions = append(pr.Functions, toolRunFunction{Tool: ft, Call: call})
+			pr.Functions = append(pr.Functions, toolRunFunction{Tool: target.tool, Call: call})
 		default:
 			// An item type this SDK does not model: dropping it would corrupt the
 			// next turn's history, so ItemUnknown carries the bytes through.

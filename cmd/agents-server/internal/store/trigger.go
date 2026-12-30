@@ -132,39 +132,34 @@ func NewTriggerStore(db *bun.DB) *TriggerStore {
 	return &TriggerStore{NewCrudStore[Trigger](db, "trigger").withSecrets(sealTrigger, openTrigger)}
 }
 
-// referencesExist reports whether the target and the session a trigger names
-// are there, read inside the write transaction that follows.
+// Check the target and destination again inside the trigger write transaction.
 func referencesExist(ctx context.Context, tx bun.IDB, t *Trigger) error {
-	target := struct {
-		model any
-		id    string
-		what  string
-	}{(*Workflow)(nil), t.WorkflowID, "workflow_id"}
+	var target any = (*Workflow)(nil)
+	id, field := t.WorkflowID, "workflow_id"
 	if t.Target == TriggerTargetAgent {
-		target.model, target.id, target.what = (*AgentConfig)(nil), t.AgentConfigID, "agent_config_id"
+		target, id, field = (*AgentConfig)(nil), t.AgentConfigID, "agent_config_id"
 	}
-	for _, ref := range []struct {
-		model any
-		id    string
-		what  string
-	}{target, {(*Session)(nil), t.SessionID, "session_id"}} {
-		q := tx.NewSelect().Model(ref.model).Where("id = ?", ref.id)
-		if ref.what == "session_id" {
-			q = q.Where("origin <> 'im'")
-		}
-		ok, err := q.Exists(ctx)
-		if err != nil {
-			return fmt.Errorf("checking the trigger's %s: %w", ref.what, err)
-		}
-		if !ok {
-			return fmt.Errorf("%w: %s names nothing", ErrTriggerRef, ref.what)
-		}
+	ok, err := tx.NewSelect().Model(target).Where("id = ?", id).Exists(ctx)
+	if err != nil {
+		return fmt.Errorf("checking the trigger's %s: %w", field, err)
+	}
+	if !ok {
+		return fmt.Errorf("%w: %s names nothing", ErrTriggerRef, field)
+	}
+	sess, err := getByID[Session](ctx, tx, "session", t.SessionID)
+	if errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("%w: session_id names nothing", ErrTriggerRef)
+	}
+	if err != nil {
+		return err
+	}
+	if err := sess.CheckAutomationTarget(); err != nil {
+		return fmt.Errorf("%w: %w", ErrTriggerRef, err)
 	}
 	return nil
 }
 
-// ErrTriggerRef marks a trigger naming a workflow, agent or session that is
-// not there.
+// ErrTriggerRef marks a missing target or an unavailable session.
 var ErrTriggerRef = errors.New("trigger reference")
 
 // A delivery keeps the exact agent or workflow it was admitted for.

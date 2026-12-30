@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from 'react';
 import { TextInput } from '@primer/react';
-import { SearchIcon, XIcon } from '@primer/octicons-react';
+import { SearchIcon, XCircleFillIcon } from '@primer/octicons-react';
 
 export interface ListSearch {
   value: string;
@@ -20,7 +20,7 @@ export function ListToolbar({ search, inputRef, children }: {
   return (
     <div className="list-toolbar">
       {search && (
-        <TextInput ref={inputRef} className="list-toolbar-search mobile-actions" size="small" leadingVisual={SearchIcon}
+        <TextInput ref={inputRef} className="list-toolbar-search" leadingVisual={SearchIcon}
           placeholder={search.placeholder} aria-label={search.placeholder}
           value={search.value} onChange={e => search.onChange(e.target.value)}
           onKeyDown={e => {
@@ -29,7 +29,7 @@ export function ListToolbar({ search, inputRef, children }: {
             e.stopPropagation();
             clear();
           }}
-          trailingAction={search.value ? <TextInput.Action aria-label="Clear search field" icon={XIcon} onClick={clear} /> : undefined}
+          trailingAction={search.value ? <TextInput.Action aria-label="Clear search field" icon={XCircleFillIcon} onClick={clear} /> : undefined}
         />
       )}
       {children && <div className="list-toolbar-actions">{children}</div>}

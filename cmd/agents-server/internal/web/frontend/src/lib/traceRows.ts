@@ -95,6 +95,7 @@ export function withSpanPayload(runs: Record<string, TraceEvent[]>, runId: strin
   const idx = events.findIndex(e => e.span_id === spanId);
   if (idx < 0) return runs;
   const cur = events[idx];
-  const next = { ...cur, data: full.data ?? cur.data, attachments: full.attachments ?? cur.attachments, payloadOmitted: false };
+  // A stored span resolves attachments afresh. A missing URL may have expired.
+  const next = { ...cur, data: full.data ?? cur.data, attachments: full.attachments, payloadOmitted: false };
   return { ...runs, [runId]: [...events.slice(0, idx), next, ...events.slice(idx + 1)] };
 }

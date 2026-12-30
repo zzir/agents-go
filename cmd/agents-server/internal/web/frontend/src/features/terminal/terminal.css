@@ -29,18 +29,13 @@
   display: none;
 }
 
-/* Grab strip on the top edge for drag-to-resize — positioning only; hover
-   and dragging visuals come from the shared .pane-resize-handle (globals.css). */
+/* Top edge of the terminal, using the shared .pane-resize-handle. */
 .terminal-panel-resize {
-  position: absolute;
   top: -3px;
   left: 0;
   right: 0;
   height: 6px;
   cursor: row-resize;
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
   z-index: 1;
 }
 
@@ -145,10 +140,6 @@
   }
   .terminal-panel-header { gap: 0; padding-inline: var(--base-size-4); }
   .terminal-panel-actions { gap: 0; }
-  .terminal-panel-actions button {
-    width: var(--touch-target);
-    height: var(--touch-target);
-  }
   .terminal-switch { padding-inline: var(--base-size-6); }
 }
 

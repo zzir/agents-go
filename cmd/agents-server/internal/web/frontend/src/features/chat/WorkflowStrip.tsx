@@ -3,7 +3,7 @@ import { Button, IconButton, Tooltip } from '@primer/react';
 import { ChevronRightIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
 import { StopButton } from '@/components/StopButton';
 import { useChatActions, useChatBackground, useChatSession } from '@/features/chat/ChatSessionContext';
-import { itemDuration, reportedWorkflowFailure, requestedBy } from '@/lib/background';
+import { itemDuration, reportedWorkflowFailure, requestedBy, workflowStepGate, type BackgroundItem } from '@/lib/background';
 import { useDecisionHold } from '@/features/chat/useDecisionHold';
 import { STEP_APPROVAL_TOOL } from '@/lib/protocol';
 import { useNowTicker } from '@/lib/hooks';
@@ -15,7 +15,7 @@ import './workflow.css';
 export function WorkflowStrip({ onShowFailures }: { onShowFailures: () => void }) {
   const items = useChatBackground();
   const { approve, reject, inspectTask, stopTask, retryTask, dismissTask } = useChatActions();
-  const { agentNames, im } = useChatSession();
+  const { agentNames, im, tasksError } = useChatSession();
   // One flag per execution with a request in flight: two bars worked at once
   // must not free each other's buttons.
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
@@ -33,6 +33,25 @@ export function WorkflowStrip({ onShowFailures }: { onShowFailures: () => void }
       setBusy(prev => { const next = new Set(prev); next.delete(id); return next; });
     }
   };
+
+  function controls(item: BackgroundItem) {
+    const working = busy.has(item.id);
+    if (item.status !== 'input_required') {
+      return <StopButton label="Stop workflow" disabled={working} onClick={() => act(item.id, () => stopTask(item.id))} />;
+    }
+    const gate = workflowStepGate(item);
+    if (im || tasksError || !gate?.approval || gate.input || !approve || !reject) {
+      return <Button size="small" onClick={() => inspectTask(item.id)}>Review</Button>;
+    }
+    const { callId, decision } = gate.approval;
+    const disabled = working || held(callId);
+    return <>
+      <Button size="small" variant="primary" disabled={disabled}
+        onClick={() => decide(callId, () => approve(callId, 'once', decision))}>Approve</Button>
+      <Button size="small" variant="danger" disabled={disabled}
+        onClick={() => decide(callId, () => reject(callId, undefined, decision))}>Reject</Button>
+    </>;
+  }
 
   return (
     <>
@@ -59,20 +78,7 @@ export function WorkflowStrip({ onShowFailures }: { onShowFailures: () => void }
               </>
             )}
           </button>
-          <span className="wf-bar-actions mobile-actions">
-            {it.status === 'input_required' && it.pendingCallId ? (
-              im || !it.pendingDecision ? <Button size="small" onClick={() => inspectTask(it.id)}>Review</Button> : (
-                <>
-                  <Button size="small" variant="primary" disabled={busy.has(it.id) || held(it.pendingCallId)}
-                    onClick={() => decide(it.pendingCallId!, () => approve?.(it.pendingCallId!, 'once', it.pendingDecision))}>Approve</Button>
-                  <Button size="small" variant="danger" disabled={busy.has(it.id) || held(it.pendingCallId)}
-                    onClick={() => decide(it.pendingCallId!, () => reject?.(it.pendingCallId!, undefined, it.pendingDecision))}>Reject</Button>
-                </>
-              )
-            ) : (
-              <StopButton label="Stop workflow" disabled={busy.has(it.id)} onClick={() => act(it.id, () => stopTask(it.id))} />
-            )}
-          </span>
+          <span className="wf-bar-actions">{controls(it)}</span>
         </div>
       ))}
       {failures.length > 1 ? (
@@ -93,7 +99,7 @@ export function WorkflowStrip({ onShowFailures }: { onShowFailures: () => void }
               <ChevronRightIcon />
             </button>
           </Tooltip>
-          <span className="wf-bar-actions mobile-actions">
+          <span className="wf-bar-actions">
             {it.retryable && (
               <Button size="small" variant="invisible" className="wf-bar-retry" disabled={busy.has(it.id)} onClick={() => act(it.id, () => retryTask(it.id))}>
                 Retry from here

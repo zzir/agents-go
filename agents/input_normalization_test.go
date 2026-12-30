@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,12 +58,12 @@ func TestNormalizeStoredInput_DropsOrphanCall(t *testing.T) {
 
 func TestNormalizeStoredInput_DropsReasoningBeforeOrphan(t *testing.T) {
 	items := []InputItem{
-		userMsg("hi"),
-		reasoningItem("rs_kept"),
-		fnCall("paired"),
-		fnOutput("paired", "done"), // paired: reasoning rs_kept stays
-		reasoningItem("rs_orphan"),
-		fnCall("c2"), // orphan: rs_orphan must be dropped with it
+		reasoningItem("paired1"), reasoningItem("paired2"),
+		fnCall("paired"), fnOutput("paired", "done"),
+		reasoningItem("message"), userMsg("hi"),
+		reasoningItem("drop1"), reasoningItem("drop2"), fnCall("orphan"),
+		reasoningItem("no_id"), fnCall(""),
+		reasoningItem("tail1"), reasoningItem("tail2"),
 	}
 	got := normalizeStoredInput(items)
 	var reasoningIDs []string
@@ -71,11 +72,22 @@ func TestNormalizeStoredInput_DropsReasoningBeforeOrphan(t *testing.T) {
 			reasoningIDs = append(reasoningIDs, it.OfReasoning.ID)
 		}
 	}
-	if len(reasoningIDs) != 1 || reasoningIDs[0] != "rs_kept" {
-		t.Errorf("reasoning ids = %v, want [rs_kept] (rs_orphan dropped with its call)", reasoningIDs)
+	want := []string{"paired1", "paired2", "message", "no_id"}
+	if !slices.Equal(reasoningIDs, want) {
+		t.Errorf("reasoning ids = %v, want %v", reasoningIDs, want)
 	}
-	if ids := callIDsOf(got); len(ids) != 1 || ids[0] != "paired" {
-		t.Errorf("call ids = %v, want [paired]", ids)
+	if ids := callIDsOf(got); !slices.Equal(ids, []string{"paired", ""}) {
+		t.Errorf("call ids = %q, want the paired call and the call without an ID", ids)
+	}
+}
+
+func TestNormalizeStoredInput_DropsTrailingReasoning(t *testing.T) {
+	if got := normalizeStoredInput([]InputItem{reasoningItem("rs")}); len(got) != 0 {
+		t.Fatal("kept a standalone reasoning item")
+	}
+	got := normalizeStoredInput([]InputItem{userMsg("hi"), reasoningItem("rs1"), reasoningItem("rs2")})
+	if len(got) != 1 || got[0].OfReasoning != nil {
+		t.Fatal("expected only the message before the trailing reasoning chain")
 	}
 }
 

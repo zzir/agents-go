@@ -29,6 +29,8 @@ it('keeps first-message matches from the server, and filters resources and desti
   expect(sections(items, 'Resources', 'company', [])[0].rows).toEqual([items[2]]);
   expect(sections(items, 'Settings', 'workflows', [])[0].rows).toEqual([items[4]]);
   expect(sections(items, 'Agents', 'notes', [])).toEqual([]);
+  const connection: Result = { kind: 'settings', id: 'providers', name: 'Model connections', type: 'Settings' };
+  expect(sections([connection], 'Settings', 'Providers', [])[0].rows).toEqual([connection]);
 });
 
 it('limits previews independently and shows the full category on request', () => {

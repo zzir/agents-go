@@ -2,7 +2,6 @@ package openai
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/zzir/agents-go/agents"
@@ -18,37 +17,35 @@ func mustItem(t *testing.T, raw string) agents.InputItem {
 	return it
 }
 
-func TestSanitizeConversationItem_StripsTopLevelID(t *testing.T) {
-	item := mustItem(t, `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi","annotations":[]}],"id":"msg_1"}`)
-	clean, keep, err := sanitizeConversationItem(item)
-	if err != nil || !keep {
-		t.Fatalf("keep=%v err=%v", keep, err)
-	}
-	b, _ := json.Marshal(clean)
-	if strings.Contains(string(b), `"id"`) {
-		t.Fatalf("id should be stripped: %s", b)
-	}
-}
-
-func TestSanitizeConversationItem_DropsReasoningWithoutID(t *testing.T) {
-	item := mustItem(t, `{"type":"reasoning","summary":[]}`)
-	_, keep, err := sanitizeConversationItem(item)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if keep {
-		t.Fatal("reasoning lacking id and encrypted_content must be unpersistable")
+func TestSanitizeConversationItem(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		keep bool
+		id   string
+	}{
+		{`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi","annotations":[]}],"id":"msg_1"}`, true, ""},
+		{`{"type":"item_reference","id":"msg_2"}`, true, `"msg_2"`},
+		{`{"type":"program","id":"pg_1","call_id":"c1","code":"1","fingerprint":"fp"}`, true, `"pg_1"`},
+		{`{"type":"program_output","id":"pgo_1","call_id":"c1","result":"1","status":"completed"}`, true, `"pgo_1"`},
+		{`{"type":"reasoning","summary":[]}`, false, ""},
+		{`{"type":"reasoning","summary":[],"encrypted_content":"abc"}`, true, ""},
+		{`{"type":"reasoning","summary":[],"id":"rs_1"}`, true, `"rs_1"`},
+	} {
+		fields, err := sanitizeConversationItem(json.RawMessage(tc.raw))
+		if err != nil || (fields != nil) != tc.keep || string(fields["id"]) != tc.id {
+			t.Errorf("%s: keep=%v id=%s err=%v", tc.raw, fields != nil, fields["id"], err)
+		}
 	}
 }
 
-func TestSanitizeConversationItem_KeepsReasoningWithEncryptedContent(t *testing.T) {
-	item := mustItem(t, `{"type":"reasoning","summary":[],"encrypted_content":"abc"}`)
-	_, keep, err := sanitizeConversationItem(item)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !keep {
-		t.Fatal("reasoning with encrypted_content must be persistable")
+func TestConversationsSession_ValidatesBeforeWriting(t *testing.T) {
+	s, _ := newTestSession(t)
+	err := s.Append(t.Context(),
+		session.Entry{Kind: session.EntryKindItem, Item: json.RawMessage(`{"role":"user","content":"ok"}`)},
+		session.Entry{Kind: session.EntryKindItem, Item: json.RawMessage(`{"missing":"type"}`)},
+	)
+	if err == nil || s.id != "" {
+		t.Fatalf("invalid item should fail before creating a conversation: id=%q err=%v", s.id, err)
 	}
 }
 

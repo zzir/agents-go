@@ -132,7 +132,7 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
         'Choose one or more stages to check.', { missing: !stages.length },
       )}
       {fc('Mode',
-        <SegmentedControl aria-label="Guardrail mode" size="small">
+        <SegmentedControl aria-label="Guardrail mode">
           {MODES.map(v => (
             <SegmentedControl.Button
               key={v}

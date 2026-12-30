@@ -3,7 +3,7 @@ import './sessions.css';
 import { memo, useState, useEffect, useImperativeHandle, useRef, type ComponentProps, type FormEvent, type Ref, type ReactElement, type RefObject } from 'react';
 import { ActionList, Button, ActionMenu, FormControl, IconButton, Spinner, TextInput, Tooltip, useConfirm } from '@primer/react';
 import { FormDialog } from '@/components/FormDialog';
-import { AlertIcon, ClockIcon, CommentDiscussionIcon, KebabHorizontalIcon, PencilIcon, PinIcon, PinSlashIcon, PlusIcon, RepoForkedIcon, SearchIcon, TrashIcon, XIcon } from '@primer/octicons-react';
+import { AlertIcon, ClockIcon, CommentDiscussionIcon, KebabHorizontalIcon, PencilIcon, PinIcon, PinSlashIcon, PlusIcon, RepoForkedIcon, SearchIcon, TrashIcon, XCircleFillIcon } from '@primer/octicons-react';
 import { IM_DELETE, IM_FORK, imSessionSource, type IMSessionSource } from '@/lib/im';
 import { CompactEmpty } from '@/components/CompactEmpty';
 import { Loading } from '@/components/Loading';
@@ -72,13 +72,13 @@ function SessionButton({ ref, topic, source, status, onKeyPress: _onKeyPress, ..
   useImperativeHandle(ref, () => trigger.current!, []);
   const [clipped, setClipped] = useState(false);
   useEffect(() => {
-    if (source || status || typeof ResizeObserver === 'undefined') return;
+    if (typeof ResizeObserver === 'undefined') return;
     const title = trigger.current?.querySelector('.session-title');
     if (!title) return;
     const observer = new ResizeObserver(() => setClipped(title.scrollWidth > title.clientWidth));
     observer.observe(title);
     return () => observer.disconnect();
-  }, [topic, source, status]);
+  }, [topic]);
 
   const label = topic + status;
   const text = source ? label + '\n' + source : label;
@@ -86,7 +86,7 @@ function SessionButton({ ref, topic, source, status, onKeyPress: _onKeyPress, ..
   return (
     <Tooltip ref={trigger} className="session-source-tip" type={source ? 'description' : 'label'} direction="e" delay="medium"
       text={source || status || clipped ? text : ''} aria-label={source}>
-      <button type="button" {...props} />
+      <button type="button" {...props} data-title-clipped={clipped || undefined} />
     </Tooltip>
   );
 }
@@ -141,7 +141,7 @@ function SessionItem({ s, activeId, sessionStatus, onSelect, onPin, onRename, on
         anchorRef={anchorRef} menuOpen={menuOpen} setMenuOpen={setMenuOpen} />
       <ActionMenu open={menuOpen} onOpenChange={setMenuOpen} anchorRef={anchorRef as RefObject<HTMLElement>}>
         <ActionMenu.Overlay width="small" align="end">
-          <ActionList className="session-actions-menu">
+          <ActionList>
             {s.im_kind !== 'detached' && <>
               <ActionList.Item onSelect={() => onPin(s.id, !s.pinned)}>
                 <ActionList.LeadingVisual>
@@ -237,14 +237,14 @@ export function SessionList({ ref, onNew, collapseButton, ...rows }: SessionList
 
   return (
     <>
-      <div className="sidebar-actions mobile-actions">
+      <div className="sidebar-actions">
         {collapseButton}
         <ActionMenu>
           <ActionMenu.Button className="sidebar-origin" variant="invisible" aria-label={originLabels[origin] + ' sessions'}>
             {originLabels[origin]}<span className="sidebar-origin-suffix"> sessions</span>
           </ActionMenu.Button>
           <ActionMenu.Overlay align="start">
-            <ActionList className="session-actions-menu" selectionVariant="single">
+            <ActionList selectionVariant="single">
               {(['all', 'chat', 'im'] as const).map(value => (
                 <ActionList.Item key={value} selected={origin === value} onSelect={() => chooseOrigin(value)}>
                   {originLabels[value]} sessions
@@ -258,7 +258,7 @@ export function SessionList({ ref, onNew, collapseButton, ...rows }: SessionList
         <IconButton icon={PlusIcon} variant="invisible" aria-label="New" onClick={onNew} />
       </div>
       {searchOpen && (
-        <div className="sidebar-search mobile-actions">
+        <div className="sidebar-search">
           <TextInput
             ref={searchRef}
             block
@@ -274,7 +274,7 @@ export function SessionList({ ref, onNew, collapseButton, ...rows }: SessionList
               closeSearch();
               searchButton.current?.focus();
             }}
-            trailingAction={query ? <TextInput.Action icon={XIcon} aria-label="Clear search"
+            trailingAction={query ? <TextInput.Action icon={XCircleFillIcon} aria-label="Clear search"
               onClick={clearSearch} /> : undefined}
           />
         </div>
@@ -337,7 +337,7 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
   const handleFork = async (id: string, anchor: HTMLButtonElement | null) => {
     const row = sessions?.find(s => s.id === id);
     if (!row || row.im_kind === 'detached') return;
-    if (row.origin === 'im' && !await confirmDialog({ ...IM_FORK, className: 'mobile-actions', width: 'large' })) {
+    if (row.origin === 'im' && !await confirmDialog({ ...IM_FORK, width: 'large' })) {
       anchor?.focus({ preventScroll: true });
       return;
     }
@@ -402,7 +402,7 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
           ? query ? <div className="compact-empty" role="status">Searching…</div> : <Loading kind="list" />
           : <CompactEmpty title={emptyText} icon={query ? SearchIcon : CommentDiscussionIcon}>
               {query ? <Button size="small" onClick={clearSearch}>Clear search</Button>
-                : origin === 'im' ? 'Conversations from IM will appear here.' : 'Choose New to start a conversation.'}
+                : origin === 'im' ? 'Conversations from IM will appear here.' : 'Your first message starts a session.'}
             </CompactEmpty>)}
         {visible.length > 0 && (
           <ActionList>
@@ -425,9 +425,9 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
         )}
         {hasMore && (
           <div ref={moreRef} className="sidebar-more">
-            <button type="button" className="sidebar-more-button" onClick={showMore} disabled={loading}>
+            <Button variant="invisible" size="small" onClick={showMore} disabled={loading}>
               {loading ? 'Loading…' : 'Show more'}
-            </button>
+            </Button>
           </div>
         )}
       </div>

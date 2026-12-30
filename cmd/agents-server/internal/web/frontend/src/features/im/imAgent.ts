@@ -1,13 +1,20 @@
+import { canReference, type ScopedRow } from '@/lib/access';
 import type { ApiSchemas, IMDefinition } from '@/lib/api';
 
-export function hasMemory(a: ApiSchemas['store.AgentConfig']) {
+type Agent = ApiSchemas['store.AgentConfig'];
+
+export function hasMemory(a: Agent) {
   return !!a.memory?.memory_tools || (!!a.compaction?.compaction_enabled && ['hybrid', 'reset'].includes(a.compaction.compaction_mode || ''));
+}
+
+export function eligibleAgent(holder: ScopedRow, a: Agent): a is Agent & { id: string } {
+  return !!a.id && !a.behavior?.purpose && canReference(holder, a) && hasMemory(a);
 }
 
 export function responseModeHint(mode?: string) {
   return mode === 'active'
-    ? 'The model checks posts and may reply without a mention.'
-    : 'After a mention and reply, ask follow-ups in that thread.';
+    ? 'Active · Answers DMs and mentions. The model checks channel posts and may reply to relevant messages and follow-ups without a mention.'
+    : 'Passive · Answers DMs and mentions. After a mention and reply, ask related follow-ups in that thread.';
 }
 
 type Account = ApiSchemas['handler.IMAccount'];

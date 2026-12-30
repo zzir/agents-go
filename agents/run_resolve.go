@@ -3,8 +3,8 @@ package agents
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
+	"strings"
 )
 
 // resolveModel returns the Model for the given agent, honoring (in order) the
@@ -30,88 +30,102 @@ func (r *runner) resolveSettings(agent *Agent) *ModelSettings {
 	}
 	s := base.Resolve(r.opts.Model.Settings)
 	// Once an agent has called tools, tool_choice is left unset on its later turns.
-	if !agent.DisableToolChoiceReset && s.ToolChoice != "" && r.toolsUsedBy[agent.Name] {
+	if !agent.DisableToolChoiceReset && s.ToolChoice != "" && r.toolsUsedBy[agent] {
 		s.ToolChoice = ""
 	}
 	return s
 }
 
-// enabledTools returns the agent's tools, filtered by any IsEnabled predicate
-// and augmented with the tools exposed by the agent's MCP servers.
-func (r *runner) enabledTools(ctx context.Context, agent *Agent) ([]*Tool, error) {
-	out := make([]*Tool, 0, len(agent.Tools))
-	for i, t := range agent.Tools {
-		// A nil entry is a construction bug (a conditional append gone wrong);
-		// name it instead of panicking on the first field read.
-		if t == nil {
-			return nil, NewUserError("agent %q: Tools[%d] is nil", agent.Name, i)
-		}
-		enabled, err := t.enabled(ctx, r.rc, agent)
-		if err != nil {
-			return nil, err
-		}
-		if !enabled {
-			continue
-		}
-		out = append(out, t)
-	}
-	for _, server := range agent.MCPServers {
-		mcpTools, err := server.ListTools(ctx, r.rc, agent)
-		if err != nil {
-			// A listing failure fails the turn; skipping the server would blame
-			// the model for a "tool not found".
-			return nil, fmt.Errorf("listing tools of MCP server for agent %q: %w", agent.Name, err)
-		}
-		out = append(out, mcpTools...)
-	}
-	// Reject duplicate tool names instead of silently letting the last one
-	// shadow the others in the runner's dispatch map.
-	seen := make(map[string]bool, len(out))
-	for _, t := range out {
-		name := t.Name
-		if name == "" {
-			continue
-		}
-		if seen[name] {
-			return nil, NewUserError("duplicate tool name %q on agent %q: tool names must be unique across Agent.Tools and MCP server tools", name, agent.Name)
-		}
-		seen[name] = true
-	}
-	return out, nil
+// The model sees one function namespace, including handoffs.
+type toolTarget struct {
+	tool    *Tool
+	handoff *Handoff
 }
 
-// enabledHandoffs returns the agent's handoffs minus those an IsEnabled predicate
-// rejects; nil means enabled, and a predicate error aborts the run.
-func (r *runner) enabledHandoffs(ctx context.Context, agent *Agent) ([]Handoff, error) {
-	out := make([]Handoff, 0, len(agent.Handoffs))
+func (r *runner) resolveTools(ctx context.Context, agent *Agent, snap *turnSnapshot) error {
+	add := func(name string, target toolTarget) error {
+		if strings.TrimSpace(name) == "" {
+			return NewUserError("empty tool or handoff name on agent %q", agent.Name)
+		}
+		if snap.targets == nil {
+			snap.targets = make(map[string]toolTarget, len(agent.Tools)+len(agent.Handoffs))
+		}
+		if _, exists := snap.targets[name]; exists {
+			return NewUserError("duplicate tool name %q on agent %q: tools, MCP tools and handoffs must have unique names", name, agent.Name)
+		}
+		snap.targets[name] = target
+		return nil
+	}
+
+	snap.Handoffs = make([]Handoff, 0, len(agent.Handoffs))
 	for _, h := range agent.Handoffs {
 		if h.IsEnabled != nil {
 			ok, err := h.IsEnabled(ctx, r.rc, agent)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if !ok {
 				continue
 			}
 		}
-		out = append(out, h)
+		snap.Handoffs = append(snap.Handoffs, h)
+		if err := add(h.ToolName, toolTarget{handoff: &snap.Handoffs[len(snap.Handoffs)-1]}); err != nil {
+			return err
+		}
 	}
-	return out, nil
-}
 
-// sortedKeys returns a set's members in a stable order, so serialized RunState
-// does not churn between otherwise identical runs.
-func sortedKeys(m map[string]bool) []string {
-	if len(m) == 0 {
+	snap.Tools = make([]*Tool, 0, len(agent.Tools))
+	addTools := func(tools []*Tool, source string) error {
+		for i, t := range tools {
+			if t == nil {
+				return NewUserError("agent %q: %s[%d] is nil", agent.Name, source, i)
+			}
+			enabled, err := t.enabled(ctx, r.rc, agent)
+			if err != nil {
+				return err
+			}
+			if !enabled {
+				continue
+			}
+			if err := add(t.Name, toolTarget{tool: t}); err != nil {
+				return err
+			}
+			snap.Tools = append(snap.Tools, t)
+		}
 		return nil
 	}
-	return slices.Sorted(maps.Keys(m))
+	if err := addTools(agent.Tools, "Tools"); err != nil {
+		return err
+	}
+	for i, server := range agent.MCPServers {
+		if server == nil {
+			return NewUserError("agent %q: MCPServers[%d] is nil", agent.Name, i)
+		}
+		tools, err := server.ListTools(ctx, r.rc, agent)
+		if err != nil {
+			return fmt.Errorf("listing tools of MCP server for agent %q: %w", agent.Name, err)
+		}
+		if err := addTools(tools, "MCP tools"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // markToolsUsed records that agent called tools this run (for tool_choice reset).
 func (r *runner) markToolsUsed(agent *Agent) {
 	if r.toolsUsedBy == nil {
-		r.toolsUsedBy = map[string]bool{}
+		r.toolsUsedBy = map[*Agent]bool{}
 	}
-	r.toolsUsedBy[agent.Name] = true
+	r.toolsUsedBy[agent] = true
+}
+
+// Keep the sorted name summary compatible with existing pauses.
+func (r *runner) toolCallerNames() []string {
+	names := make([]string, 0, len(r.toolsUsedBy))
+	for agent := range r.toolsUsedBy {
+		names = append(names, agent.Name)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }

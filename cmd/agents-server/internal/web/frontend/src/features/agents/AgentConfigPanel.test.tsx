@@ -6,7 +6,17 @@ vi.mock('@primer/react', () => ({}));
 vi.mock('@primer/react/experimental', () => ({}));
 vi.mock('@/lib/hooks', () => ({ useApi: () => ({}), useCrud: () => ({}) }));
 vi.mock('@/lib/api', () => ({ api: {} }));
-import { APPROVAL_MODES, CONFIG_GROUPS, approvalListHint, approvalSuggestions, danglingNote, danglingRefs, flattenConfig, initialApproval, nestConfig, toggleListEntry } from '@/features/agents/AgentConfigPanel';
+import { danglingRefs, toggleListEntry } from '@/lib/form';
+import { toolPolicy } from './toolPolicy';
+import { APPROVAL_MODES, CONFIG_GROUPS, approvalListHint, approvalSuggestions, danglingNote, flattenConfig, initialApproval, nestConfig } from '@/features/agents/AgentConfigPanel';
+
+it('summarizes effective tool approval exceptions without promising command review', () => {
+  expect(toolPolicy()).toContain('automatically');
+  expect(toolPolicy({ approval_mode: 'always' })).toContain('every tool call');
+  const limited = { approval_mode: 'on_change', command_review: 'auto' };
+  expect(toolPolicy(limited)).toContain('Eligible commands');
+  expect(toolPolicy({ ...limited, approve_tools: ['exec_command'] })).toBe('Ask before tools that can make changes. Always ask for 1 listed tool.');
+});
 
 describe('flattenConfig / nestConfig', () => {
   // A distinct value per grouped key, so a key that fell out or landed in the

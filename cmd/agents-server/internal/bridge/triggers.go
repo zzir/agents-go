@@ -587,11 +587,8 @@ func (s *TriggerScheduler) fireAgentTurn(ctx context.Context, t *store.Trigger, 
 	if err != nil {
 		return nil, err
 	}
-	if sess.IsIM() {
-		return nil, fmt.Errorf("%w: ordinary triggers cannot target Slack sessions", ErrTriggerTarget)
-	}
-	if sess.Hidden {
-		return nil, fmt.Errorf("session %s is a task's own; a trigger prompts a conversation", t.SessionID)
+	if err := sess.CheckAutomationTarget(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrTriggerTarget, err)
 	}
 	agent, err := s.runner.Deps.AgentConfigs.Runnable(ctx, t.AgentConfigID)
 	if err != nil {
@@ -616,12 +613,8 @@ func (s *TriggerScheduler) fireAgentTurn(ctx context.Context, t *store.Trigger, 
 		}
 	}
 	reserved := func() error {
-		paused, perr := s.runner.pausedOnApproval(noteCtx, t.SessionID)
-		if perr != nil {
-			return fmt.Errorf("pending approvals: %w", perr)
-		}
-		if paused {
-			return ErrSessionAwaitingApproval
+		if err := s.runner.requireUnpaused(noteCtx, t.SessionID); err != nil {
+			return err
 		}
 		note()
 		return nil

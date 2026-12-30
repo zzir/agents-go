@@ -5,11 +5,13 @@ import { createRoot } from 'react-dom/client';
 import { invalidate } from '@/lib/apiCache';
 import { toast } from '@/lib/toast';
 import { api, type IMDefinition } from '@/lib/api';
+import type { Workspace } from '@/lib/binding';
 import type { IMTab } from '@/lib/route';
 import { DISCARD_PROMPT, UnsavedContext } from '@/lib/unsaved';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
 import { IMReplyNotice, IMSession, useIMHistory } from './IMSession';
 import { IMHub } from './IMHub';
+import { IMTurnReceipts } from './IMTurnReceipts';
 import { IMAccountForm } from './IMAccountForm';
 import { IMMessageAttachment, IMMessageContext, IMMessageMeta } from './IMMessageMeta';
 import { IMScheduleForm } from './IMScheduleForm';
@@ -76,7 +78,10 @@ vi.mock('@/components/AgentPicker', () => ({
   ScopeHint: () => null, collidingNames: () => new Set(),
 }));
 vi.mock('@/components/Loading', () => ({ Loading: () => <div role="status">Loading…</div> }));
-vi.mock('@/features/chat/WorkspaceControls', () => ({ NewWorkspaceDialog: () => null }));
+vi.mock('@/features/chat/WorkspaceControls', () => ({
+  NewWorkspaceDialog: ({ onCreated }: { onCreated: (workspace: Workspace) => void }) =>
+    <button onClick={() => onCreated({ id: 'new', name: 'Created', sandbox_id: 'box' })}>Create workspace</button>,
+}));
 let role = 'admin';
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role } }) }));
 
@@ -91,7 +96,7 @@ const mine = {
   id: 'a', team_id: 'T1', bot_user_id: 'U1', owned: true, name: 'Scout', description: 'Researcher', enabled: true, verified: true, status: 'connected' as const,
   agent_config_id: 'agent', version: 3, bot_token: '********', app_token: '********',
 };
-let connection: Omit<typeof mine, 'status'> & { status: 'disabled' | 'connected'; memory_pending?: number };
+let connection: Omit<typeof mine, 'status'> & { status: 'disabled' | 'connected'; memory_pending?: number; uncertain?: number };
 const foreign = {
   definition_id: 'source', definition_name: 'Foreign snapshot', definition_version: 1,
   id: 'b', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error' as const, name: 'Private name', error: 'Foreign detail',
@@ -208,7 +213,7 @@ const fetchMock = async (url: string, opts: RequestInit) => {
     { account_id: 'b', schedule_id: 'sch', id: 'private', status: 'paused', session_id: 'private', brief: 'Foreign execution' },
     { account_id: 'a', schedule_id: 'elsewhere', id: 'other-run', status: 'paused', session_id: 'elsewhere', brief: 'Unrelated execution' },
   ]);
-  if (path === '/im/sessions/hidden') return Response.json({ deliveries: [
+  if (path === '/im/sessions/hidden?run_ids=r') return Response.json({ deliveries: [
     { id: 'm', account_id: 'a', schedule_run_id: 'execution', run_id: 'r', root: true, status: 'unknown', version: 2, session_id: 'hidden' },
     { id: 'x', account_id: 'a', run_id: 'another', status: 'failed', version: 2, session_id: 'hidden' },
     { id: 'y', account_id: 'a', schedule_run_id: 'wrong', run_id: 'r', status: 'failed', version: 2, session_id: 'hidden' },
@@ -350,10 +355,56 @@ describe('Unified IM agent editor', () => {
     await click('New agent');
     await input(host.querySelector<HTMLInputElement>('.im-form input[aria-label=Name]')!, 'Support');
     await click('Writer');
-    await click('Active');
+    await click('Also relevant posts');
     expect(buttons('Create agent')[0].disabled).toBe(true);
     await input(host.querySelector<HTMLInputElement>('.im-form input[aria-label=Description]')!, 'Answer order questions');
   };
+
+  it('offers Settings before setup and keeps the behavior draft when the agent catalog changes', async () => {
+    const prior = window.location.href;
+    try {
+      window.history.replaceState(null, '', '#/im');
+      const list = vi.spyOn(api.agents, 'list').mockResolvedValue([
+        { id: 'no-memory', scope: 'global' },
+        { id: 'private', owner_id: 'someone', memory: { memory_tools: true } },
+      ]);
+      await act(async () => { invalidate('agents'); });
+      expect(host.querySelector('a[href="#/im?settings=agents"]')).not.toBeNull();
+      await click('New agent');
+      const name = host.querySelector<HTMLInputElement>('.im-form input[aria-label=Name]')!;
+      await input(name, 'Support');
+      expect(buttons('Create agent')[0].disabled).toBe(true);
+      const link = host.querySelector<HTMLAnchorElement>('.im-form a[href="#/im?settings=agents"]')!;
+      window.history.replaceState(null, '', link.href);
+      list.mockRestore();
+      await act(async () => { invalidate('agents'); });
+      window.history.replaceState(null, '', '#/im');
+      expect(name.isConnected && name.value).toBe('Support');
+      expect(buttons('Create agent')[0].disabled).toBe(true);
+      await click('Writer');
+      expect(buttons('Create agent')[0].disabled).toBe(false);
+      expect(requests.some(r => r.method)).toBe(false);
+    } finally {
+      window.history.replaceState(null, '', prior);
+    }
+  });
+
+  it('previews the member and channel rules including uncommitted IDs and leaves test messages to the owner', async () => {
+    await newAgent();
+    await expand('Connect Slack');
+    const form = host.querySelector('.im-form')!;
+    expect(form.textContent).toContain('Nobody can ask in DMs or channels');
+    await input(form.querySelector<HTMLInputElement>('input[aria-label="Member IDs"]')!, 'U1, U2, U1');
+    expect(form.textContent).toContain('2 listed members can ask in DMs and in all joined internal channels');
+    await input(form.querySelector<HTMLInputElement>('input[aria-label="Channel IDs"]')!, 'C1');
+    await click('All members');
+    expect(form.textContent).toContain('All internal members can ask in DMs and in one listed channel');
+    await expand('Check the connection in Slack');
+    expect(form.textContent).toMatch(/short test DM.*Mention it.*threaded reply/);
+    expect(requests.some(r => r.method)).toBe(false);
+    await click('Create agent');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ access: 'members', channels: ['C1'] });
+  });
 
   it('saves a private draft without a Slack account, then opens setup in place', async () => {
     expect([...host.querySelectorAll('nav a')].map(a => a.getAttribute('href'))).toEqual(['#/im', '#/im/scheduled']);
@@ -362,7 +413,7 @@ describe('Unified IM agent editor', () => {
     expect(host.querySelector('.im-form')?.textContent).not.toContain('Permissions');
     expect(host.querySelector('.im-form input[type=password]')).toBeNull();
     await expand('Connect Slack');
-    expect(host.querySelector('.im-form')?.textContent).toMatch(/General.*Slack app.*Permissions.*Advanced/);
+    expect(host.querySelector('.im-form')?.textContent).toMatch(/Slack behavior.*Slack app.*Permissions.*Advanced/);
     expect(host.querySelector('.im-form')?.textContent).toContain('read and retain DMs and shared DM memory');
     expect(checkboxFor('Enable connection').checked).toBe(false);
     await expand('Connect Slack');
@@ -489,7 +540,7 @@ describe('Unified IM agent editor', () => {
     await click('Scout');
     await click('Edit behavior');
     expect(host.querySelectorAll('.im-form input[type=password]')).toHaveLength(0);
-    await click('Active');
+    await click('Also relevant posts');
     await click('Save changes');
     expect(requests.filter(r => r.method === 'PUT')).toEqual([{ path: '/im/definitions/source', method: 'PUT',
       body: { name: definition.name, description: definition.description, response_mode: 'active', agent_config_id: 'agent', version: 1 } }]);
@@ -584,7 +635,7 @@ describe('IM account boundaries', () => {
     expect(requests.filter(r => r.method === 'POST')).toEqual([{
       path: '/im/accounts/a/apply-definition', method: 'POST', body: { version: 3, definition_version: 2 },
     }]);
-    expect(host.querySelector('.im-form')?.textContent).toContain('General');
+    expect(host.querySelector('.im-form')?.textContent).toContain('Slack behavior');
     expect(host.querySelector('.im-form')?.textContent).toContain('without a mention');
     expect(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!.value).toBe(mine.name);
     expect(buttons('Review changes')).toHaveLength(0);
@@ -670,9 +721,9 @@ describe('IM account boundaries', () => {
     expect(buttons('Personal')).toHaveLength(0);
     expect(host.textContent).toContain('follow-ups in that thread');
     await input(host.querySelector<HTMLInputElement>('input[aria-label="Channel IDs"]')!, 'C1');
-    expect(buttons('Active')).toHaveLength(0);
-    expect(buttons('Passive')).toHaveLength(0);
-    expect(host.querySelector('.im-form')?.textContent).toContain('General');
+    expect(buttons('Also relevant posts')).toHaveLength(0);
+    expect(buttons('Mentions and follow-ups')).toHaveLength(0);
+    expect(host.querySelector('.im-form')?.textContent).toContain('Slack behavior');
     expect([...host.querySelectorAll<HTMLInputElement>('.im-form input')].some(el => el.value === mine.description)).toBe(false);
     await click('Save changes');
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
@@ -741,7 +792,7 @@ describe('IM account boundaries', () => {
     const hidden = /Slack personal|Slack global|My documents|Foreign documents|Wrong Slack endpoint/;
     expect(host.textContent).not.toMatch(hidden);
     await act(async () => { checkboxFor('Shared server').click(); });
-    expect(buttons('Passive')).toHaveLength(0);
+    expect(buttons('Mentions and follow-ups')).toHaveLength(0);
     expect(host.textContent).not.toMatch(hidden);
     expect(checkboxFor('Shared server').checked).toBe(true);
     expect(requests.filter(r => r.path.endsWith('/tools')).map(r => r.path)).toEqual(['/mcp-servers/team/tools']);
@@ -810,7 +861,7 @@ describe('IM account boundaries', () => {
     expect(list.textContent).toContain('3 queued');
     expect(buttons(name)).toHaveLength(1);
     expect(buttons('Actions for ' + name)).toHaveLength(1);
-    expect(buttons('Deliveries')[0].closest('.row-actions-menu')).not.toBeNull();
+    expect(buttons('Deliveries')[0].closest('[role="menu"]')).not.toBeNull();
     expect(buttons('Deliveries')).toHaveLength(1);
     expect(buttons('Verify (2)')).toHaveLength(1);
     await input(search, '');
@@ -1057,6 +1108,23 @@ describe('IM account boundaries', () => {
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ dm_approver: '', unified_approvals: false });
   });
 
+  it('keeps a newly selected workspace and reloads the full list after creation during initial loading', async () => {
+    let finish!: (rows: Workspace[]) => void;
+    const existing = { id: 'old', name: 'Existing', sandbox_id: 'box' };
+    const created = { id: 'new', name: 'Created', sandbox_id: 'box' };
+    vi.spyOn(api.sandboxes, 'list').mockResolvedValue([{ id: 'box', name: 'Machine' }]);
+    vi.spyOn(api.workspaces, 'list').mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValue([existing, created]);
+    await click('Edit');
+    await click('Workspace');
+    await click('New workspace…');
+    await click('Create workspace');
+    await act(async () => finish([existing]));
+    const select = host.querySelector('option[value="new"]')?.closest('select');
+    expect(select?.value).toBe('new');
+    expect(select?.textContent).toContain('Existing');
+  });
+
   it('offers only workflows with every step agent explicitly selected', async () => {
     await click('Edit');
     await expand('Background tasks');
@@ -1160,7 +1228,6 @@ describe('IM account boundaries', () => {
     const props = { detached: false, source: { agent: 'Scout', place: 'dev' }, reload };
     await act(async () => { root.render(<IMSession {...props} history={undefined} error={null} />); });
     const bar = host.querySelector('.im-source-bar')!;
-    expect(bar.classList.contains('mobile-actions')).toBe(true);
     expect(bar.querySelector('.im-place')).not.toBeNull();
     await act(async () => { root.render(<IMSession {...props} history={undefined} error="offline" />); });
     expect(bar.textContent).toContain('Retry delivery history');
@@ -1214,6 +1281,70 @@ describe('IM account boundaries', () => {
     expect(host.textContent).toContain('conversation parent-s');
     expect(host.textContent).toContain('Task result → Workbench only');
     expect(host.textContent).not.toContain('Future Slack replies');
+  });
+
+  it('loads visible runs in bounded batches and keeps full history for the open dialog', async () => {
+    const history = vi.spyOn(api.im, 'history').mockImplementation(async (_, ids) => ids
+      ? { summary: { status: 'paused', unknown: true }, runs: ids.map(id => ({ id })), deliveries: [] }
+      : { runs: [{ id: 'earlier', original: 'Older request' }] });
+    function Chat({ scope }: { scope: string }) {
+      const data = useIMHistory('thread', scope);
+      return <><span>{data.history?.runs?.length} turns</span><IMSession detached={false} {...data} /></>;
+    }
+    const show = (scope: string) => act(async () => { root.render(<Chat scope={scope} />); });
+    await show('');
+    expect(history).toHaveBeenCalledWith('thread', []);
+    expect(host.textContent).toContain('Awaiting approval');
+    expect(host.textContent).toContain('delivery unconfirmed');
+    await show(Array.from({ length: 101 }, (_, i) => String(i)).join(','));
+    expect(history.mock.calls.map(([, ids]) => ids?.length)).toEqual([0, 100, 1]);
+    expect(host.textContent).toContain('101 turns');
+    await show('other-branch');
+    await act(async () => { invalidate('im:history:thread'); });
+    expect(history).toHaveBeenLastCalledWith('thread', ['other-branch']);
+    expect(host.textContent).toContain('1 turns');
+    await click('Sources and deliveries');
+    expect(history).toHaveBeenLastCalledWith('thread');
+    expect(host.querySelector('[role=dialog]')?.textContent).toContain('Older request');
+    expect(host.textContent).toContain('1 turns');
+  });
+
+  it('reviews outstanding fragments across pages from the banner and refreshes a stale version', async () => {
+    const post = { id: 'part', version: 4, session_id: 'thread', account_id: 'a', status: 'unknown', kind: 'reply',
+      part: 2, parts: 3, channel_id: 'C1', thread_ts: '1.20' };
+    const history = vi.spyOn(api.im, 'history').mockImplementation(async (_, ids) => ({
+      place: { account_id: 'a', channel_id: 'C1' }, summary: { unknown: true },
+      deliveries: ids ? [] : [post, { ...post, id: 'posted', part: 1, status: 'posted' },
+        { ...post, id: 'foreign', account_id: 'b', target_name: 'Hidden' }],
+    }));
+    function Chat() {
+      return <IMSession detached={false} {...useIMHistory('thread', 'recent')} />;
+    }
+    await act(async () => { root.render(<Chat />); });
+    expect(history).toHaveBeenCalledTimes(1);
+    await click('Review deliveries');
+    expect(history).toHaveBeenCalledWith('thread');
+    expect(host.textContent).toContain('part 2/3');
+    expect(host.textContent).not.toMatch(/Hidden|part 1/);
+    const timestamp = () => host.querySelector<HTMLInputElement>('input[aria-label="Slack message timestamp"]')!;
+    await input(timestamp(), '123.45');
+    const resolve = vi.spyOn(api.im, 'resolve').mockRejectedValueOnce(Object.assign(new Error('Stale receipt'), { status: 409 }));
+    history.mockResolvedValue({ place: { account_id: 'a' }, deliveries: [{ ...post, version: 5, archived: true }] });
+    await click('Mark as posted');
+    expect(resolve).toHaveBeenCalledWith('a', 'part', { action: 'posted', version: 4, posted_ts: '123.45' });
+    expect(timestamp().value).toBe('');
+    expect(buttons('Retry')).toHaveLength(0);
+    expect(buttons('Abandon')).toHaveLength(1);
+  });
+
+  it('allows review in the expanded reply but never offers to resend an uncertain file share', async () => {
+    const post = { id: 'file', account_id: 'a', version: 2, kind: 'reply', status: 'unknown', file: { stage: 'sharing' } };
+    await act(async () => { root.render(<IMTurnReceipts outcome={{ deliveries: [post], reply: {} }} />); });
+    expect(buttons('Abandon')).toHaveLength(0);
+    await click('Slack delivery unconfirmed');
+    expect(buttons('Mark as posted')).toHaveLength(1);
+    expect(buttons('Retry')).toHaveLength(0);
+    expect(host.textContent).toContain('Files cannot be resent');
   });
 
   it('keeps delivery and interruption warnings visible with the sources dialog closed', async () => {
@@ -1454,8 +1585,15 @@ describe('IM account boundaries', () => {
     await toggleGroup('Files and images');
     await act(async () => { checkboxFor('Send long replies as files').click(); });
     expect(host.textContent).toContain('Granted');
+    expect(host.textContent).toContain('Credentials verified');
     await toggleGroup('Manage credentials');
     await input(host.querySelector<HTMLInputElement>('input[type=password]')!, 'updated');
+    connection.uncertain = 1;
+    await act(async () => { invalidate('im:accounts'); });
+    expect(host.textContent).toContain('1 delivery to review');
+    expect(host.textContent).toContain('Verify on save');
+    expect(host.textContent).not.toContain('Credentials verified');
+    expect(host.querySelector<HTMLInputElement>('input[type=password]')!.value).toBe('updated');
     expect(host.textContent).not.toContain('Granted');
     expect(host.textContent).toContain('Not checked');
     expect(host.textContent).not.toContain('reinstall the app');
@@ -2256,7 +2394,7 @@ describe('Scheduled Slack messages', () => {
     expect(host.textContent).toContain('Published report');
     expect(host.textContent).toContain('No delivery recorded.');
     expect(buttons('Deliveries')[1].getAttribute('aria-expanded')).toBe('true');
-    expect(requests.filter(r => r.path === '/im/sessions/posted')).toHaveLength(1);
+    expect(requests.filter(r => r.path === '/im/sessions/posted?run_ids=done')).toHaveLength(1);
   });
 
   it('does not let a delayed Run now replace an editor opened while it was pending', async () => {

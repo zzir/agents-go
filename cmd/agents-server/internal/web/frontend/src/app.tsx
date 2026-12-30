@@ -27,7 +27,7 @@ const IMHub = React.lazy(() => import('@/features/im/IMHub').then(m => ({ defaul
 const TerminalPanel = React.lazy(() =>
   import('@/features/terminal/TerminalPanel').then(m => ({ default: m.TerminalPanel })),
 );
-import { checkAuth, getToken, exchangeCode, logout, tokenChanged, TOKEN_KEY } from '@/lib/api';
+import { getToken, exchangeCode, logout, tokenChanged, TOKEN_KEY } from '@/lib/api';
 import { useSessionController } from '@/lib/useSessionController';
 import { useRunActions } from '@/lib/useRunActions';
 import { useHubNavigation } from '@/lib/useHubNavigation';
@@ -45,8 +45,8 @@ import { installExternalLinkOpener } from '@/lib/externalLinks';
 // Keep the URL keys stable for saved links and the composer's shortcuts.
 const SETTINGS_TABS: DialogTab[] = [
   { key: 'account',    label: 'Preferences', icon: PersonIcon,      load: () => import('@/features/account/AccountPanel') },
-  { key: 'agents',     label: 'Agents',      icon: DependabotIcon,  load: () => import('@/features/agents/AgentConfigPanel'), scoped: true },
-  { key: 'providers',  label: 'Providers',   icon: CpuIcon,         load: () => import('@/features/providers/ProviderPanel'), scoped: true },
+  { key: 'agents',     label: 'Agents',      icon: DependabotIcon,  load: () => import('@/features/agents/AgentConfigPanel'), scoped: true, group: 'agents' },
+  { key: 'providers',  label: 'Model connections', icon: CpuIcon,    load: () => import('@/features/providers/ProviderPanel'), scoped: true, group: 'agents' },
   { key: 'mcp',        label: 'MCP servers', icon: McpIcon,         load: () => import('@/features/mcp/McpServerPanel'), scoped: true, group: 'resources' },
   { key: 'skills',     label: 'Skills',      icon: SparkleIcon,     load: () => import('@/features/skills/SkillsPanel'), scoped: true, group: 'resources' },
   { key: 'sandbox',    label: 'Sandboxes',   icon: ContainerIcon,   load: () => import('@/features/sandbox/SandboxPanel'), group: 'resources' },
@@ -58,9 +58,9 @@ const SETTINGS_TABS: DialogTab[] = [
 // Administration: people, then what members own, then the record of it all.
 const ADMIN_TABS: DialogTab[] = [
   { key: 'members',   label: 'Members',    icon: PeopleIcon,            load: () => import('@/features/admin/MembersPanel') },
-  { key: 'sessions',  label: 'Sessions',   icon: ChatIcon,              load: () => import('@/features/admin/SessionsPanel') },
-  { key: 'workspaces',  label: 'Workspaces',   icon: FileDirectoryIcon,     load: () => import('@/features/admin/WorkspacesPanel') },
-  { key: 'workflows', label: 'Workflows',  icon: WorkflowIcon,          load: () => import('@/features/admin/AdminWorkflowsPanel') },
+  { key: 'sessions',  label: 'Manage sessions',   icon: ChatIcon,          load: () => import('@/features/admin/SessionsPanel') },
+  { key: 'workspaces', label: 'Manage workspaces', icon: FileDirectoryIcon, load: () => import('@/features/admin/WorkspacesPanel') },
+  { key: 'workflows', label: 'Manage workflows',  icon: WorkflowIcon,      load: () => import('@/features/admin/AdminWorkflowsPanel') },
   { key: 'audit',     label: 'Audit logs', icon: LogIcon,               load: () => import('@/features/admin/AuditPanel') },
 ];
 
@@ -90,48 +90,19 @@ const AUTH_FRAGMENT = consumeAuthFragment();
 
 function App() {
   const [authError, setAuthError] = useState(AUTH_FRAGMENT.error || '');
-  const [authed, setAuthed] = useState(() => !AUTH_FRAGMENT.code && !!getToken());
-  const meState = useMeLoader(authed);
-  const [checking, setChecking] = useState(true);
-  // The initial auth check failed at the network level (not "not authenticated"):
-  // shown as a retryable error, never a blank screen.
-  const [checkError, setCheckError] = useState('');
-  const runCheck = useCallback(() => {
-    setChecking(true);
-    setCheckError('');
-    checkAuth()
-      .then(ok => { setAuthed(ok); setChecking(false); })
-      // A network failure or a non-refusal status (429, 502) rejects here:
-      // leave "checking", stay signed in, show the retry screen.
-      .catch(e => {
-        setChecking(false);
-        const status = (e as { status?: number } | null)?.status;
-        setCheckError(status === 429
-          ? 'Too many requests from your address — wait a minute and retry.'
-          : status ? `The server answered HTTP ${status} — try again.`
-          : 'Couldn\'t reach the server. Check your connection and try again.');
-      });
+  // Only an OAuth exchange delays the choice. /auth/me verifies a stored login.
+  const [authed, setAuthed] = useState(() => AUTH_FRAGMENT.code ? null : !!getToken());
+  const meState = useMeLoader(authed === true);
+
+  useEffect(() => {
+    if (!AUTH_FRAGMENT.code) return;
+    exchangeCode(AUTH_FRAGMENT.code)
+      .then(() => { setAuthed(true); restoreReturnHash(); })
+      .catch(e => { setAuthError(exchangeErrorTag(e)); setAuthed(false); });
   }, []);
 
   useEffect(() => {
-    // An OAuth callback landed us here: trade the one-time code for the
-    // session token instead of probing a credential that doesn't exist yet.
-    if (AUTH_FRAGMENT.code) {
-      exchangeCode(AUTH_FRAGMENT.code)
-        .then(() => { setAuthed(true); setChecking(false); restoreReturnHash(); })
-        .catch(e => {
-          setAuthError(exchangeErrorTag(e));
-          setChecking(false);
-        });
-      return;
-    }
-    runCheck();
-  }, [runCheck]);
-
-  useEffect(() => {
-    // A logout is a definitive "not authenticated" — clear any lingering
-    // network-error state so the login page shows, not the retry screen.
-    const handler = () => { setAuthed(false); setCheckError(''); };
+    const handler = () => setAuthed(false);
     window.addEventListener('auth:logout', handler);
     return () => window.removeEventListener('auth:logout', handler);
   }, []);
@@ -155,16 +126,8 @@ function App() {
     };
   }, []);
 
-  if (!authed && checkError) return (
-    <div className="login-page">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
-        <Flash variant="danger">{checkError}</Flash>
-        <Button onClick={runCheck}>Retry</Button>
-      </div>
-    </div>
-  );
-  if (!authed && !checking) return <LoginPage onLogin={() => setAuthed(true)} authError={authError} />;
-  if (!authed) return null;
+  if (authed === null) return null;
+  if (!authed) return <LoginPage onLogin={() => setAuthed(true)} authError={authError} />;
 
   // Remount the composer, queues and socket together when the verified account changes.
   if (!meState.me?.id) return meState.loading ? null : (
@@ -294,7 +257,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const session = useSessionController({ activeSession, visibleSession, setActiveSession, setActivePanel, drafts });
   const { sessionList, selectSession, meta, imKind, currentSS, actions: sessionActions } = session;
   const { waiting, spoken } = useSessionAttention(session.statuses);
-  const runActions = useRunActions(session.run, narrowRef);
+  const runActions = useRunActions(session.run);
 
   // A menu's onSelect hands over an event, which must not become a tab name;
   // narrow is read through a ref so the callback keeps its identity.
@@ -411,11 +374,10 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       imKind={imKind}
       imSource={meta?.imSource}
       derivedFrom={meta?.derivedFrom}
-      approvalExpires={meta?.ownPending?.expires_at}
+      pending={meta?.pending}
       sessionName={narrow ? '' : sessionName}
       sessionAgentId={meta?.agentConfigId}
       sessionBinding={session.binding}
-      ownPending={!!meta?.ownPending}
       state={currentSS}
       panel={activePanel}
       taskAttention={taskAttention}

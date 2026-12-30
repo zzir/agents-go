@@ -5,7 +5,7 @@ import './load-error.css';
  * `what` is the list's plural noun ("agents", "MCP servers"). */
 export function LoadError({ what, error, onRetry }: { what: string; error: string; onRetry?: () => void }) {
   return (
-    <Flash variant="danger" className="load-error mobile-actions">
+    <Flash variant="danger" className="load-error">
       <div className="load-error-text">
         <strong>Could not load {what}</strong><span className="sr-only">: </span>
         <div>{error}</div>

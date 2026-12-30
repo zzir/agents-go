@@ -22,6 +22,8 @@ type RunInput struct {
 	Intent       string
 	InputID      string
 	AbandonRunID string
+	// A failed queue claim must not immediately retry itself on withdrawal.
+	fromOrder bool
 	// im can be set only by one of the two launch paths that persist IM runs.
 	im            bool
 	Text          string

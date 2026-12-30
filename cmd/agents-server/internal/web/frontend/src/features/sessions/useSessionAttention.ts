@@ -10,25 +10,26 @@ interface Row {
   status?: SessionStatus;
 }
 
-// The rail and the page title share the full list, independent of the
+// The rail and the page title share the attention list, independent of the
 // sidebar's current search, scope or page (invariant 86).
 export function useSessionAttention(announced: Record<string, SessionStatus>) {
-  const { data: rows, reload } = useApi(() => api.sessions.list() as Promise<Row[]>, [], 'sessions');
+  const { data: rows, loading, reload } = useApi(() => api.sessions.list({ attention: true }) as Promise<Row[]>, [], 'sessions:attention');
 
   const waiting = useMemo(() => countWaiting(rows, announced), [rows, announced]);
   useEffect(() => { document.title = waitingTitle(waiting); }, [waiting]);
   useEffect(() => () => { document.title = waitingTitle(0); }, []);
 
-  // A status announced for a conversation the list does not hold (made in
-  // another tab): relist once, so it is counted and named.
-  const askedRef = useRef<Set<string>>(new Set());
+  // Check visibility and recover the name once on entering an alert status.
+  // A status arriving during a read may be newer than its response.
+  const checked = useRef<Record<string, SessionStatus>>({});
   useEffect(() => {
-    if (!rows) return;
-    const unknown = Object.keys(announced).filter(id => !askedRef.current.has(id) && !rows.some(r => r.id === id));
-    if (unknown.length === 0) return;
-    for (const id of unknown) askedRef.current.add(id);
-    reload();
-  }, [announced, rows, reload]);
+    if (!rows || loading) return;
+    const previous = checked.current;
+    checked.current = announced;
+    if (Object.entries(announced).some(([id, status]) =>
+      (status === 'requires_action' || status === 'failed') && previous[id] !== status && !rows.some(r => r.id === id),
+    )) void reload();
+  }, [announced, rows, loading, reload]);
 
   // What each row showed last (the announced status over the row's own); the
   // first list is never news, a row entering requires_action or failed after it is.

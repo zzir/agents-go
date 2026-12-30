@@ -2,6 +2,8 @@ package bridge
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 
 	"github.com/zzir/agents-go/agents/tasks"
@@ -29,7 +31,11 @@ func (r *Runner) drainWakeups(ctx context.Context, sessionID string) {
 	if sessionID == "" {
 		return
 	}
-	r.drainSessionOrders(ctx)
+	r.drainSessionOrders(ctx, sessionID)
+	r.drainWakeupDebts(ctx, sessionID)
+}
+
+func (r *Runner) drainWakeupDebts(ctx context.Context, sessionID string) {
 	owed, err := r.Deps.Wakeups.Pending(ctx, sessionID)
 	if err != nil {
 		logging.Ctx(ctx).Warn("listing wake-up debts", "error", err, "session_id", sessionID)
@@ -84,33 +90,58 @@ func (r *Runner) wake(ctx context.Context, sessionID string, pending []store.Wak
 		}
 		deliverable = append(deliverable, pending[i])
 	}
-	if len(deliverable) == 0 {
-		return
-	}
-
-	batch, inherit, parentRunID := oldestInheritGroup(deliverable)
-	payloads := make([]string, 0, len(batch))
-	for i := range batch {
-		payloads = append(payloads, batch[i].Payload)
-	}
-	if inherit.IMParentRunID != "" {
-		r.wakeIM(ctx, sessionID, inherit, batch, strings.Join(payloads, "\n\n"))
-		return
-	}
-
-	if _, err := r.startWakeRun(sessionID, inherit.AgentConfigID, inherit.WorkspaceID,
-		strings.Join(payloads, "\n\n"), parentRunID, r.wakeWithheld(ctx, batch)); err != nil {
-		// Lost a race with a run that started meanwhile; its own boundary re-drains.
-		log.Debug("wake-up run did not start", "error", err, "session_id", sessionID)
-		return
-	}
-	// Settled only AFTER the launch and bound to the attempt read; only THIS
-	// group — a different-inherit debt stays pending for its own turn.
-	for i := range batch {
-		if _, err := r.Deps.Wakeups.Settle(ctx, batch[i].ID, batch[i].Attempt, store.WakeDelivered); err != nil {
-			log.Warn("marking a wake-up delivered", "error", err, "wakeup_id", batch[i].ID)
+	for len(deliverable) > 0 {
+		batch, inherit, parentRunID := oldestInheritGroup(deliverable)
+		payloads := make([]string, 0, len(batch))
+		for i := range batch {
+			payloads = append(payloads, batch[i].Payload)
 		}
+		text := strings.Join(payloads, "\n\n")
+		err := r.startWakeRun(ctx, sessionID, inherit, batch, text, parentRunID)
+		if stale, ok := errors.AsType[store.StaleWakeup](err); ok {
+			// The entire claim rolled back. Regroup the remaining results.
+			deliverable = slices.DeleteFunc(deliverable, func(w store.Wakeup) bool { return w.ID == stale.ID })
+			continue
+		}
+		if inherit.IMParentRunID != "" && wakeRevoked(err) {
+			for _, w := range batch {
+				r.cancelWakeup(ctx, w.SourceID, w.Attempt)
+			}
+		} else if err != nil {
+			log.Debug("wake-up run did not start", "error", err, "session_id", sessionID)
+		}
+		return
 	}
+}
+
+func (r *Runner) startWakeRun(ctx context.Context, sessionID string, in store.Inherit, batch []store.Wakeup, text, parentRunID string) error {
+	runID := store.NewID()
+	var row *store.IMRun
+	if in.IMParentRunID != "" {
+		var err error
+		row, err = r.prepareIMWake(ctx, sessionID, in, batch[0].ID, text)
+		if err != nil || row == nil {
+			return err
+		}
+		row.ID, parentRunID = runID, row.ParentID
+	}
+	input := RunInput{Text: text, im: row != nil, WithholdTrust: row != nil || r.wakeWithheld(ctx, batch)}
+	_, err := r.startRunReserved(runID, sessionID, in.AgentConfigID, in.WorkspaceID, input, parentRunID, nil, func() error {
+		if err := r.requireUnpaused(ctx, sessionID); err != nil {
+			return err
+		}
+		if row != nil {
+			return r.Deps.IM.ClaimWake(ctx, row, batch)
+		}
+		return r.Deps.Wakeups.ClaimTaskBatch(ctx, sessionID, batch)
+	})
+	if err != nil || row != nil {
+		return err
+	}
+	if err := r.Deps.Wakeups.DeliverTaskBatch(context.WithoutCancel(ctx), batch); err != nil {
+		logging.Ctx(ctx).Warn("marking task wake-ups delivered", "error", err, "session_id", sessionID)
+	}
+	return nil
 }
 
 // oldestInheritGroup selects the debts one turn may deliver: the oldest plus
@@ -134,7 +165,7 @@ func (r *Runner) canWake(ctx context.Context, sessionID string) bool {
 	if _, busy := r.hub.ActiveRunForSession(sessionID); busy {
 		return false
 	}
-	paused, err := r.pausedOnApproval(ctx, sessionID)
+	paused, err := r.Deps.PendingApprovals.HasForSession(ctx, sessionID)
 	if err != nil {
 		logging.Ctx(ctx).Warn("checking pending approvals before a wake-up; skipping", "error", err, "session_id", sessionID)
 		return false
@@ -146,14 +177,16 @@ func (r *Runner) canWake(ctx context.Context, sessionID string) bool {
 // the restart reconciliation, after FailOrphanedTasks wrote every debt. It
 // starts runs, so it runs after the handlers are wired — invariant 32.
 func (r *Runner) DrainPendingWakeups(ctx context.Context) {
-	r.drainSessionOrders(ctx)
+	r.drainSessionOrders(ctx, "")
 	sessions, err := r.Deps.Wakeups.PendingSessions(ctx)
 	if err != nil {
 		logging.Ctx(ctx).Warn("listing sessions owed a wake-up", "error", err)
 		return
 	}
 	for _, id := range sessions {
-		r.drainWakeups(ctx, id)
+		if id != "" {
+			r.drainWakeupDebts(ctx, id)
+		}
 	}
 }
 

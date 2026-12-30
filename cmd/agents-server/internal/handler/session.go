@@ -50,7 +50,7 @@ type SessionActions interface {
 // handler made to one (the bridge's Runner).
 type SessionStatuser interface {
 	SessionStatuses(ctx context.Context, ownerID string, ids []string) (bridge.SessionStates, error)
-	PublishSessionStatus(ctx context.Context, sessionID string)
+	PublishBranchChange(ctx context.Context, sessionID, leaf string)
 }
 
 // SessionDeps is what a SessionHandler runs on. Every field is required;
@@ -133,16 +133,17 @@ func newSessionView(sess store.Session, st bridge.SessionState) sessionView {
 //	@Description	Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (a session id from the previous page) continues after it. q matches the name, first user message, IM agent or place, case-insensitively. Without limit the whole list is returned.
 //	@Tags			sessions
 //	@Produce		json
-//	@Param			all		query		bool	false	"Every owner's non-IM sessions (admin only)"
-//	@Param			origin	query		string	false	"Session origin, including pinned sessions (default all)"	Enums(all, chat, im)
-//	@Param			limit	query		int		false	"Unpinned sessions per page (0 = all)"
-//	@Param			before	query		string	false	"Continue after this session id (the last of the previous page)"
-//	@Param			q		query		string	false	"Match the name, first user message, IM agent or place"
-//	@Success		200		{array}		sessionView
-//	@Failure		400		{object}	ErrorResponse	"Invalid limit or origin"
-//	@Failure		403		{object}	ErrorResponse	"all=true by a member"
-//	@Failure		404		{object}	ErrorResponse	"before names no visible session in this origin"
-//	@Failure		500		{object}	ErrorResponse
+//	@Param			all			query		bool	false	"Every owner's non-IM sessions (admin only)"
+//	@Param			attention	query		bool	false	"Only sessions requiring action or reporting failure"
+//	@Param			origin		query		string	false	"Session origin, including pinned sessions (default all)"	Enums(all, chat, im)
+//	@Param			limit		query		int		false	"Unpinned sessions per page (0 = all)"
+//	@Param			before		query		string	false	"Continue after this session id (the last of the previous page)"
+//	@Param			q			query		string	false	"Match the name, first user message, IM agent or place"
+//	@Success		200			{array}		sessionView
+//	@Failure		400			{object}	ErrorResponse	"Invalid limit or origin"
+//	@Failure		403			{object}	ErrorResponse	"all=true by a member"
+//	@Failure		404			{object}	ErrorResponse	"before names no visible session in this origin"
+//	@Failure		500			{object}	ErrorResponse
 //	@Security		BearerAuth
 //	@Router			/sessions [get]
 func (h *SessionHandler) List(c *gin.Context) error {
@@ -169,17 +170,27 @@ func (h *SessionHandler) List(c *gin.Context) error {
 		Origin: origin, Limit: limit, Before: c.Query("before"), Query: strings.TrimSpace(c.Query("q")),
 		IMHeads: h.imHeads,
 	}
+	var states bridge.SessionStates
+	if c.Query("attention") == "true" {
+		states, err = h.Statuses.SessionStatuses(ctx, owner, nil)
+		if err != nil {
+			return err
+		}
+		page.IDs = states.AttentionIDs()
+	}
 	sessions, err := h.Sessions.ListPage(ctx, owner, page)
 	if err != nil {
 		return err // an unknown cursor → 404
 	}
-	ids := make([]string, 0, len(sessions))
-	for i := range sessions {
-		ids = append(ids, sessions[i].ID)
-	}
-	states, err := h.Statuses.SessionStatuses(ctx, owner, ids)
-	if err != nil {
-		return err
+	if page.IDs == nil {
+		ids := make([]string, len(sessions))
+		for i := range sessions {
+			ids[i] = sessions[i].ID
+		}
+		states, err = h.Statuses.SessionStatuses(ctx, owner, ids)
+		if err != nil {
+			return err
+		}
 	}
 	views := make([]sessionView, 0, len(sessions)) // an empty list, never JSON null
 	for _, sess := range sessions {
@@ -772,9 +783,7 @@ func (h *SessionHandler) Branch(c *gin.Context) error {
 	if err != nil {
 		return fencedError(err)
 	}
-	// A pause the move left behind, or returned to, changes what the session
-	// waits on.
-	h.Statuses.PublishSessionStatus(ctx, id)
+	h.Statuses.PublishBranchChange(ctx, id, leaf)
 	c.JSON(http.StatusOK, gin.H{"leaf": leaf, "previous_leaf": previousLeaf})
 	return nil
 }

@@ -71,7 +71,7 @@ function RunStatus({ row }: { row: RunRow }) {
           </button>
         </Tooltip>
       )}>
-      <div className="hub-run-details mobile-actions">
+      <div className="hub-run-details">
         <div>
           <strong>{title}</strong>
           <Button size="small" onClick={() => void copy(message)}>{copied ? 'Copied' : 'Copy'}</Button>

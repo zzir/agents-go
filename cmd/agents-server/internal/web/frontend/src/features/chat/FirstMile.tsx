@@ -1,9 +1,11 @@
 import { Button } from '@primer/react';
+import { DependabotIcon } from '@primer/octicons-react';
+import { HubEmpty } from '@/components/HubEmpty';
 import { LoadError } from '@/components/LoadError';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
-import { readyForChat } from '@/lib/providers';
+import { chatSetup } from '@/lib/providers';
 
 // composerGate says whether the composer can send, from the agent list as
 // useApi delivers it: null is a list not in hand, an empty array a workbench
@@ -27,20 +29,18 @@ export function composerGate(agentConfigs: { id: string }[] | null, error: strin
 export function FirstMileCard({ onSettingsOpen }: { onSettingsOpen: (tab: string, source: 'setup') => void }) {
   const { me } = useMe();
   const { data, error, reload } = useApi(api.providers.list, [], 'providers');
-  const ready = data?.some(p => readyForChat(p, me?.id));
+  const { ready, repair } = chatSetup(data || [], me?.id);
   return (
-    <div className="first-mile mobile-actions" role="region" aria-label="Getting started">
-      <h2 className="first-mile-title">Set up your first session</h2>
-      {error && <LoadError what="providers" error={error} onRetry={reload} />}
-      {!data && !error && <span role="status">Loading providers…</span>}
-      {data && <>
-        <p className="first-mile-detail">{ready
-          ? 'Choose a model and name your agent. Your first message starts the session.'
-          : 'Use an API key or sign in to ChatGPT. Then name your agent and send your first message.'}</p>
-        <Button variant="primary" onClick={() => onSettingsOpen(ready ? 'agents' : 'providers', 'setup')}>
-          {ready ? 'Create an agent' : 'Connect a model'}
-        </Button>
-      </>}
+    <div className="first-mile" role="region" aria-label="Getting started">
+      {error ? <LoadError what="providers" error={error} onRetry={reload} />
+        : !data ? <span role="status">Loading providers…</span>
+        : <HubEmpty icon={DependabotIcon} title="Start your first chat" actions={
+          <Button variant="primary" onClick={() => onSettingsOpen(ready.length ? 'agents' : 'providers', 'setup')}>
+            {ready.length ? 'Create an agent' : repair.length ? 'Finish connecting' : 'Connect a model'}
+          </Button>
+        }>{ready.length
+          ? 'Choose a model for your private agent.'
+          : 'Use an API key or sign in to ChatGPT.'}</HubEmpty>}
     </div>
   );
 }

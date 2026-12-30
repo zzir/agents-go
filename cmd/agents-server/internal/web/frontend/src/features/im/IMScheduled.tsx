@@ -19,7 +19,7 @@ import { toast } from '@/lib/toast';
 import { HubEmpty } from '@/components/HubEmpty';
 import { HubPages } from '@/components/HubPages';
 import { IMRecordHeader, IMStatusLabel } from './IMControls';
-import { DeliveryActions, IMReceipt } from './IMDeliveries';
+import { IMReceipt } from './IMDeliveries';
 import { IMFollowUp } from './IMFollowUp';
 import { IMMetadata } from './IMMetadata';
 import { IMRecord } from './IMRecord';
@@ -46,7 +46,7 @@ function destination(t: Schedule | Run, compact = false) {
 }
 
 function RunDeliveries({ run, account }: { run: Run; account: Account }) {
-  const { history, error, reload } = useIMHistory(run.session_id!);
+  const { history, error, reload } = useIMHistory(run.session_id!, run.run_id ?? '');
   if (error) return <LoadError what="deliveries" error={error} onRetry={reload} />;
   if (!history) return <Loading kind="inline" />;
   const messages = history.deliveries?.filter(m => m.run_id === run.run_id && m.session_id === run.session_id
@@ -54,8 +54,7 @@ function RunDeliveries({ run, account }: { run: Run; account: Account }) {
   if (!messages.length) return <p className="im-caption">No delivery recorded.</p>;
   return messages.map(m => (
     <div key={m.id} className="im-line">
-      <IMReceipt message={m} />
-      <DeliveryActions key={m.version} accountId={account.id!} mayRetry={!!account.enabled && !!account.verified} message={m} />
+      <IMReceipt message={m} account={account} />
     </div>
   ));
 }
@@ -222,7 +221,6 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
   const fire = async ({ id, schedule: t, account }: ScheduleRow) => {
     const pending = operations[id]?.pending;
     if (!pending && !await confirm({
-      className: 'mobile-actions',
       title: 'Run this schedule now?',
       content: account.name + ' may post to ' + destination(t) + ' now.' + (t.allow_relay ? ' Relays are enabled.' : ''),
       confirmButtonContent: 'Run now',
@@ -247,11 +245,9 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
   };
   const remove = async ({ id, schedule: t }: ScheduleRow) => {
     if (!await confirm(t.run_at ? {
-      className: 'mobile-actions',
       title: 'Cancel this follow-up?', content: 'Its history stays in Scheduled.',
       confirmButtonContent: 'Cancel follow-up', confirmButtonType: 'danger', cancelButtonContent: 'Keep follow-up',
     } : {
-      className: 'mobile-actions',
       title: 'Delete this schedule?',
       content: 'Resolve active runs and deliveries first. Run history disappears from this view. Conversations and Slack messages stay.',
       confirmButtonContent: 'Delete', confirmButtonType: 'danger',
@@ -427,18 +423,18 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
       {!editing && !selected && approvals}
       <ListToolbar inputRef={searchRef} search={{ placeholder: 'Search schedules', value: search, onChange: setSearch }}>
         <div className="im-schedule-filters">
-          <Select size="small" block aria-label="Filter schedules by status" value={status} onChange={e => setStatus(e.target.value)}>
+          <Select block aria-label="Filter schedules by status" value={status} onChange={e => setStatus(e.target.value)}>
             <Select.Option value="">All statuses</Select.Option>
             <Select.Option value="enabled">Enabled</Select.Option>
             <Select.Option value="disabled">Disabled</Select.Option>
             <Select.Option value="history">Follow-up history</Select.Option>
           </Select>
-          <Select size="small" block aria-label="Filter schedules by connection" value={connection} onChange={e => setConnectionId(e.target.value)}>
+          <Select block aria-label="Filter schedules by connection" value={connection} onChange={e => setConnectionId(e.target.value)}>
             <Select.Option value="">All connections</Select.Option>
             {accounts.map(a => <Select.Option key={a.id} value={a.id!}>{a.name}</Select.Option>)}
           </Select>
         </div>
-        <Button size="small" variant="primary" disabled={!ready.length}
+        <Button variant="primary" disabled={!ready.length}
           onClick={() => setDetail({ editing: { account_id: ready.length === 1 ? ready[0].id : undefined } })}>New schedule</Button>
       </ListToolbar>
       {error && <LoadError what="schedules" error={error} onRetry={reload} />}

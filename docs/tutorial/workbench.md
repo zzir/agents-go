@@ -16,7 +16,9 @@ the `agents-server` binary is at the top level.
 ./agents-server
 ```
 
-Open `http://127.0.0.1:9527` and paste the token printed at startup.
+Open `http://127.0.0.1:9527` and enter the **Auth token** printed at
+startup. If you configured a token yourself, use that value. The workbench
+asks for a model provider's API key only after you sign in.
 By default, the server keeps its SQLite database in `data.db` in the
 current directory. See [configuration](../reference/configuration.md)
 to change the address, port or database.
@@ -41,12 +43,12 @@ what CI runs — is in [`cmd/agents-server/README.md`](../../cmd/agents-server/R
 
 ## Add a provider and an agent
 
-On an empty workbench, choose **Connect a model**. If you already have
-a usable provider, choose **Create an agent**. The form preselects the
-provider when there is only one choice. You can also open **Settings**
-from the account menu to manage providers and agents separately.
+If a chat agent is available, [start a conversation](#start-a-conversation).
+Otherwise, choose **Connect a model**. **Finish connecting** lets you repair
+a private connection with a missing key or sign-in. When a chat connection
+already has credentials, **Create an agent** takes you straight to step 2.
 
-1. Open **Providers → New provider**, enter a name and choose **Backend**.
+1. Keep or edit the suggested connection name and choose **Backend**.
    - **OpenAI** accepts an API key or **ChatGPT sign-in** for Responses.
      With an API key you can also use [decision models](#try-a-native-decision-model).
      Open **Custom endpoint** to use your own API root.
@@ -55,26 +57,33 @@ from the account menu to manage providers and agents separately.
      `https://api.deepseek.com` and a DeepSeek key for `deepseek-flash`.
 
    Use HTTPS for remote endpoints. HTTP works for `localhost` or a loopback
-   IP on the server. Choose **Create provider** and finish signing in if
-   prompted. Reopen it and choose **Test provider → Test connection** to check the model
-   list or sign-in status. A gateway without `/models` needs a manual model ID.
-2. First-time setup opens the agent form with the saved provider selected
-   once its credentials are ready. From Settings, choose **… → New agent**
-   on the provider's row. You can also start from **Agents → New agent** or choose
-   **… → Make a copy** on a shared agent to create your own private version.
-3. Give the agent a name. Select the avatar beside it to choose a picture.
-   Search the provider's models or enter a model ID. Open **Model settings**
-   to set **Reasoning effort** and, where supported, **Service tier**.
-   Add instructions if needed and check the approval mode. Choose **Create
-   and start session** to return to chat with the new agent selected.
-   In ordinary Settings, **Create agent** returns to the list.
+   IP on the server. Choose **Create provider** or **Save changes** and
+   finish signing in if prompted. **Show all provider settings** also
+   offers backends for [decision agents](#try-a-native-decision-model).
+2. Check the private agent's name and provider. Setup selects the connection
+   you just saved or the only eligible one. Choose a model or type its ID.
+   For ChatGPT sign-in or a gateway without `/models`, enter the ID manually.
+   If listing fails, **Retry** keeps the typed ID. Check **Approval mode**.
+   The default **Never ask** lets tools run automatically unless a tool
+   requires approval. Choose **Show all agent settings** to configure tools,
+   an avatar or instructions. **Create and open chat** selects this agent.
+   The first message creates the session.
+
+To manage either step later, open **Settings → Agent configuration**.
+In **Model connections**, select **New provider** or reopen an existing one.
+**Test provider → Test connection** checks the model list or sign-in status.
+A successful check does not guarantee a reply. Choose **… → New agent** on
+a provider's row or **Agents → New agent**. **Create agent** returns to the
+list. For a shared agent, use **… → Make a copy** or **Make a private copy**
+in its read-only details. Save the copy to keep it.
 
 **Tools & access** controls what the agent can use. To delegate work,
 enable [**Spawn subagents & background tasks**](../howto/workflows.md#run-it-from-a-session).
-**Model settings** also includes **Model parameters**. **Advanced** contains
-history, limits, retries and guardrails. All three sections can stay closed.
-Workbench runs have no turn limit by default. To set one,
-enter a positive number in **Advanced → Run limits & tool behavior → Max turns**.
+**Model settings** includes **Reasoning effort**, **Service tier** where
+supported and **Model parameters**. **Retries, guardrails & output** also
+contains fallback models. Workbench runs have no turn limit by default.
+To set one, enter a positive number in
+**History & run limits → Run limits & tool behavior → Max turns**.
 Leave it blank or enter `0` to remove the limit.
 
 If an existing provider shows **Unsupported**, follow the
@@ -88,6 +97,9 @@ Use **+** beside it to add [images](../howto/attachments.md) or choose a
 workspace when available. Type a message and press Enter or select **Send**
 on the right. The first message creates the session in the
 [sidebar](#find-a-conversation).
+
+Long messages you send show a preview. Choose **Show more** to read the
+full message or **Show less** to collapse it. **Copy** includes hidden lines.
 
 The transcript shows what the agent is doing while it works. Expand a
 step count to review tool calls and handoffs. A tool error can appear here
@@ -104,6 +116,10 @@ including hidden lines. The tool itself may have omitted some output.
 Use **Copy** below a reply to copy the answer or **Copy code** beside a
 code block for just that block. **Regenerate** answers the same message
 again on a new branch. The ◀ 1 / 2 ▶ switcher moves between attempts.
+Other windows follow the selected attempt when you view the chat there.
+If the attempt fails to load, choose **Retry**. Your draft stays in the
+composer and sending resumes when the conversation loads.
+
 Choose **… → Fork** below a reply to continue in another session. In a
 regular chat, forks and retries share the workspace files. **Fork privately**
 on a Slack thread drops the Slack connection and the workspace binding.
@@ -118,10 +134,11 @@ branch switch or compaction can require the complete conversation.
 
 ## Inspect a run
 
-Open **… (More response actions)** below a recorded reply. Choose **Trace**
-to inspect the run at its last model call. **Replay** opens that call for
-editing and comparison when the payload is available. Only **Run** inside
-Replay contacts the model.
+Under a recorded reply, choose **… → Trace** to inspect the run.
+Choose **… → Replay** to edit and compare its last model call.
+Only **Run** inside Replay contacts the model.
+**Regenerate** reruns the turn and can execute tools again. **Fork** starts
+a separate conversation from the selected branch.
 
 You can also use the Inspector buttons in the session header. On a phone, open the
 **Inspector** menu (stack icon) for the same views. The count on the
@@ -156,13 +173,15 @@ button includes tasks waiting for input and undismissed workflow failures.
   Percentages cover known sources only. An unavailable tool source makes
   the next estimate unknown. The tick is an approximate compaction point.
   Without a declared window, the bar tracks progress toward the threshold.
+  Use the icon beside **Last request** or **Context usage** to
+  [compact or reset context](../reference/protocol.md#session-compaction).
 
 Drag the Inspector's left edge or focus it and use the arrow keys.
 Double-click the edge to restore the 440px default. The Inspector overlays
 the conversation on phones and when there is too little room beside it.
 Select a detail's ID to read it in full. The back arrow restores your
 place in the list. Press Escape inside the Inspector to close it and
-return focus to the corresponding button in the session header.
+return focus to the opening control.
 Choosing **Retry** after a load error reads the data again and leaves
 task execution unchanged.
 
@@ -198,7 +217,7 @@ decision agent can advise on pending commands but cannot approve them.
 
 ### Try a native decision model
 
-1. In **Providers**, choose **OpenAI** or **System One** and save an API key.
+1. In **Model connections**, choose **OpenAI** or **System One** and save an API key.
    OpenAI uses `https://api.openai.com/v1` for decisions if the URL is blank.
    For System One, enter the HTTPS API root without `/systemone`.
    Reopen the provider and choose **Test provider → Test decision** if you
@@ -231,8 +250,9 @@ from the server module with 194 cases or 254 including command intent tests.
 ## Steer a run
 
 Press Shift+Enter for a new line. After scrolling up, use **Jump to latest**
-to return to the live reply. **Stop** cancels the run immediately.
-Shift-click it or use the adjacent menu to finish the current turn first.
+to return to the live reply. **Stop now** cancels the run immediately.
+Shift-click it or choose **Stop after turn** in the adjacent menu to
+finish the current turn first.
 
 Type `/` at the start of a personal chat message to list commands and
 skills. Type part of a name to filter the menu. Choose a row with the
@@ -248,10 +268,10 @@ Review the generated `SKILL.md`, edit it and choose **Create private skill**.
 Cancel to keep your request in the composer. If your agent has a limited
 skill selection, enable the new skill in its settings.
 
-While the agent is working, the hint above your draft stays visible as
-you type. Press Enter or choose **Queue after this step** to let the agent
+While the agent is working, the empty composer shows **Queue after this
+step**. Press Enter or use the send button to let the agent
 read your message after its current step and change course.
-**Send after this run**, in the menu beside **Stop**, queues
+**Send after run**, in the menu beside **Stop now**, queues
 it for when the run finishes instead. A queued message waits above the box
 until it is read, and comes back into the box if the run ends first. It joins
 the run that read it rather than starting one, so **Traces** keeps one row
@@ -259,8 +279,9 @@ for the exchange, with a *Queued input* row where the run picked it up.
 
 ## Jump to a session or resource
 
-Press **⌘K** on macOS or **Ctrl+K** on Windows and Linux. You can also
-open **Command palette** beside your account, or in the phone header.
+Press **⌘K** on macOS or **Ctrl+K** on Windows and Linux to open the
+**Command palette**. You can also click the shortcut beside your name in
+the expanded sidebar or tap the search icon in the phone header.
 Type a name, use the arrow keys to highlight a result and press Enter.
 Escape closes the palette. Press **?** outside text fields, menus, dialogs
 and the terminal for keyboard shortcuts.
@@ -347,7 +368,13 @@ Tools never execute and the session stays unchanged. **Replay** shows the
 latest result. When the original output was recorded, choose **Diff** to
 compare the selected attempt's submitted request and response with
 **Original**. Input and output token changes appear when both calls reported
-the counts. Editing the draft leaves earlier attempts unchanged.
+the counts. When multiple baselines are available, choose **Compare with**
+to compare attempts. Editing the draft leaves earlier attempts unchanged.
+
+Missing request data or an unavailable attachment can block **Run**.
+Reload the trace if its live update was clipped. You can read a partial
+**Original**, but only a complete response serves as a baseline. If the
+request is intact, you can still compare two successful attempts.
 
 On desktop, the button beside Close expands or restores the dialog without
 interrupting the call. On phones the dialog opens full screen and **Run**
@@ -366,7 +393,10 @@ and bind a workspace to the session.
    enter a template ID and API key. Use **Service connection** for a custom
    endpoint. To describe the environment, open **Agent instructions** and
    write a prompt or choose **Insert working agreement** for a starting point.
-   After saving, select the sandbox name to edit it or choose
+   Each row shows the image or template above the connection and runtime
+   details. Search for a policy such as **No network** or a host key
+   warning to narrow the list. Select a shortened value to expand it.
+   Select the sandbox name to edit it or choose
    **… → Test sandbox** on its row to run a health check.
 2. In a session, choose **+ → Workspace → New workspace…** in the composer
    to create a working tree on that sandbox, mounted at `/workspace`.
@@ -381,8 +411,10 @@ tools** to add [exceptions](../reference/protocol.md#sandboxes--apiv1sandboxes).
 Workflow saves and proposed changes to agent or personal
 [memory](../howto/workbench-memory.md) still require approval.
 
-For a command, approve once, trust that exact command for this session or
-trust all commands in the session. **Reject** sends the model your reason.
+For a background tool, choose **Review** to read the pending call in the
+task transcript. Check the command, arguments or diff before deciding.
+For a command, choose **Approve once** or expand **Trust for this session**
+to grant access for that command or all commands when allowed. **Reject** sends the model your reason.
 With the card focused, `y` approves and `n` opens the reason box.
 Sending a new chat message abandons the paused run. Each tab's title
 counts sessions awaiting approval. Enable **Desktop notifications** in
@@ -427,7 +459,7 @@ to apply it with the other fields. Checkboxes in new resources take effect
 on creation. Closing Settings checks every open draft, including other tabs.
 Reverting all edits clears the discard prompt.
 
-In Agents, Providers, MCP servers, Skills, Sandboxes and Guardrails, use the
+In Agents, Model connections, MCP servers, Skills, Sandboxes and Guardrails, use the
 search box to find a resource. Select its name to edit it or view its
 read-only details. Choose **Back** to return from a read-only view.
 **Agents** and **Guardrails** show all matching rows together. On narrow
@@ -454,8 +486,8 @@ below each name. Expand a built-in guardrail to read its description.
 
 In [team mode](../howto/workbench-auth.md), admins can open **Show: Mine**
 beside the search box and select **All** to include other members' rows.
-**Administration** also contains Members, Sessions, Workspaces, Workflows
-and Audit logs. On narrow screens, expand a row in the first four sections
+**Administration** also contains Members, Manage sessions, Manage workspaces,
+Manage workflows and Audit logs. On narrow screens, expand a row in the first four sections
 or in **Personal access tokens** to see its other fields. The **…** menu
 stays beside the summary. **Audit logs** pairs each event with its actor
 and time.
@@ -503,3 +535,5 @@ ignores any Settings parameter.
 On a phone, **All settings** changes the ending to `?settings`. Reloading
 that link opens the directory on a phone and **Preferences** on desktop.
 Use `?settings=account` to go straight to **Preferences** on either screen.
+The link to **Model connections** still uses `?settings=providers`. If the
+section in a link is unavailable, Settings explains why and opens **Preferences**.

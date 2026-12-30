@@ -9,14 +9,6 @@
   gap: var(--base-size-4);
 }
 
-.agent-json > summary {
-  color: var(--fgColor-accent);
-  font-size: var(--base-text-size-xs);
-  cursor: pointer;
-}
-
-.agent-json[open] > summary { margin-bottom: var(--base-size-8); }
-
 /* One border per main group. Keep dependent options under the parent label. */
 .agent-form .settings-group-body {
   padding-block: var(--base-size-8);

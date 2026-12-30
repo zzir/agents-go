@@ -64,6 +64,19 @@ type SessionStates struct {
 	live    map[string]string
 }
 
+// AttentionIDs limits a listing to conversations that could trigger a notification.
+// Live runs alone never need attention. An empty filter must not mean all sessions.
+func (s SessionStates) AttentionIDs() []string {
+	ids := make([]string, 0, len(s.signals))
+	for id := range s.signals {
+		switch s.Of(id).Status {
+		case protocol.SessionRequiresAction, protocol.SessionFailed:
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // Of derives one conversation's state, highest priority first: a decision
 // waited on, live work, a run that ended in error, idle.
 func (s SessionStates) Of(sessionID string) SessionState {
@@ -164,6 +177,15 @@ const statusStripes = 32
 // PublishSessionStatus derives the conversation's status and broadcasts it to
 // its owner's connections; a task's hidden session reports its parent.
 func (r *Runner) PublishSessionStatus(ctx context.Context, sessionID string) {
+	r.publishSessionStatus(ctx, sessionID, "")
+}
+
+// PublishBranchChange refreshes the transcript even when both attempts are idle.
+func (r *Runner) PublishBranchChange(ctx context.Context, sessionID, leaf string) {
+	r.publishSessionStatus(ctx, sessionID, leaf)
+}
+
+func (r *Runner) publishSessionStatus(ctx context.Context, sessionID, branchLeaf string) {
 	// A server shutting down has nobody to tell, and soon no database to ask.
 	if r.OnBroadcast == nil || sessionID == "" || r.hub.rootCtx.Err() != nil {
 		return
@@ -182,7 +204,9 @@ func (r *Runner) PublishSessionStatus(ctx context.Context, sessionID string) {
 		logging.Ctx(ctx).Warn("deriving session status", "error", err, "session_id", sessionID)
 		return
 	}
-	env, err := protocol.NewEnvelope(protocol.EventSessionStatus, states.Of(sessionID).Wire(sessionID))
+	status := states.Of(sessionID).Wire(sessionID)
+	status.BranchLeaf = branchLeaf
+	env, err := protocol.NewEnvelope(protocol.EventSessionStatus, status)
 	if err != nil {
 		return
 	}

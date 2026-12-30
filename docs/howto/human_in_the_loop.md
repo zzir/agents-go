@@ -110,8 +110,9 @@ A saved zero selects the default. Restored items retain `Kind` and
 
 ### Agents with the same name
 
-When two agents share a name, give each a stable registry key. Use the
-actual agent pointers passed to the runner after applying any transforms.
+If two agents in the pause share a name, default serialization fails.
+Give each a stable key using the agent pointers passed to the runner
+after applying any transforms.
 For example, two agents named `Helper` can use distinct configuration IDs.
 
 ```go

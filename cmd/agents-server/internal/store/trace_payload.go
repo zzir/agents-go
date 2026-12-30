@@ -14,11 +14,10 @@ import (
 var PayloadFields = []string{"input", "output", "system_instructions", "tools", "handoffs", "output_schema", "model_settings"}
 
 // The strings a payload element is replaced with: over the per-element cap
-// when written, or gone from trace_blobs when read.
+// when written, or expired between the span and blob reads.
 const (
 	PayloadCapMarker    = "[omitted: over the stored span limit (trace_span_data_kb)]"
 	payloadPrunedMarker = "[omitted: the stored payload was pruned]"
-	// A reader tolerates a missing blob (a prune racing a run on the session).
 )
 
 const hashSize = sha256.Size

@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ClipboardEvent, type ReactNode } from 'react';
 import { ActionList, ActionMenu, Button, IconButton, Spinner } from '@primer/react';
-import { ImageIcon, PaperAirplaneIcon, PlusIcon, SquareCircleIcon, TriangleDownIcon, XIcon, SyncIcon, WorkflowIcon, CommandPaletteIcon } from '@primer/octicons-react';
+import { ImageIcon, PaperAirplaneIcon, PlusIcon, SquareCircleIcon, TriangleDownIcon, XIcon, SyncIcon, WorkflowIcon, ClockIcon } from '@primer/octicons-react';
 import { isComposing } from '@/lib/keyboard';
 import type { Drafts, WorkflowPick } from '@/lib/drafts';
 import { consumeDraft, registerComposer } from '@/lib/composer';
@@ -99,7 +99,8 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
   // would carry waits for one.
   const queueing = running && !!onQueue && !joinSlack;
   const workflowHint = workflow && `Workflow · ${workflow.name} · ${workflow.id.slice(0, 8)}`;
-  const inputHint = blocked || (queueing ? 'Enter queues after this step' : hint || workflowHint);
+  const queuePrompt = queueing ? 'Queue after this step' : undefined;
+  const inputHint = blocked || (queueing ? undefined : hint || workflowHint);
 
   const addFiles = useCallback((files: File[]) => {
     const cfg = attCfg;
@@ -328,7 +329,7 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
           setDraftSkill(null);
         }}
       />}
-      <form onSubmit={handleSubmit} className="chat-input-box mobile-actions">
+      <form onSubmit={handleSubmit} className="chat-input-box">
         <SlashCommandPopup open={popupOpen} commands={offered} activeIndex={activeIndex} onPick={pick} />
         {inputHint && (!blocked || text) && <div className="chat-input-hint" role="status">
           {inputHint === workflowHint ? <span className="list-clip" title={inputHint}>{inputHint}</span> : inputHint}
@@ -368,8 +369,8 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
           readOnly={sending}
           disabled={!!blocked}
           aria-label="Message"
-          aria-description={inputHint}
-          placeholder={blocked || (running ? 'Type a message' : 'Ask a question or type / for commands')}
+          aria-description={inputHint || queuePrompt}
+          placeholder={blocked || queuePrompt || (running ? 'Type a message' : 'Ask a question or type / for commands')}
           rows={2}
           aria-autocomplete="list"
           aria-controls={popupOpen ? 'slash-commands' : undefined}
@@ -387,7 +388,7 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
           {showPlus && (
             <ActionMenu>
               <ActionMenu.Anchor>
-                <IconButton icon={PlusIcon} size="small" variant="invisible" aria-label="Add" />
+                <IconButton icon={PlusIcon} variant="invisible" aria-label="Add" />
               </ActionMenu.Anchor>
               <ActionMenu.Overlay>
                 <ActionList>
@@ -404,7 +405,7 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
             </ActionMenu>
           )}
           {joinSlack ? (
-            <Button key={joinSlack.runId} size="small" type="button" disabled={!text.trim() || sending || !!blocked}
+            <Button key={joinSlack.runId} type="button" disabled={!text.trim() || sending || !!blocked}
               aria-label={'Join Slack reply · ' + joinSlack.place} title={'Send guidance for the reply to ' + joinSlack.place}
               onClick={() => {
                 if (joinSlack.send(text.trim())) {
@@ -419,7 +420,7 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
             <IconButton
               icon={PaperAirplaneIcon}
               variant={sendDisabled ? 'invisible' : 'primary'}
-              aria-label={queueing ? 'Queue after this step' : 'Send'}
+              aria-label={queuePrompt || 'Send'}
               type="submit"
               disabled={sendDisabled}
             />
@@ -429,7 +430,7 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
               <IconButton
                 icon={SquareCircleIcon}
                 variant="invisible"
-                aria-label={joinSlack ? 'Stop this run and its Slack relays' : 'Stop now (Shift-click to finish the current turn first)'}
+                aria-label={joinSlack ? 'Stop this run and its Slack relays' : 'Stop now'}
                 onClick={(e) => { e.preventDefault(); onCancel(e.shiftKey); }}
                 style={{ color: 'var(--fgColor-danger)' }}
               />
@@ -437,24 +438,24 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
                   modifier key: a touch or keyboard user opens this menu. */}
               <ActionMenu>
                 <ActionMenu.Anchor>
-                  <IconButton icon={TriangleDownIcon} size="small" variant="invisible" aria-label="More actions for this run" />
+                  <IconButton icon={TriangleDownIcon} variant="invisible" aria-label="More actions for this run" />
                 </ActionMenu.Anchor>
                 <ActionMenu.Overlay>
                   <ActionList>
                     <ActionList.Item variant="danger" onSelect={() => onCancel(false)}>
-                      Stop now
-                      <ActionList.Description variant="block">{joinSlack ? 'Cancels this run and its Slack relays.' : 'Cancels the run where it is.'}</ActionList.Description>
+                      <ActionList.LeadingVisual><SquareCircleIcon /></ActionList.LeadingVisual>
+                      {joinSlack ? 'Stop run and Slack relays' : 'Stop now'}
                     </ActionList.Item>
                     <ActionList.Item onSelect={() => onCancel(true)}>
-                      Finish this turn, then stop
-                      <ActionList.Description variant="block">The current step completes; no further turn starts.</ActionList.Description>
+                      <ActionList.LeadingVisual><ClockIcon /></ActionList.LeadingVisual>
+                      Stop after turn
                     </ActionList.Item>
                     {queueing && (
                       <>
                         <ActionList.Divider />
                         <ActionList.Item disabled={sendDisabled} onSelect={() => queueAs('follow_up')}>
-                          Send after this run
-                          <ActionList.Description variant="block">What is typed waits until this run finishes, then gets its own answer.</ActionList.Description>
+                          <ActionList.LeadingVisual><PaperAirplaneIcon /></ActionList.LeadingVisual>
+                          Send after run
                         </ActionList.Item>
                       </>
                     )}
@@ -465,12 +466,12 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
           )}
         </div>
       </form>
-      {shortcuts && <div className="composer-shortcuts mobile-actions">
+      {shortcuts && <div className="composer-shortcuts">
         {showShortcuts && <>
           {commands.some(cmd => cmd.id.startsWith('workflow:')) && (
             <Button size="small" leadingVisual={WorkflowIcon} onClick={() => startCommand('/workflow')}>Run workflow</Button>
           )}
-          <Button size="small" leadingVisual={CommandPaletteIcon} onClick={() => startCommand('/')}>Commands</Button>
+          <Button size="small" onClick={() => startCommand('/')}>Commands</Button>
         </>}
       </div>}
     </div>

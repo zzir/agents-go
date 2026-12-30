@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from 'react';
 
 // Keep the Primer menu inline in jsdom so tests can check which actions live in it.
 const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
-const button = (component: string) => ({ children, onClick, disabled, size, 'aria-label': label }: ComponentProps<'button'> & { size?: string }) =>
+const button = (component: string) => ({ children, onClick, disabled, size = 'medium', 'aria-label': label }: ComponentProps<'button'> & { size?: string }) =>
   <button type="button" data-component={component} data-size={size} onClick={onClick} disabled={disabled} aria-label={label}>{children}</button>;
 const Item = ({ children, onSelect, disabled, variant, selected }: {
   children: ReactNode; onSelect: () => void; disabled?: boolean; variant?: string; selected?: boolean;

@@ -80,6 +80,8 @@ names mark the run as resumed.
 - Supply run options again. `RunStateFromJSON` must resolve every agent,
   including those on items and nested interruptions. A missing agent
   returns `*UserError`.
+- `MarshalJSON` returns `*UserError` if distinct agents in the pause tree
+  share a name. Use stable keys to keep their references separate.
 - [Custom registry keys](../howto/human_in_the_loop.md#agents-with-the-same-name)
   affect saved references only. `MarshalJSONWithAgentKeys` rejects nil agents,
   empty or duplicate keys and incomplete mappings with `*UserError`.
@@ -93,7 +95,8 @@ names mark the run as resumed.
   `Display()` is optional. `Source` identifies the producer, with zero
   meaning the model.
 - Restored items keep `Source`, `RawInput`, `NestedUsage` and display data. `Raw` and
-  the tool's native `Output` are nil.
+  the tool's native `Output` are nil. `CallID()` still pairs tool and handoff
+  calls with their outputs.
 - `UnmarshalInputItem` accepts unknown types and rejects missing `type`.
   `ItemUnknown` preserves output bytes for Responses replay.
   [Chat Completions](#215-the-model-adapter-contract) rejects unsupported items.
@@ -156,6 +159,9 @@ Save the turn and its tool results before evaluating `ShouldStopAfterTurn`.
   target. A hook error aborts the run.
 - Each turn resolves its model, settings, instructions, tools, handoffs and
   output schema once before the call. The runner leaves `Agent` unchanged.
+- Enabled local tools, MCP tools and handoffs share one name lookup for
+  dispatch. A blank or duplicate name is a `*UserError` before the model
+  call, including when rebuilding a paused turn.
 - Hooks cannot replace the snapshot or input. `ModelOptions.InputFilter`
   can edit each request after the runner builds it.
 
@@ -181,6 +187,9 @@ Save the turn and its tool results before evaluating `ShouldStopAfterTurn`.
 - A handoff shares the run's session, usage and remaining turns. The
   target's `OnStart` runs next turn. An [agent tool](#28-nested-agent-as-tool-attribution)
   starts a nested run.
+- Tool and handoff calls reset `ToolChoice` for the calling `*Agent` alone.
+  Resume identifies callers from the full item log. `RunState.ToolsUsed`
+  lists the distinct names recorded at the pause.
 - The stream shows `ItemToolCall` (`IsHandoff` true), then `ItemHandoffCall`.
   Only the latter gets a handoff acknowledgement. Extra handoff calls
   receive an ignored-call result.
@@ -214,6 +223,9 @@ Save the turn and its tool results before evaluating `ShouldStopAfterTurn`.
 - [Entries](#25e2-the-entry-lifecycle-contract) are append-only. An item entry
   carries a Responses item, its source, display data and model call identity.
   `openai.ConversationsSession` silently drops non-item entries.
+- [Conversations writes](../explanation/decisions.md#5203-preserve-conversation-item-fields-on-write)
+  preserve extension fields and numeric precision after filtering unsupported
+  reasoning and stripping top-level `provider_data` and optional IDs.
 - By default the model sees items and [checkpoints](#25f-compaction).
   Annotations, terminal output and unknown kinds are skipped.
 - `RunOptions.Conversation.Projectors` overrides projection by kind, except
@@ -321,8 +333,8 @@ limits each SQLite pool to one connection to serialize writes.
 | `CompactAtSavePoint` | Rebuilds context from the saved turn and earlier history. |
 | `CompactAfterRun` | After final persistence, a `CompactionCheckpointer` can append an `EntryKindCompaction`. |
 
-- `CompactionAware` storage handles after-run compaction itself and bypasses
-  the run-level compactor.
+- `CompactionAware` storage handles after-run compaction itself. The runner
+  skips its own compaction passes and the history reads for those passes.
 - After a pass fails, the `compaction` span records the error and the run
   continues with the original context.
 - Equal results (`session.Entry.Equal`) skip rebuilding and checkpointing.
@@ -1216,6 +1228,7 @@ disable transport retries unless `option.WithMaxRetries` overrides them.
 | [`RetryPolicy`](#model-retries) | 3 total attempts, 500 ms base delay, multiplier 2, 30 s cap | Equal jitter. Both timeouts are off. Set `MaxAttempts: 1` for a single attempt. |
 | `Overflow.MaxRetries` | 0 | [Context overflow](#25g-context-overflow) |
 | Handoff input checks | Off | `RunHandoffInputGuardrails` waits for target checks. |
+| [Tool choice](#24-handoffs) | Unset after the agent's first call to a tool or handoff | `Agent.DisableToolChoiceReset` keeps the configured choice. |
 | [Input guardrails](#26-guardrails) | Concurrent with the model | `Blocking` waits for the check. Injected input always waits. |
 | [Session writes](#25-session-persistence-boundaries) | After each turn | Final output must pass its guardrails |
 | [Run state schema](#resuming-a-paused-run) | `1.12` | Exact match required at every level |

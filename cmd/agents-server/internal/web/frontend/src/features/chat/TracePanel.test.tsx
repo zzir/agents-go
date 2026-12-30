@@ -31,6 +31,7 @@ vi.mock('@/layout/SidePanel', () => ({
 }));
 import { ChatSessionProvider, useDerivedChatTasks, type ChatActions, type ChatSessionState } from '@/features/chat/ChatSessionContext';
 import { TraceDrawer, TraceRunPanel, TraceRunMissingPanel, type TraceEventData, type TraceGroupView } from '@/features/chat/TracePanel';
+import { TraceInspector } from './TraceInspector';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
@@ -55,8 +56,9 @@ function mount(el: ReactNode) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
-  act(() => { root.render(<Harness>{el}</Harness>); });
-  return { container, unmount: () => { act(() => root.unmount()); container.remove(); } };
+  const render = (child: ReactNode) => act(() => root.render(<Harness>{child}</Harness>));
+  render(el);
+  return { container, render, unmount: () => { act(() => root.unmount()); container.remove(); } };
 }
 
 const t = (s: number) => new Date(Date.UTC(2026, 9, 21, 0, 0, s)).toISOString();
@@ -70,6 +72,68 @@ const GROUPS: TraceGroupView[] = [
 const LABELS = { r1: 'hello', r2: 'again' };
 const lens = { staleRuns: new Set<string>(), markers: {}, onRetry: noop };
 const drawer = { ...lens, loading: false, onClose: noop };
+
+it('resolves a wake-up deep link before showing totals and pages back to its root message', () => {
+  const wake = [{ ...gen('g2', 20), name: 'child', parent_run_id: 'root' }];
+  const state = { messages: [], tracesLoaded: true, traceRuns: { wake }, traceBefore: 'more', before: 'earlier', liveRunId: null };
+  const labels = { staleRuns: new Set<string>(), userRunMap: {}, turnRunMap: {}, runLabels: { root: 'question' } };
+  const actions = { onLoadTraces: vi.fn(), onLoadEarlier: vi.fn(), onPanelChange: vi.fn() };
+  const props = { panel: { kind: 'run', runId: 'wake' } as const, focusRun: 'wake', onOpen: noop, onJump: vi.fn(), actions };
+  const m = mount(<TraceInspector {...props} labels={labels} state={state} />);
+  expect(actions.onLoadTraces).toHaveBeenCalledExactlyOnceWith('all');
+  expect(m.container.textContent).toContain('loading');
+  expect(m.container.querySelector('.trace-span')).toBeNull();
+  m.render(<TraceInspector {...props} labels={labels} state={{ ...state, tracesError: 'offline', traceRetry: 'all' }} />);
+  expect(actions.onLoadTraces).toHaveBeenCalledOnce();
+  act(() => Array.from(m.container.querySelectorAll('button')).find(b => b.textContent === 'Retry')!.click());
+  expect(actions.onLoadTraces.mock.calls).toEqual([['all'], ['all']]);
+
+  const full = { ...state, traceBefore: undefined, traceRuns: { root: [gen('g1', 10)], wake } };
+  m.render(<TraceInspector {...props} labels={labels} state={full} />);
+  const heading = m.container.querySelector<HTMLButtonElement>('.lens-head-id')!;
+  expect(heading.textContent).toBe('question');
+  act(() => heading.click());
+  expect(m.container.querySelector('.lens-identity code')?.textContent).toBe('root');
+  expect(m.container.querySelector('[aria-label="Copy run ID"]')).not.toBeNull();
+  expect(m.container.querySelector('.trace-span-focus')?.textContent).toContain('child');
+  act(() => m.container.querySelector<HTMLButtonElement>('[aria-label="Jump to message"]')!.click());
+  expect(actions.onLoadEarlier).toHaveBeenCalledOnce();
+  expect(props.onJump).not.toHaveBeenCalled();
+  m.render(<TraceInspector {...props} labels={{ ...labels, userRunMap: { 0: 'root' } }} state={full} />);
+  expect(props.onJump).toHaveBeenCalledExactlyOnceWith('root');
+  m.render(<TraceInspector {...props} labels={{ ...labels, staleRuns: new Set(['root']) }} state={full} />);
+  expect(m.container.querySelector('[aria-label="Jump to message"]')).toBeNull();
+  m.unmount();
+});
+
+it('keeps a failed jump retryable in the panel and cancels it when the selected run changes', () => {
+  const state = { messages: [], tracesLoaded: true, traceRuns: { a: [gen('a', 1)], b: [gen('b', 2)] }, before: 'older', liveRunId: null };
+  const actions = { onLoadTraces: vi.fn(), onLoadEarlier: vi.fn(), onPanelChange: vi.fn() };
+  const onJump = vi.fn();
+  const panel = (runId: string, changes = {}, userRunMap = {}) => (
+    <TraceInspector panel={{ kind: 'run', runId }} actions={actions} focusRun={null} onOpen={noop} onJump={onJump}
+      labels={{ staleRuns: new Set(), userRunMap, turnRunMap: {}, runLabels: {} }} state={{ ...state, ...changes }} />
+  );
+  const m = mount(panel('a'));
+  const jump = () => act(() => m.container.querySelector<HTMLButtonElement>('[aria-label="Jump to message"]')!.click());
+  jump();
+  m.render(panel('a', { loadingEarlier: true }));
+  m.render(panel('a', { earlierError: 'Page unavailable' }));
+  expect(m.container.textContent).toContain('Page unavailable');
+  expect(actions.onLoadEarlier).toHaveBeenCalledOnce();
+  act(() => Array.from(m.container.querySelectorAll('button')).find(b => b.textContent === 'Retry')!.click());
+  expect(actions.onLoadEarlier).toHaveBeenCalledTimes(2);
+  expect(actions.onLoadTraces).not.toHaveBeenCalled();
+  m.render(panel('a', { loadingEarlier: true }));
+  m.render(panel('a', {}, { 0: 'a' }));
+  expect(onJump).toHaveBeenCalledExactlyOnceWith('a');
+  m.render(panel('b'));
+  jump();
+  m.render(panel('a', { loadingEarlier: true }));
+  m.render(panel('b', {}, { 0: 'b' }));
+  expect(onJump).toHaveBeenCalledTimes(1);
+  m.unmount();
+});
 
 describe('TraceDrawer', () => {
   it('marks the loaded count as partial and asks for an older page', () => {
@@ -250,6 +314,21 @@ describe('TraceRunPanel', () => {
     m.unmount();
   });
 
+  it('explains unavailable requests while keeping the trace readable', () => {
+    const spans = [{ ...gen('gone', 1), data: null }, gen('metadata', 12), { ...gen('partial', 10), data: {
+      model: 'actual', input: [], tools: [[{ name: 'nested' }], '[omitted: the stored payload was pruned]'], request_id: 'rid',
+    } }];
+    const group = { rootId: 'r', segments: [{ runId: 'r', events: spans }] };
+    const m = mount(<TraceRunPanel {...lens} group={group} total={1} liveRunId={null} onBack={noop} onClose={noop} />);
+    act(() => m.container.querySelectorAll<HTMLElement>('.trace-span').forEach(row => row.click()));
+    expect(m.container.textContent?.match(/Input items/g)).toHaveLength(2);
+    expect(m.container.textContent).toContain('Tool definitions (expired)');
+    expect(m.container.textContent).not.toContain('tools (1)');
+    expect(m.container.textContent).toContain('Identifiers (1)');
+    expect(m.container.querySelector('[aria-label="Replay generation"]')).toBeNull();
+    m.unmount();
+  });
+
   it('keeps the waterfall, jump and all tags available if refreshing the run fails', () => {
     const onRetry = vi.fn();
     const m = mount(<TraceRunPanel group={GROUPS[1]} total={2} liveRunId={null} onJump={noop}
@@ -266,11 +345,7 @@ describe('TraceRunPanel', () => {
     m.unmount();
   });
 
-  // The panel header stays the list's; the lens's own head is one row — back,
-  // the run id as plain text, the jump to the message — with no label (the
-  // message is in the transcript) and no figure (the Traces row has it). The
-  // waterfall below has no meta line of its own, and nothing in it is a chevron.
-  it('shows the run under a one-row head with back and jump', () => {
+  it('falls back to the run ID in the header when the question is unavailable', () => {
     let backs = 0, jumps = 0;
     const m = mount(<TraceRunPanel {...lens} group={GROUPS[0]} total={2} liveRunId={null} onJump={() => { jumps++; }} onBack={() => { backs++; }} onClose={noop} />);
     expect(m.container.querySelector('h2')!.textContent).toBe('Traces (2)');

@@ -158,11 +158,30 @@ describe('BackgroundListPanel', () => {
   });
 });
 
-it('approves a paused ordinary task with the child identity', async () => {
+it('opens the child review instead of approving a tool from its summary', async () => {
+  const inspectTask = vi.fn();
+  const pending = { ...item, status: 'input_required' as const, pendingCallId: 'c', pendingToolName: 'exec_command',
+    pendingDecision: { run_id: 'child', approval_id: 'pause' } };
+  const callbacks = { ...actions, approve: vi.fn(), reject: noop, inspectTask };
+  const list = await renderPanel(<BackgroundListPanel loading={false} onClose={noop} />, callbacks, [pending]);
+  expect(list.host.textContent).not.toContain('Approve');
+  act(() => [...list.host.querySelectorAll('button')].find(b => b.textContent === 'Review')!.click());
+  expect(inspectTask).toHaveBeenCalledWith(item.id);
+  list.unmount();
+
+  memoryKey.mockResolvedValue({ content: '' });
+  const detail = await mount(pending, callbacks);
+  expect(detail.host.textContent).not.toContain('Approve');
+  expect(detail.host.textContent).toContain('pending call');
+  expect(callbacks.approve).not.toHaveBeenCalled();
+  detail.unmount();
+});
+
+it('approves a paused workflow step with the child identity', async () => {
   const approve = vi.fn();
   const pendingDecision = { run_id: 'child', approval_id: 'pause' };
   memoryKey.mockResolvedValue({ content: '' });
-  const m = await mount({ ...item, status: 'input_required', pendingCallId: 'call', pendingDecision },
+  const m = await mount({ ...item, kind: 'workflow', activity: 'step 1/2 · Verify', status: 'input_required', pendingToolName: 'start_step', pendingCallId: 'call', pendingDecision },
     { ...actions, approve, reject: noop });
   expect(m.host.querySelector('.lens-extra-actions')?.textContent).toContain('Approve');
   expect(m.host.querySelector('.lens-head')?.textContent).not.toContain('Approve');
@@ -233,7 +252,7 @@ describe('Task detail views', () => {
     expect(again.textContent).toBe('Run again');
     confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     await act(async () => again.click());
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Run again?', className: 'mobile-actions' }));
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Run again?', confirmButtonContent: 'Run again' }));
     expect(run).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(controls.querySelector('button[aria-label="More workflow actions"]'));
     await act(async () => again.click());

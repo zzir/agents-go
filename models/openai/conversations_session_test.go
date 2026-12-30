@@ -34,7 +34,9 @@ func (f *fakeConversations) handler() http.Handler {
 		var body struct {
 			Items []map[string]any `json:"items"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		decoder := json.NewDecoder(r.Body)
+		decoder.UseNumber()
+		_ = decoder.Decode(&body)
 		f.mu.Lock()
 		created := []map[string]any{}
 		for _, it := range body.Items {
@@ -165,6 +167,28 @@ func TestConversationsSession_ParentLinks(t *testing.T) {
 	}
 	if len(recent) != 2 || recent[0].ID != "item_2" || recent[1].ParentID != recent[0].ID {
 		t.Fatalf("unexpected links in the newest two items: %+v", recent)
+	}
+}
+
+func TestConversationsSession_AppendPreservesExtensions(t *testing.T) {
+	s, fake := newTestSession(t)
+	entries := []session.Entry{
+		{Kind: session.EntryKindItem, Item: json.RawMessage(`{"type":"future_item","id":"old","provider_data":{},"extra":{"id":9007199254740993}}`)},
+		{Kind: session.EntryKindItem, Item: json.RawMessage(`{"role":"user","content":"hi","extra":{"id":9007199254740993}}`)},
+	}
+	if err := s.Append(t.Context(), entries...); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.items) != len(entries) {
+		t.Fatalf("got %d items, want %d", len(fake.items), len(entries))
+	}
+	for _, item := range fake.items {
+		extra, _ := item["extra"].(map[string]any)
+		if extra["id"] != json.Number("9007199254740993") || item["provider_data"] != nil {
+			t.Errorf("unexpected item on the wire: %v", item)
+		}
 	}
 }
 

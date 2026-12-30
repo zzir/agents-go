@@ -1,9 +1,9 @@
-import { useMemo, type RefObject } from 'react';
+import { useMemo } from 'react';
 import { useConfirm } from '@primer/react';
 import type { ChatViewActions } from '@/features/chat/ChatView';
 import { resolveWorkflow, WORKFLOW_COMMAND } from '@/features/chat/SlashMenu';
 import { api, getToken } from './api';
-import { patchApprovalBatch } from './approvalBatch';
+import { approvalExpiry, patchApprovalBatch } from './approvalBatch';
 import { putBackInComposer } from './composer';
 import type { WorkflowPick } from './drafts';
 import { mayInject } from './im';
@@ -25,10 +25,11 @@ function tooLarge(payload: ChatRunRequest) {
   return true;
 }
 
-export function useRunActions(session: ReturnType<typeof useSessionController>['run'], narrow: RefObject<boolean>) {
+export function useRunActions(session: ReturnType<typeof useSessionController>['run']) {
   const { activeSession: sid, activeSessionRef, withSession, switchBranch, meta, imKind, socket, drafts, getSession, updateSS } = session;
   const { wsRef, sendRun, sessionRunRef, queueInput, dropQueued, reloadSession } = socket;
   const bound = !!meta?.workspaceId;
+  const pending = meta?.pending;
   const waiting = !!meta?.ownPending;
   const abandon = meta?.ownPending?.run_id;
   const confirm = useConfirm();
@@ -51,8 +52,7 @@ export function useRunActions(session: ReturnType<typeof useSessionController>['
       try {
         const workflows = await api.workflows.list();
         if (!workflows.length) {
-          toast.error(narrow.current ? 'No workflows yet. Tap your avatar and choose Workflows to add one.'
-            : 'No workflows yet — the Workflows hub in the sidebar is where to add one');
+          toast.error('No workflows yet. Choose Workflows from your account menu or the icon rail to add one.');
           return false;
         }
         wf = resolveWorkflow(spec, workflows, pick);
@@ -60,7 +60,7 @@ export function useRunActions(session: ReturnType<typeof useSessionController>['
         toast.error((e as Error).message || 'Could not list workflows');
         return false;
       }
-      if (!token || token !== getToken()) return false;
+      if (!token || token !== getToken() || getSession(sid).branchPending) return false;
       return withSession(agent, workspaceId, async id => {
         if (token !== getToken()) return false;
         try {
@@ -76,12 +76,22 @@ export function useRunActions(session: ReturnType<typeof useSessionController>['
       });
     }
 
+    function canDecide(id: string, decision: ApprovalIdentity) {
+      if (id !== activeSessionRef.current || getSession(id).branchPending) return false;
+      const expires = approvalExpiry(pending, decision);
+      if (!expires || Date.parse(expires) > Date.now()) return true;
+      toast.error('Approval expired — refreshing the conversation');
+      void reloadSession(id);
+      return false;
+    }
+
     function decide(status: 'approved' | 'rejected', callId: string, value?: string, decision?: ApprovalIdentity) {
       if (!sid || !wsRef.current) return;
       if (!decision) {
         toast.error('Missing approval details — refresh before deciding');
         return;
       }
+      if (!canDecide(sid, decision)) return;
       const sent = status === 'approved'
         ? wsRef.current.send(EV.toolApprove, { tool_call_id: callId, scope: imKind ? 'once' : value, ...decision })
         : wsRef.current.send(EV.toolReject, { tool_call_id: callId, reason: value || undefined, ...decision });
@@ -102,7 +112,7 @@ export function useRunActions(session: ReturnType<typeof useSessionController>['
 
     return {
       async onSend(input, agent, workspaceId, attachments, pick) {
-        if (!connected()) return false;
+        if (getSession(sid).branchPending || !connected()) return false;
         if (WORKFLOW_COMMAND.test(input)) {
           return runWorkflow(input.replace(WORKFLOW_COMMAND, '').trim(), agent, workspaceId, pick);
         }
@@ -155,7 +165,7 @@ export function useRunActions(session: ReturnType<typeof useSessionController>['
       onApprove: (id, scope, decision) => decide('approved', id, scope, decision),
       onReject: (id, reason, decision) => decide('rejected', id, reason, decision),
       async onApproveAll(id, batch) {
-        if (imKind || id !== activeSessionRef.current) return;
+        if (imKind || !canDecide(id, batch)) return;
         const mark = (status: 'approved' | null) => updateSS(id, s => {
           const messages = patchApprovalBatch(s.messages, batch, status);
           return messages === s.messages ? s : { ...s, messages };
@@ -166,13 +176,21 @@ export function useRunActions(session: ReturnType<typeof useSessionController>['
         } catch (e) {
           mark(null);
           const err = e as Error & { status?: number };
-          toast.error(err.status === 409 ? 'Approval changed — refresh and review the pending calls' : err.message || 'Could not approve the pending calls');
+          if (err.status === 409) void reloadSession(id);
+          toast.error(err.status === 409 ? 'Approval changed — review the current pending calls' : err.message || 'Could not approve the pending calls');
         }
       },
-      async onRegenerate(entryId, _input, agent, workspaceId) {
-        if (!sid || !connected()) return;
+      async onRegenerate(entryId, agent, workspaceId) {
+        if (!sid || getSession(sid).branchPending || !connected()) return;
         try {
           const previous = await switchBranch(sid, entryId);
+          const { branchPending, messages } = getSession(sid);
+          if (branchPending || activeSessionRef.current !== sid) return;
+          const tip = messages[messages.length - 1];
+          if (tip?.role !== 'user' || tip.entryId !== entryId) {
+            toast.info('The conversation changed — regenerate not started');
+            return;
+          }
           // Empty input answers the selected branch without appending another user message.
           const payload = { session_id: sid, input: '', agent_config_id: agent, ...(workspaceId && { workspace_id: workspaceId }) };
           if (wsRef.current?.send(EV.runCreate, payload)) return;
@@ -187,6 +205,6 @@ export function useRunActions(session: ReturnType<typeof useSessionController>['
         }
       },
     };
-  }, [sid, activeSessionRef, withSession, switchBranch, bound, waiting, abandon, imKind, drafts, getSession, updateSS, wsRef,
-    sendRun, sessionRunRef, queueInput, dropQueued, reloadSession, confirm, narrow]);
+  }, [sid, activeSessionRef, withSession, switchBranch, bound, waiting, abandon, pending, imKind, drafts, getSession, updateSS, wsRef,
+    sendRun, sessionRunRef, queueInput, dropQueued, reloadSession, confirm]);
 }

@@ -3,6 +3,10 @@
   align-self: start;
 }
 
+.agent-model-picker > .load-error {
+  margin-top: var(--base-size-8);
+}
+
 .agent-model-options {
   position: absolute;
   inset-inline: 0;

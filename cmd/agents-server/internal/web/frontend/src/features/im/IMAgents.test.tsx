@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSchemas, IMDefinition } from '@/lib/api';
 import { agentRows } from './imAgent';
 import { IMAgents } from './IMAgents';
+import rowStyles from './imAgents.css?raw';
 
 const { me, confirm, toast, im } = vi.hoisted(() => ({
   me: { id: 'me', role: 'member' },
@@ -94,8 +95,27 @@ afterEach(() => {
 });
 
 describe('IM definitions', () => {
+  it('wraps row actions on phones without enlarging the shared compact buttons', async () => {
+    await render([shared]);
+    const style = document.head.appendChild(document.createElement('style'));
+    document.body.append(host);
+    try {
+      // jsdom parses container rules but does not evaluate them.
+      style.textContent = rowStyles;
+      const narrow = Array.from(style.sheet!.cssRules).find(r => r instanceof CSSContainerRule) as CSSContainerRule;
+      style.textContent = 'button { min-height: 32px; }' + Array.from(narrow.cssRules, r => r.cssText).join('\n');
+      const duplicate = button('Duplicate', row(shared));
+      expect(getComputedStyle(duplicate.closest('.im-agent-actions')!).gridColumn).toBe('1 / -1');
+      expect(getComputedStyle(duplicate).minHeight).toBe('32px');
+    } finally {
+      style.remove();
+      host.remove();
+    }
+  });
+
   it('keeps sharing help on demand and explains the selected response mode in context', async () => {
     await render([mine]);
+    expect(visible().textContent).toContain('Only admins can connect Slack.');
     const help = 'What does publishing share?';
     expect(button(help).getAttribute('aria-expanded')).toBe('false');
     expect(visible().textContent).not.toContain('Credentials, permissions');
@@ -104,7 +124,7 @@ describe('IM definitions', () => {
     await click('Edit', row(mine));
     expect(button(help)).toBeUndefined();
     expect(visible().textContent).toContain('without a mention');
-    await click('Passive');
+    await click('Mentions and follow-ups');
     expect(visible().textContent).not.toContain('without a mention');
     expect(visible().textContent).toContain('follow-ups in that thread');
   });
@@ -161,7 +181,7 @@ describe('IM definitions', () => {
     expect(button('Create agent').disabled).toBe(true);
     enter('Name', '🌳'.repeat(35));
     expect(button('Create agent').disabled).toBe(false);
-    await click('Active');
+    await click('Also relevant posts');
     enter('Description', '   ');
     expect(host.querySelector('.form-review')?.textContent).toBe('Enter a description');
     expect(button('Create agent').disabled).toBe(true);
@@ -169,7 +189,7 @@ describe('IM definitions', () => {
     expect(button('Create agent').disabled).toBe(true);
     enter('Description', '  Review issues ');
     expect(button('Create agent').disabled).toBe(false);
-    await click('Passive');
+    await click('Mentions and follow-ups');
     enter('Description', '');
     await click('Create agent');
     expect(im.createDefinition).toHaveBeenCalledWith({

@@ -53,6 +53,16 @@ during conversion. History that falls outside the wire format needs its own
 
 [Spec §2.1b](../reference/spec.md#21b-items) · [Spec §2.5b](../reference/spec.md#25b-session-entries) · [§5.5b](#55b-wire-types-tie-compatibility-to-openai-go)
 
+### 5.202 Pair calls from either wire form
+
+Model output and restored input both carry the function call ID. Read it
+directly for `RunItem.CallID`, persistence and resume. Converting every
+output to input just to identify a call repeats JSON work. Reading display
+data would rely on an optional hint. The shared lookup must handle both
+wire variants whenever a new call kind is supported.
+
+[Spec §2.1b](../reference/spec.md#21b-items)
+
 ### 5.5b Wire types tie compatibility to openai-go
 
 Public item types alias `openai-go/v4` unions. Independent wrappers would
@@ -146,6 +156,16 @@ need extra machinery to filter or fold history at each transfer. Applications
 that need an explicit sequence of tasks must coordinate it separately.
 
 [Spec §2.4](../reference/spec.md#24-handoffs) · [Scope §1.2](scope.md#12-non-goals)
+
+### 5.198 Track tool choice by the agent that made the call
+
+Agents can share a name or change names between pauses. The runner tracks
+calls by `*Agent` and restores each caller from the full item log.
+Scanning the log once on resume avoids a second set of registry keys and
+preserves existing pauses. Name-based serialization rejects collisions
+because a single name cannot restore two agents.
+
+[Spec §2.4](../reference/spec.md#24-handoffs) · [Stable registry keys](#5148-stable-agent-keys-for-approval-recovery)
 
 ### 5.9 Run state and session history have separate lifetimes
 
@@ -438,6 +458,18 @@ switch.
 
 ## Tools and approvals
 
+### 5.197 Resolve each callable name once per turn
+
+The model selects a function by name alone. Build one lookup from the
+enabled local tools, MCP listings and handoffs, then dispatch through it.
+Separate maps let a handoff shadow a tool or another handoff. Resolving
+again after generation could change the set that the model saw.
+
+Applications must disambiguate colliding names, including names generated
+by `HandoffTo`. Disabled entries do not reserve names.
+
+[Spec §2.3b](../reference/spec.md#23b-turn-snapshots)
+
 ### 5.193 Account for tool usage at invocation
 
 The runner adds usage when a tool returns, before a handled error can
@@ -685,6 +717,28 @@ makes one extra call to `sessions.New`.
 
 [Spec §2.5e2](../reference/spec.md#25e2-the-entry-lifecycle-contract) · [SQL sessions](../howto/sessions.md#sql-sessions-sqlite--postgresql)
 
+### 5.200 Preserve SQL session cursors across a clear
+
+Imported entries and clock changes can leave the last sequence ahead of
+the clock. A cursor at that position would miss later appends if clearing
+the session also reset its sequence. A handle-local counter would disappear
+on restart or when another handle appended.
+
+Save the tail sequence in the clearing transaction and consume it in the
+next append transaction. This adds a small table and an extra lookup when
+appending to an empty session. Nonempty sessions still use the indexed tail.
+
+[Sequence numbers](../reference/spec.md#sequence-numbers) · [SQL upgrades](../howto/sessions.md#sql-sessions-sqlite--postgresql)
+
+### 5.203 Preserve conversation item fields on write
+
+Validate every item before the first request, then filter the original JSON
+fields. Re-encoding a typed item can discard extensions and converting
+numbers through floating point can round large integers. This requires a
+second decode of the top-level fields. Reads still use the SDK item types.
+
+[Spec §2.5b](../reference/spec.md#25b-session-entries)
+
 ### 5.117 An entry store is bound to one session
 
 Each workbench `EntryStore` binds to a single session generation. Resolving
@@ -854,6 +908,15 @@ The workbench records any required wake-up in the transaction that finishes a
 task. A callback alone could miss a busy or paused session or disappear in a
 crash. Results with the same delivery context can share a turn, but they must
 wait until the parent is ready.
+
+Reserve the session, then claim the exact pending attempts in one transaction.
+A check after launch lets a stale reader start another turn. Both paths
+report a retired attempt by ID and regroup the others. Treating a stale
+attempt as a missing IM binding would cancel unrelated results in the batch.
+Ordinary turns move from `pending` to
+`starting` and settle after launch. Recovery requeues unconfirmed launches,
+so a crash between launch and settlement can replay a turn. IM turns settle
+with their durable run record.
 
 [Rule 32](workbench-invariants.md#tasks-and-workflows)
 
@@ -1509,6 +1572,12 @@ full input per span makes trace size grow quadratically. Global deduplication
 would complicate deletion and retention. Identical content such as tool
 schemas therefore occupies space once in each session that uses it.
 
+Retention rechecks each candidate under the same lock as span writes and
+forks. An earlier idle check can miss a new span that shares an old blob.
+All stores in the [single server](workbench-invariants.md#startup-and-configuration)
+share a fixed set of locks. A sweep invalidates cached hashes on that lock.
+Unrelated sessions sharing a lock may briefly wait or reload their hashes.
+
 [Rule 62](workbench-invariants.md#providers-and-replay)
 
 ### 5.55 Each subscriber has its own event buffer
@@ -1674,6 +1743,17 @@ sooner.
 
 [Rule 68](workbench-invariants.md#forms-and-navigation) · [Rule 86](workbench-invariants.md#live-chat-and-reconnects) · [Rule 125](workbench-invariants.md#forms-and-navigation)
 
+### 5.206 Filter the session list for approval counts and failure alerts
+
+The title and rail request only sessions requiring action or reporting
+failure, across all pages. Counting approval calls would miss tasks waiting
+for input and count some conversations more than once. The session list
+still applies visibility rules and resolves Slack titles. Checking for
+failures still reads the latest run entry per session. A newly announced
+alert outside the filtered list needs a refresh to confirm its visibility.
+
+[Rule 86](workbench-invariants.md#live-chat-and-reconnects) · [Session filters](../reference/protocol.md#sessions--apiv1sessions)
+
 ### 5.150 Bound the text rendered by a tool card
 
 Tool cards preview the live tail or both ends of a result and reveal more on
@@ -1698,6 +1778,22 @@ A hidden Runs view catches up on return, leaving historical pages in place.
 
 [Rule 73](workbench-invariants.md#live-chat-and-reconnects) · [Rule 51](workbench-invariants.md#forms-and-navigation)
 
+### 5.207 Keep eight idle conversations in the workbench
+
+Paging limits the first read of one conversation. Keeping every visited
+transcript and every completed background run still grows with the lifetime
+of a tab. Retain the visible conversation and the eight most recently idle
+ones. This lets frequent switches reuse loaded pages without measuring
+shared strings or serializing the transcript on each update.
+
+Keep live work, queued input, pending decisions, unresolved branch changes
+and a retracted answer outside this limit. Evict a conversation with its
+read markers so a late response cannot restore it. Reopening it reads the
+latest page again. Older pages and expanded span payloads require another
+read. One large conversation can still use substantial memory.
+
+[Rules 17 and 73](workbench-invariants.md#live-chat-and-reconnects)
+
 ### 5.195 Page message history and trace summaries by run
 
 Reading every stored message and span after each reply makes a long chat
@@ -1707,9 +1803,10 @@ in one snapshot. Keep the existing complete transcript endpoint.
 
 Fixed row counts split tool calls from their results. Extend the older
 edge through a contiguous run, accepting that one large turn can exceed
-the requested limit. Branch moves, compactions and folded display updates
-can change earlier rows. Reuse the complete projection in these cases
-and resume incremental reads from its high water mark.
+the requested limit. Branch moves and compactions can change earlier
+rows. Reuse the complete projection in these cases and resume incremental
+reads from its high water mark. See [§5.204](#5204-page-amended-messages)
+for display updates.
 
 A trace run can resume after other runs have started. Page by the first
 stored span and include every span in each selected run. A cursor on the
@@ -1718,6 +1815,36 @@ parents from the full summary. The two supporting indexes add storage and
 write cost. A large run can still return many spans.
 
 [Rule 158](workbench-invariants.md#live-chat-and-reconnects)
+
+### 5.204 Page amended messages
+
+A single display amendment used to send the entire transcript on every
+open. Count visible messages at the boundary and fold the indexed updates
+in store order. A trailing amendment advances the cursor. An amendment
+can precede its target, so restricting both reads to the page would miss
+updates. A repeated call ID belongs to the last matching tool call.
+
+Sort only the amendments after reading them. Ordering the SQL query by
+sequence can make SQLite scan the entire transcript. Older pages with
+amended calls also check newer displays for repeated IDs. Accept these
+reads to avoid a second, mutable representation of the transcript.
+
+[Rule 158](workbench-invariants.md#live-chat-and-reconnects)
+
+### 5.199 Refresh the selected attempt in every window
+
+Two attempts can both be idle. A status transition alone misses the
+switch, while reloading on every idle event repeats ordinary history reads.
+Include the selected entry in the existing status broadcast for a branch
+move. This lets the initiating window recognize its own in-flight read.
+Other windows discard their cursors and refresh the next time the chat
+is visible.
+
+Reading history and approvals can fail after the move succeeds. Keep the
+draft, hide the old attempt and require a successful read before sending.
+This can delay regeneration or require a manual retry.
+
+[Rules 19](workbench-invariants.md#ownership-and-session-changes) and [73](workbench-invariants.md#live-chat-and-reconnects)
 
 ## Slack and IM
 
@@ -2202,6 +2329,19 @@ tool call can report a rejected schedule. Copying another assistant
 message into the transcript would change future model input. The history
 response carries the reply body and reads linked schedules in one extra
 query. Delivery updates reuse the existing invalidation events.
+
+[Rule 159](workbench-invariants.md#slack-and-im) · [IM reply delivery](../reference/protocol.md#im-reply-delivery)
+
+### 5.205 Read Slack receipts for visible runs
+
+Chat requests the runs on its visible branch, the active run and any
+runs shown in the trace inspector. The schedule view requests the selected
+run. Opening Sources and deliveries loads the complete session history.
+
+Loading the whole thread on every receipt update repeats work for older
+turns. A fixed window can miss the current branch or a resumed approval.
+Keep the latest status and outstanding delivery warnings independent of
+the selected IDs. Large views require several bounded requests.
 
 [Rule 159](workbench-invariants.md#slack-and-im) · [IM reply delivery](../reference/protocol.md#im-reply-delivery)
 

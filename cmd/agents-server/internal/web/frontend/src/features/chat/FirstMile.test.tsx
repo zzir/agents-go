@@ -11,6 +11,11 @@ vi.mock('@primer/react', () => ({
   Button: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
   Flash: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
+vi.mock('@primer/react/experimental', () => ({
+  Blankslate: Object.assign(({ children }: { children: ReactNode }) => children, {
+    Heading: 'h2', Visual: 'span', Description: 'p',
+  }),
+}));
 import { FirstMileCard, composerGate } from '@/features/chat/FirstMile';
 
 const g = globalThis as Record<string, unknown>;
@@ -79,11 +84,17 @@ describe('FirstMileCard', () => {
     { providers: [], action: 'Connect a model', tab: 'providers' },
     { providers: [{ owner_id: 'me', api_key: '********' }], action: 'Create an agent', tab: 'agents' },
     { providers: [{ scope: 'global', auth_mode: 'chatgpt_login', chatgpt_logged_in: true }], action: 'Create an agent', tab: 'agents' },
-    { providers: [{ owner_id: 'other', api_key: '********' }, { owner_id: 'me', auth_mode: 'chatgpt_login' },
+    { providers: [{ owner_id: 'me', auth_mode: 'chatgpt_login' }], action: 'Finish connecting', tab: 'providers' },
+    { providers: [{ owner_id: 'me' }], action: 'Finish connecting', tab: 'providers' },
+    { providers: [{ owner_id: 'other', api_key: '********' }, { scope: 'global', owner_id: 'other' },
       { owner_id: 'me', api_key: '********', type: 'system_one' }], action: 'Connect a model', tab: 'providers' },
   ])('offers one next action, $action, for $providers', async ({ providers, action, tab }) => {
     vi.spyOn(api.providers, 'list').mockResolvedValue(providers);
     await render();
+    expect(host.querySelector('h2')?.textContent).toBe('Start your first chat');
+    expect(host.textContent).toContain(action === 'Create an agent'
+      ? 'Choose a model for your private agent.' : 'Use an API key or sign in to ChatGPT.');
+    expect(host.textContent).not.toContain('Your first message');
     const buttons = host.querySelectorAll('button');
     expect(buttons).toHaveLength(1);
     expect(buttons[0].textContent).toBe(action);

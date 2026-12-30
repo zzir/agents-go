@@ -114,22 +114,6 @@ func safePersistBoundary(items []*RunItem, start int) int {
 	return end
 }
 
-// runItemCallID reports a run item's function-call id and whether it is a
-// call or an output; non-function items report neither.
-func runItemCallID(it *RunItem) (callID string, isCall, isOutput bool) {
-	in, err := it.ToInputItem()
-	if err != nil {
-		return "", false, false
-	}
-	switch {
-	case in.OfFunctionCall != nil:
-		return in.OfFunctionCall.CallID, true, false
-	case in.OfFunctionCallOutput != nil:
-		return in.OfFunctionCallOutput.CallID.Value, false, true
-	}
-	return "", false, false
-}
-
 // compactAfterRun is the CompactAfterRun point: best-effort housekeeping whose
 // failure is recorded on the trace, never turned into a failed run.
 func (r *runner) compactAfterRun(ctx context.Context) {

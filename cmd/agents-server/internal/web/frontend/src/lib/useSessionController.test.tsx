@@ -6,6 +6,7 @@ import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
 import { draftsFor } from './drafts';
 import { MAX_FRAME_BYTES } from './messageSize';
 import { EV } from './protocol';
+import { createTaskRouter } from './taskEvents';
 import { findToolCall, type TimelineEntry } from './timeline';
 import type { SessionEvents } from './useAgentSocket';
 import { useRunActions } from './useRunActions';
@@ -36,13 +37,12 @@ vi.mock('./useAgentSocket', () => ({
 let root: Root;
 let session: ReturnType<typeof useSessionController>;
 let run: ReturnType<typeof useRunActions>;
-const narrow = { current: false };
 const setActivePanel = vi.fn();
 const drafts = draftsFor('account');
 function Probe({ hub }: { hub: boolean }) {
   const [activeSession, setActiveSession] = useState<string | null>(null);
   session = useSessionController({ activeSession, visibleSession: hub ? null : activeSession, setActiveSession, setActivePanel, drafts });
-  run = useRunActions(session.run, narrow);
+  run = useRunActions(session.run);
   return null;
 }
 
@@ -73,13 +73,14 @@ it('keeps current metadata, bindings and pending decisions when older reads arri
   await select('b');
   act(() => {
     events.onWorkspaceBound('b', 'bound');
+    events.onTitleUpdated('b', 'Broadcast title');
     events.onStatus({ session_id: 'b', status: 'idle', pending_count: 0 });
   });
   await act(async () => {
-    second({ workspace_id: 'old', name: 'B', pending: [{ run_id: 'ended' }] });
+    second({ workspace_id: 'old', name: 'New Session', pending: [{ run_id: 'ended' }] });
     first({ name: 'A' });
   });
-  expect(session.meta?.name).toBe('B');
+  expect(session.meta?.name).toBe('Broadcast title');
   expect(session.binding).toEqual({ workspaceId: 'bound' });
   expect(session.meta?.ownPending).toBeUndefined();
   expect(socket.loadSession.mock.calls).toEqual([['b']]);
@@ -87,6 +88,34 @@ it('keeps current metadata, bindings and pending decisions when older reads arri
   expect(session.meta?.name).toBe('New title');
   act(() => events.onTitleUpdated('a', 'Late title'));
   expect(session.meta?.name).toBe('New title');
+});
+
+it('ignores replayed automatic titles before and after loading a manual name', async () => {
+  let finish!: (detail: object) => void;
+  sessions.get.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await select('a');
+  act(() => events.onTitleUpdated('a', 'Automatic title'));
+  await act(async () => finish({ name: 'Manual title' }));
+  expect(session.meta?.name).toBe('Manual title');
+  act(() => events.onTitleUpdated('a', 'Automatic title'));
+  expect(session.meta?.name).toBe('Manual title');
+});
+
+it('keeps a local rename over a pending refresh but accepts the next snapshot', async () => {
+  await select('a');
+  let finish!: (detail: object) => void;
+  sessions.get.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  act(() => events.onDetailsChanged?.());
+  act(() => {
+    session.rename('a', 'Local title');
+    events.onTitleUpdated('a', 'Replayed title');
+  });
+  await act(async () => finish({ name: 'Stale title' }));
+  expect(session.meta?.name).toBe('Local title');
+
+  sessions.get.mockResolvedValueOnce({ name: 'Server title' });
+  await act(async () => events.onDetailsChanged?.());
+  expect(session.meta?.name).toBe('Server title');
 });
 
 it('keeps action identities across streaming and ignores a late fork after switching', async () => {
@@ -103,6 +132,30 @@ it('keeps action identities across streaming and ignores a late fork after switc
   await act(async () => finish({ id: 'fork' }));
   expect(session.run.activeSession).toBe('b');
   expect(session.currentSS.streaming).toBe('');
+});
+
+it('keeps newer task events and approvals when action responses arrive late', async () => {
+  await select('a');
+  const router = createTaskRouter(() => ({
+    updateSS: session.run.updateSS, refreshTranscript: vi.fn(), scheduleFrame: vi.fn(),
+    sessionOfRun: () => undefined, isDeleted: () => false,
+  }));
+  const task = { parent_session_id: 'a', task_id: 'task', attempt: 2 };
+  const reply = session.actions.onPatchTask;
+  act(() => router.taskUpdated({ ...task, status: 'input_required', pending_run_id: 'r2',
+    pending_call_id: 'c2', pending_tool_name: 'lookup', pending_approval_id: 'pause2' }));
+  const paused = session.currentSS.tasks.task;
+  expect(paused.pendingDecision).toEqual({ run_id: 'r2', approval_id: 'pause2' });
+  act(() => reply('a', 'task', { attempt: 2, status: 'working' }));
+  expect.soft(session.currentSS.tasks.task).toBe(paused);
+  act(() => reply('a', 'task', { attempt: 1, status: 'cancelled' }));
+  expect.soft(session.currentSS.tasks.task).toBe(paused);
+  act(() => reply('a', 'task', { attempt: 1, dismissed: true }));
+  expect.soft(session.currentSS.tasks.task).toBe(paused);
+
+  act(() => router.taskUpdated({ ...task, status: 'completed', summary: 'done' }));
+  act(() => reply('a', 'task', { attempt: 2, status: 'working' }));
+  expect(session.currentSS.tasks.task).toMatchObject({ status: 'completed', summary: 'done' });
 });
 
 it('clears a removed session behind a hub, including saved drafts and cached state', async () => {
@@ -186,6 +239,35 @@ it('controls the original live run and returns rejected input to the session tha
   expect(drafts.loadDraft('b')).toBe('');
 });
 
+it('waits for the selected branch before deciding, then reloads conflicting approvals without resubmitting', async () => {
+  await select('a');
+  const decision = { run_id: 'run', approval_id: 'old' };
+  const batch = { ...decision, tool_call_ids: ['x', 'y'] };
+  act(() => session.run.updateSS('a', s => ({ ...s, branchPending: { leaf: 'new' } })));
+  act(() => run.onApprove('x', 'once', decision));
+  await act(async () => run.onApproveAll('a', batch));
+  expect(send).not.toHaveBeenCalled();
+  expect(sessions.approveAll).not.toHaveBeenCalled();
+  act(() => session.run.updateSS('a', s => ({ ...s, branchPending: undefined })));
+  sessions.approveAll.mockRejectedValueOnce({ status: 409 });
+  await act(async () => run.onApproveAll('a', batch));
+  expect(sessions.approveAll).toHaveBeenCalledOnce();
+  expect(socket.reloadSession).toHaveBeenCalledWith('a');
+});
+
+it('prevents expired individual and batch decisions without carrying the deadline across pauses', async () => {
+  const old = { run_id: 'run', approval_id: 'old' };
+  sessions.get.mockResolvedValueOnce({ pending: [{ ...old, expires_at: '2000-01-01T00:00:00Z' }] });
+  await select('a');
+  act(() => run.onApprove('x', 'once', old));
+  await act(async () => run.onApproveAll('a', { ...old, tool_call_ids: ['x', 'y'] }));
+  expect(send).not.toHaveBeenCalled();
+  expect(sessions.approveAll).not.toHaveBeenCalled();
+  expect(socket.reloadSession).toHaveBeenCalledWith('a');
+  act(() => run.onApprove('x', 'once', { ...old, approval_id: 'new' }));
+  expect(send).toHaveBeenCalledOnce();
+});
+
 it('never marks an unsent decision and limits IM approval to one use', async () => {
   sessions.get.mockResolvedValueOnce({ origin: 'im', pending: [{ task_id: 'child', run_id: 'r' }] });
   await select('a');
@@ -204,12 +286,47 @@ it('never marks an unsent decision and limits IM approval to one use', async () 
   expect(findToolCall(session.currentSS.messages, 'c')?.status).toBe('approved');
 });
 
+it('keeps the draft and refuses sends and regeneration until the selected branch has loaded', async () => {
+  await select('a');
+  drafts.saveDraft('a', 'still editing');
+  sessions.branch.mockResolvedValueOnce({ previous_leaf: 'old' });
+  socket.reloadSession.mockImplementationOnce(async () => {
+    session.run.updateSS('a', s => ({ ...s, loadError: 'offline', branchPending: { leaf: 'selected' } }));
+  });
+  await act(async () => { await run.onRegenerate('selected', 'agent'); });
+  expect(send).not.toHaveBeenCalled();
+  expect(await run.onSend('still editing', 'agent')).toBe(false);
+  expect(await run.onSend('/workflow Review', 'agent')).toBe(false);
+  expect(workflows.list).not.toHaveBeenCalled();
+  expect(socket.sendRun).not.toHaveBeenCalled();
+  expect(drafts.loadDraft('a')).toBe('still editing');
+  act(() => session.actions.onRetryLoad());
+  expect(socket.loadSession).toHaveBeenLastCalledWith('a');
+});
+
+it('does not regenerate if another window has already changed the selected attempt again', async () => {
+  await select('a');
+  sessions.branch.mockResolvedValueOnce({ previous_leaf: 'old' });
+  socket.reloadSession.mockImplementationOnce(async () => {
+    session.run.updateSS('a', s => ({ ...s, branchPending: undefined,
+      messages: [{ role: 'user', content: 'another question', entryId: 'other' }] }));
+  });
+  await act(async () => { await run.onRegenerate('selected', 'agent'); });
+  expect(send).not.toHaveBeenCalled();
+  expect(sessions.branch).toHaveBeenCalledTimes(1);
+});
+
 it('restores the previous branch if the connection drops during regeneration', async () => {
   sessions.branch.mockResolvedValueOnce({ previous_leaf: 'previous' }).mockResolvedValueOnce({ previous_leaf: 'selected' });
   await select('a');
+  const reload = async (sid: string, entryId: string) => {
+    session.run.updateSS(sid, s => ({ ...s, branchPending: undefined,
+      messages: [{ role: 'user', content: 'original prompt', entryId }] }));
+  };
+  socket.reloadSession.mockImplementationOnce(reload).mockImplementationOnce(reload);
   send.mockReturnValueOnce(false);
-  await run.onRegenerate('selected', 'original prompt', 'agent', 'w');
+  await act(async () => { await run.onRegenerate('selected', 'agent', 'w'); });
   expect(send).toHaveBeenCalledWith(EV.runCreate, { session_id: 'a', input: '', workspace_id: 'w', agent_config_id: 'agent' });
   expect(sessions.branch.mock.calls).toEqual([['a', 'selected'], ['a', 'previous']]);
-  expect(socket.reloadSession.mock.calls).toEqual([['a'], ['a']]);
+  expect(socket.reloadSession.mock.calls).toEqual([['a', 'selected'], ['a', 'previous']]);
 });

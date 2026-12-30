@@ -3405,7 +3405,10 @@ export interface paths {
         /** Get the Slack thread, replies, follow-ups and delivery history for a session */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Up to 100 comma-separated run IDs. Empty selects only thread metadata and summary. Omit for full history. */
+                    run_ids?: string;
+                };
                 header?: never;
                 path: {
                     /** @description Session ID */
@@ -3422,6 +3425,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["handler.IMHistory"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
                     };
                 };
                 /** @description Not Found */
@@ -5982,6 +5994,8 @@ export interface paths {
                 query?: {
                     /** @description Every owner's non-IM sessions (admin only) */
                     all?: boolean;
+                    /** @description Only sessions requiring action or reporting failure */
+                    attention?: boolean;
                     /** @description Session origin, including pinned sessions (default all) */
                     origin?: "all" | "chat" | "im";
                     /** @description Unpinned sessions per page (0 = all) */
@@ -10711,6 +10725,8 @@ export interface components {
                 [key: string]: components["schemas"]["handler.IMReply"];
             };
             runs?: components["schemas"]["store.IMRun"][];
+            /** @description Summary reports the latest run and unresolved deliveries across the session when run_ids is set. */
+            summary?: components["schemas"]["store.IMHistorySummary"];
         };
         "handler.IMMemoryDecision": {
             approve: boolean;
@@ -11966,6 +11982,14 @@ export interface components {
             /** @description Status tracks the scheduled execution. Only posted confirms delivery of the follow-up. */
             status?: string;
             time_zone?: string;
+        };
+        "store.IMHistorySummary": {
+            destination?: string;
+            failed?: boolean;
+            proactive?: boolean;
+            source?: string;
+            status?: string;
+            unknown?: boolean;
         };
         "store.IMInjection": {
             id?: string;

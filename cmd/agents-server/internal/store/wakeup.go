@@ -13,6 +13,7 @@ import (
 // distinguished only for the reader.
 const (
 	WakePending   = "pending"
+	wakeStarting  = "starting"
 	WakeDelivered = "delivered"
 	WakeCancelled = "cancelled"
 )
@@ -115,6 +116,60 @@ func (s *WakeupStore) Settle(ctx context.Context, id, attempt, state string) (bo
 	}
 	n, err := res.RowsAffected()
 	return err == nil && n > 0, nil
+}
+
+// StaleWakeup identifies the result that invalidated a batch before launch.
+type StaleWakeup struct{ ID string }
+
+func (e StaleWakeup) Error() string { return "wake-up no longer pending: " + e.ID }
+
+// ClaimTaskBatch reserves an ordinary turn's results together under the session slot.
+// IM turns claim their results with the durable IM run instead.
+func (s *WakeupStore) ClaimTaskBatch(ctx context.Context, sessionID string, batch []Wakeup) error {
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		return claimTaskBatch(ctx, tx, sessionID, "", batch)
+	})
+}
+
+// A stale attempt rolls back the whole batch. Only an IM run can confirm
+// delivery in this transaction (invariant 32).
+func claimTaskBatch(ctx context.Context, tx bun.Tx, sessionID, imParentID string, batch []Wakeup) error {
+	state := wakeStarting
+	if imParentID != "" {
+		state = WakeDelivered
+	}
+	for i := range batch {
+		w := &batch[i]
+		q := tx.NewUpdate().Model((*Wakeup)(nil)).Set("state = ?", state).
+			Where("session_id = ? AND kind = ? AND inherit = ?", sessionID, WakeKindTask, batch[0].Inherit).
+			Where("id = ? AND attempt = ? AND state = ?", w.ID, w.Attempt, WakePending)
+		if imParentID != "" {
+			q = q.Where("parent_run_id = ?", imParentID)
+		}
+		res, err := q.Exec(ctx)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return StaleWakeup{ID: w.ID}
+		}
+	}
+	return nil
+}
+
+// DeliverTaskBatch settles only this launch, leaving any intervening cancellation intact.
+func (s *WakeupStore) DeliverTaskBatch(ctx context.Context, batch []Wakeup) error {
+	ids := make([]string, len(batch))
+	for i := range batch {
+		ids[i] = batch[i].ID
+	}
+	_, err := s.db.NewUpdate().Model((*Wakeup)(nil)).Set("state = ?", WakeDelivered).
+		Where("id IN (?) AND state = ?", bun.List(ids), wakeStarting).Exec(ctx)
+	return err
 }
 
 // Owe records a debt once. Trigger admission goes through QueueDelivery.

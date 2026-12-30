@@ -1,4 +1,4 @@
-import type { TraceEventData } from '@/features/chat/TracePanel';
+import type { TraceEventData, TraceGroupView } from '@/features/chat/TracePanel';
 import type { ToolCall, TurnPart } from '@/lib/timeline';
 
 // lastGenerationSpan is a run's newest model call: what a replay reopens and
@@ -49,38 +49,32 @@ export function upsertSpan(events: TraceEventData[], ev: TraceEventData): TraceE
   return next;
 }
 
-// A Traces lens entry: a run with the wake-up runs its tasks triggered chained
-// under it, in insertion order — one exchange. rootOf routes any run in a
-// chain to its root; a wake-up run whose parent is absent (retention) is a
-// root of its own.
-export interface TraceGroup { rootId: string; runIds: string[] }
-
-export function groupTraceRuns(runIds: string[], runParents?: Record<string, string>): { groups: TraceGroup[]; rootOf: Record<string, string> } {
-  const present = new Set(runIds);
+// A missing parent may be on an older page. After retention, the child
+// remains a root in its own right (invariant 22).
+export function groupTraceRuns(runs: Record<string, TraceEventData[]>) {
   const children: Record<string, string[]> = {};
   const roots: string[] = [];
-  for (const rid of runIds) {
-    const parent = runParents?.[rid];
-    if (parent && parent !== rid && present.has(parent)) {
+  let missingParent = false;
+  for (const [rid, events] of Object.entries(runs)) {
+    const parent = events.find(e => e.parent_run_id && e.parent_run_id !== rid)?.parent_run_id;
+    if (parent && runs[parent]) {
       (children[parent] ||= []).push(rid);
     } else {
+      if (parent) missingParent = true;
       roots.push(rid);
     }
   }
-  const groups: TraceGroup[] = [];
-  const rootOf: Record<string, string> = {};
-  const seen = new Set<string>();
-  for (const root of roots) {
-    const ids: string[] = [];
-    const visit = (rid: string) => {
-      if (seen.has(rid)) return;
-      seen.add(rid);
-      rootOf[rid] = root;
-      ids.push(rid);
-      for (const c of children[rid] || []) visit(c);
+  const byRun = new Map<string, TraceGroupView>();
+  const groups = roots.map(rootId => {
+    const group: TraceGroupView = { rootId, segments: [] };
+    const visit = (runId: string) => {
+      if (byRun.has(runId)) return;
+      byRun.set(runId, group);
+      group.segments.push({ runId, events: runs[runId] });
+      for (const child of children[runId] || []) visit(child);
     };
-    visit(root);
-    groups.push({ rootId: root, runIds: ids });
-  }
-  return { groups, rootOf };
+    visit(rootId);
+    return group;
+  });
+  return { groups, byRun, missingParent };
 }

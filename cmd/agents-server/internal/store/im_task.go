@@ -193,15 +193,8 @@ func (s *IMStore) ClaimWake(ctx context.Context, run *IMRun, batch []Wakeup) err
 				return err
 			}
 		}
-		for _, w := range batch {
-			res, err := tx.NewUpdate().Model((*Wakeup)(nil)).Set("state=?", WakeDelivered).
-				Where("id=? AND state=? AND attempt=? AND session_id=? AND parent_run_id=? AND kind=? AND inherit=?", w.ID, WakePending, w.Attempt, run.SessionID, root.ID, WakeKindTask, w.Inherit).Exec(ctx)
-			if err != nil {
-				return err
-			}
-			if err := requireRows(res); err != nil {
-				return err
-			}
+		if err := claimTaskBatch(ctx, tx, run.SessionID, root.ID, batch); err != nil {
+			return err
 		}
 		run.Status = "running"
 		run.CreatedAt = time.Now().UTC()

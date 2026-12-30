@@ -53,7 +53,7 @@ vi.mock('@primer/react', () => {
   };
 });
 vi.mock('@primer/octicons-react', () => Object.fromEntries(
-  ['AlertIcon', 'ClockIcon', 'CommentDiscussionIcon', 'KebabHorizontalIcon', 'PencilIcon', 'PinIcon', 'PinSlashIcon', 'PlusIcon', 'RepoForkedIcon', 'SearchIcon', 'TrashIcon', 'WorkflowIcon', 'XIcon']
+  ['AlertIcon', 'ClockIcon', 'CommentDiscussionIcon', 'KebabHorizontalIcon', 'PencilIcon', 'PinIcon', 'PinSlashIcon', 'PlusIcon', 'RepoForkedIcon', 'SearchIcon', 'TrashIcon', 'WorkflowIcon', 'XCircleFillIcon']
     .map(n => [n, () => null]),
 ));
 type ListOptions = { limit?: number; q?: string; origin?: string };
@@ -119,7 +119,7 @@ describe('SessionList', () => {
     expect(labels()).toEqual(['Collapse sidebar', 'All sessions', 'Search', 'New']);
     await render({ collapseButton: <button aria-label="Close sidebar" /> });
     expect(labels()).toEqual(['Close sidebar', 'All sessions', 'Search', 'New']);
-    expect(host.querySelector('.sidebar-actions.mobile-actions .sidebar-origin-suffix')?.textContent).toBe(' sessions');
+    expect(host.querySelector('.sidebar-actions .sidebar-origin-suffix')?.textContent).toBe(' sessions');
     await render();
     expect(labels()).toEqual(['All sessions', 'Search', 'New']);
     unmount();
@@ -176,7 +176,11 @@ describe('SessionList', () => {
     unmount();
   });
 
-  it('only shows a plain title tooltip while clipped and preserves focus on resize', async () => {
+  it.each([
+    { kind: 'chat', extra: {}, suffix: '' },
+    { kind: 'busy', extra: { status: 'running' }, suffix: ' — running' },
+    { kind: 'IM', extra: { origin: 'im', im_source: { agent: 'Scout', place: '#team' } }, suffix: '\nScout · Slack · #team' },
+  ])('fades only clipped $kind titles and preserves the tooltip and focus on resize', async ({ extra, suffix }) => {
     let measure!: () => void;
     const disconnect = vi.fn();
     vi.stubGlobal('ResizeObserver', class {
@@ -184,7 +188,7 @@ describe('SessionList', () => {
       observe() {}
       disconnect = disconnect;
     });
-    rows.value = [{ id: 'x', name: 'Long name', pinned: false }];
+    rows.value = [{ id: 'x', name: 'Long name', pinned: false, ...extra }];
     const { host, unmount } = await mount();
     const title = host.querySelector('.session-title')!;
     const button = host.querySelector<HTMLButtonElement>('.session-row > button')!;
@@ -192,10 +196,13 @@ describe('SessionList', () => {
     Object.defineProperty(title, 'scrollWidth', { value: 200 });
     Object.defineProperty(title, 'clientWidth', { value: 100, configurable: true });
     act(measure);
-    expect(host.querySelector('[role="tooltip"]')?.textContent).toBe('Long name');
+    expect(button.hasAttribute('data-title-clipped')).toBe(true);
+    expect(title.textContent).toBe('Long name');
+    expect(host.querySelector('[role="tooltip"]')?.textContent).toBe('Long name' + suffix);
     Object.defineProperty(title, 'clientWidth', { value: 210 });
     act(measure);
-    expect(host.querySelector('[role="tooltip"]')).toBeNull();
+    expect(button.hasAttribute('data-title-clipped')).toBe(false);
+    expect(host.querySelector('[role="tooltip"]')?.textContent).toBe(suffix ? 'Long name' + suffix : undefined);
     expect(document.activeElement).toBe(button);
     unmount();
     expect(disconnect).toHaveBeenCalled();
@@ -395,14 +402,14 @@ describe('SessionList', () => {
     const { host, unmount } = await mount();
     expect(listCalls[0]).toEqual({ limit: 100, q: undefined, origin: 'all' });
     expect(host.querySelectorAll('li').length).toBe(101);
-    const more = host.querySelector('.sidebar-more-button') as HTMLButtonElement | null;
+    const more = host.querySelector('.sidebar-more button') as HTMLButtonElement | null;
     expect(more?.textContent).toBe('Show more');
     await act(async () => { more!.click(); });
     await act(async () => {});
     expect(listCalls[listCalls.length - 1]).toEqual({ limit: 200, q: undefined, origin: 'all' });
     expect(host.querySelectorAll('li').length).toBe(151);
     // 150 of 200 asked for: the end.
-    expect(host.querySelector('.sidebar-more-button')).toBeNull();
+    expect(host.querySelector('.sidebar-more button')).toBeNull();
     await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Chat sessions')!.click());
     expect(listCalls[listCalls.length - 1]).toEqual({ limit: 100, q: undefined, origin: 'chat' });
     expect(host.querySelectorAll('.session-row').length).toBe(101);

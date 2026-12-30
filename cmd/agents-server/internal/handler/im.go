@@ -144,10 +144,12 @@ type IMOverview struct {
 
 // IMHistory is the execution and delivery record for an attached thread.
 type IMHistory struct {
-	Place        *store.IMPlace        `json:"place"`
-	Conversation *store.IMConversation `json:"conversation,omitempty"`
-	Runs         []store.IMRun         `json:"runs"`
-	Deliveries   []store.IMOutbound    `json:"deliveries"`
+	// Summary reports the latest run and unresolved deliveries across the session when run_ids is set.
+	Summary      *store.IMHistorySummary `json:"summary,omitempty"`
+	Place        *store.IMPlace          `json:"place"`
+	Conversation *store.IMConversation   `json:"conversation,omitempty"`
+	Runs         []store.IMRun           `json:"runs"`
+	Deliveries   []store.IMOutbound      `json:"deliveries"`
 	// Replies maps run IDs to committed Slack replies. Check deliveries for each part's status.
 	Replies map[string]IMReply `json:"replies,omitempty"`
 	// Followups maps the original request run IDs to their one-time schedules.
@@ -656,9 +658,11 @@ func (h *IMHandler) Emoji(c *gin.Context) error {
 //	@Summary	Get the Slack thread, replies, follow-ups and delivery history for a session
 //	@Tags		im
 //	@Produce	json
-//	@Param		id	path		string	true	"Session ID"
-//	@Success	200	{object}	IMHistory
-//	@Failure	404	{object}	ErrorResponse
+//	@Param		id		path		string	true	"Session ID"
+//	@Param		run_ids	query		string	false	"Up to 100 comma-separated run IDs. Empty selects only thread metadata and summary. Omit for full history."
+//	@Success	200		{object}	IMHistory
+//	@Failure	400		{object}	ErrorResponse
+//	@Failure	404		{object}	ErrorResponse
 //	@Security	BearerAuth
 //	@Router		/im/sessions/{id} [get]
 func (h *IMHandler) History(c *gin.Context) error {
@@ -694,11 +698,31 @@ func (h *IMHandler) History(c *gin.Context) error {
 			return errNotFound
 		}
 	}
-	runs, err := h.st.IM.History(ctx, sess.ID)
+	var runIDs []string
+	var summary *store.IMHistorySummary
+	if raw, scoped := c.GetQuery("run_ids"); scoped {
+		runIDs = []string{}
+		if raw != "" {
+			runIDs = strings.SplitN(raw, ",", 101)
+		}
+		if len(runIDs) > 100 {
+			return badRequest("request at most 100 run IDs")
+		}
+		for _, id := range runIDs {
+			if !store.IsID(id) {
+				return badRequest("invalid run ID")
+			}
+		}
+		summary, err = h.st.IM.HistorySummary(ctx, sess)
+		if err != nil {
+			return err
+		}
+	}
+	runs, err := h.st.IM.History(ctx, sess.ID, runIDs...)
 	if err != nil {
 		return err
 	}
-	posts, err := h.st.IM.Deliveries(ctx, a.ID, sess.ID)
+	posts, err := h.st.IM.Deliveries(ctx, a.ID, sess.ID, runIDs...)
 	if err != nil {
 		return err
 	}
@@ -707,7 +731,8 @@ func (h *IMHandler) History(c *gin.Context) error {
 		return err
 	}
 	c.JSON(http.StatusOK, IMHistory{
-		Place: place, Conversation: conv, Runs: nonNilList(runs), Deliveries: nonNilList(posts),
+		Summary: summary,
+		Place:   place, Conversation: conv, Runs: nonNilList(runs), Deliveries: nonNilList(posts),
 		Replies: imReplyHistory(sess, runs, posts), Followups: followups,
 	})
 	return nil

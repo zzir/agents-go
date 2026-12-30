@@ -87,9 +87,11 @@ describe('agent settings groups', () => {
   it('lets a private workbench agent use its owner’s Slack MCP server independently of IM', () => {
     const slack = { id: 'slack', name: 'My Slack', owner_id: 'me', scope: 'private', status: 'connected',
       config: { endpoint: 'https://mcp.slack.com/mcp' } };
-    draft.servers = [slack, { ...slack, id: 'foreign', owner_id: 'other', name: 'Other Slack' }];
+    draft.servers = [slack, { ...slack, id: 'foreign', owner_id: 'other', name: 'Other Slack' },
+      { owner_id: 'me', name: 'Missing ID' }];
     render();
     expect(host.textContent).not.toContain('Other Slack');
+    expect(host.textContent).not.toContain('Missing ID');
     const control = [...host.querySelectorAll<HTMLInputElement>('.form-checkbox-group input[type=checkbox]')]
       .find(input => input.nextElementSibling?.textContent === 'My Slack')!;
     expect(control.checked).toBe(false);
@@ -114,6 +116,20 @@ describe('agent settings groups', () => {
     expect(set.mock.lastCall![1]).toBe(true);
     act(() => group.click());
     expect(set.mock.lastCall![1]).toBe(false);
+  });
+
+  it('compares selections without order and saves the actual IDs after reselecting', () => {
+    draft.servers = ['one', 'two'].map(id => ({ id, name: id, owner_id: 'me' }));
+    draft.editing = { id: 'a', owner_id: 'me', tools: ['one', 'two'], handoffs: ['saved'], skills: [] };
+    const set = vi.fn();
+    act(() => root.render(<UnsavedContext value={{ set, any: () => false }}><AgentConfigPanel /></UnsavedContext>));
+    const first = host.querySelector<HTMLInputElement>('.form-checkbox-group input')!;
+    act(() => first.click());
+    expect(set.mock.lastCall![1]).toBe(true);
+    act(() => first.click());
+    expect(set.mock.lastCall![1]).toBe(false);
+    save();
+    expect(draft.save.mock.lastCall![0]).toMatchObject({ tools: ['two', 'one'], handoffs: ['saved'], skills: [] });
   });
 
   it('protects checkbox and approval drafts, then clears the flag when reverted', () => {
@@ -160,7 +176,7 @@ describe('agent settings groups', () => {
     expect(host.querySelector('details[open]')).toBeNull();
     expect(toggle('Spawn subagents & background tasks').checked).toBe(false);
     expect(Array.from(host.querySelectorAll('.settings-groups > details > summary .settings-group-title'),
-      item => item.textContent)).toEqual(['Tools & access', 'Model settings', 'Advanced']);
+      item => item.textContent)).toEqual(['Tools & access', 'Model settings', 'History & run limits', 'Retries, guardrails & output']);
     expect(host.querySelector('textarea')!.closest('details')).toBeNull();
     const pairs = fields.querySelectorAll(':scope > .settings-field-pair');
     expect(Array.from(pairs, row => Array.from(row.querySelectorAll('[name]'), field => field.getAttribute('name'))))
@@ -233,7 +249,7 @@ describe('agent settings groups', () => {
   });
 
   it('keeps unlisted effort and tier values visible and preserves other model settings when edited', () => {
-    const settings = { reasoning: { effort: 'custom', summary: 'auto' }, service_tier: 'custom', temperature: 0 };
+    const settings = { reasoning: { effort: 'custom', summary: 'auto' }, service_tier: 'custom', temperature: 0, parallel_tool_calls: false };
     draft.editing = { id: 'a', owner_id: 'me', model_settings: JSON.stringify(settings) };
     render();
     const effort = host.querySelector<HTMLSelectElement>('[name=reasoning_effort]')!;
@@ -250,7 +266,7 @@ describe('agent settings groups', () => {
     });
     save();
     expect(JSON.parse(draft.save.mock.lastCall![0].model_settings)).toEqual({
-      reasoning: { effort: 'max', summary: 'auto' }, service_tier: 'priority', temperature: 0,
+      ...settings, reasoning: { effort: 'max', summary: 'auto' }, service_tier: 'priority',
     });
   });
 
@@ -443,8 +459,9 @@ describe('agent settings groups', () => {
     render();
     expect(host.querySelector('dl')?.textContent).toContain(draft.editing.instructions);
     expect(host.textContent).toContain('Always ask');
+    expect(host.textContent).toContain('Make a private copy');
     expect(Array.from(host.querySelectorAll('details .settings-group-title'), el => el.textContent))
-      .toEqual(['Tools & access', 'Model settings', 'Advanced']);
+      .toEqual(['Tools & access', 'Model settings', 'History & run limits', 'Retries, guardrails & output']);
     for (const section of host.querySelectorAll('details')) {
       // jsdom's click() suppresses every fieldset descendant, even a summary.
       act(() => { section.querySelector('summary')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
@@ -453,7 +470,7 @@ describe('agent settings groups', () => {
     expect(host.textContent).toContain('Subagents & background tasksDisabled');
     expect(host.textContent).toContain('Context window12000');
     expect(host.querySelector('input, select, textarea, [role=switch]')).toBeNull();
-    expect(host.textContent).not.toContain('Manage providers');
+    expect(host.textContent).not.toContain('Model connections');
     expect(host.querySelector('.agent-add-field')).toBeNull();
     expect(host.querySelector('.form-actions')).toBeNull();
   });

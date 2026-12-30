@@ -29,6 +29,10 @@ func (r *Runner) StartWorkflow(ctx context.Context, workflowID, parentSessionID,
 	if err != nil {
 		return nil, err
 	}
+	return r.startSessionWorkflow(ctx, sess, workflowID, input, toolCallID, origin)
+}
+
+func (r *Runner) startSessionWorkflow(ctx context.Context, sess *store.Session, workflowID, input, toolCallID string, origin store.WorkflowOrigin) (*tasks.Info, error) {
 	var wf *store.Workflow
 	if sess.IsIM() {
 		if toolCallID == "" || tasks.ParentRunID(ctx) == "" {
@@ -43,10 +47,11 @@ func (r *Runner) StartWorkflow(ctx context.Context, workflowID, parentSessionID,
 			return nil, ErrWorkflowUnavailable
 		}
 	} else {
+		var err error
 		wf, err = r.Deps.Workflows.Get(ctx, workflowID)
-	}
-	if err != nil {
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
 	}
 	if len(wf.Steps) == 0 {
 		return nil, fmt.Errorf("%w: %q has no steps", ErrWorkflowUnavailable, wf.Name)
@@ -69,7 +74,7 @@ func (r *Runner) StartWorkflow(ctx context.Context, workflowID, parentSessionID,
 	// The manager does the rest: cap, hidden child session, row, launch, stop
 	// reconciliation. AgentName names the first step; each step brings its own.
 	return r.tasks.Spawn(ctx, tasks.SpawnRequest{
-		ParentSessionID: parentSessionID,
+		ParentSessionID: sess.ID,
 		AgentName:       first.AgentConfigID,
 		Input:           state.StepPrompt(first),
 		Label:           wf.Name,
@@ -85,34 +90,25 @@ func (r *Runner) StartWorkflow(ctx context.Context, workflowID, parentSessionID,
 // start, with a NOTE on the conversation (DisplayWorkflowStarted) in place of
 // the call's card.
 func (r *Runner) RunWorkflow(ctx context.Context, workflowID, sessionID, input string, origin store.WorkflowOrigin) (*TaskInfo, error) {
-	// A wrong session, a hidden one included, is refused.
 	sess, err := r.Deps.Sessions.Get(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	if sess.Hidden {
-		return nil, fmt.Errorf("%w: session %s is a task's own; a workflow reports to a conversation", ErrWorkflowUnavailable, sessionID)
+	if err := sess.CheckAutomationTarget(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrWorkflowUnavailable, err)
 	}
-	info, err := r.StartWorkflow(ctx, workflowID, sessionID, input, "", origin)
+	info, err := r.startSessionWorkflow(ctx, sess, workflowID, input, "", origin)
 	if err != nil {
 		return nil, err
 	}
-	// Best effort, after the start: the note names the task.
-	if entries, rerr := r.Deps.Sessions.OpenEntries(ctx, sessionID); rerr == nil {
-		wf, _ := r.Deps.Workflows.Get(ctx, workflowID)
-		name := workflowID
-		if wf != nil {
-			name = wf.Name
-		}
-		note := store.WorkflowStarted{TaskID: info.TaskID, WorkflowID: workflowID, WorkflowName: name, Brief: input, Origin: origin}
-		if aerr := entries.AppendWorkflowStarted(ctx, note); aerr != nil {
-			logging.Ctx(ctx).Warn("recording the workflow-started note", "error", aerr, "task_id", info.TaskID)
-		}
-		// A conversation begun by a workflow is named after it (same CAS as the
-		// generator).
-		if sess.Name == store.DefaultSessionName {
-			r.nameSessionAfterWorkflow(ctx, sess, name, input)
-		}
+	// A workflow can be renamed and the parent session replaced during launch.
+	entries := store.NewEntryStoreFor(r.db, sess.Ref())
+	note := store.WorkflowStarted{TaskID: info.TaskID, WorkflowID: workflowID, WorkflowName: info.Label, Brief: input, Origin: origin}
+	if err := entries.AppendWorkflowStarted(ctx, note); err != nil {
+		logging.Ctx(ctx).Warn("recording the workflow-started note", "error", err, "task_id", info.TaskID)
+	}
+	if sess.Name == store.DefaultSessionName {
+		r.nameSessionAfterWorkflow(ctx, sess, info.Label, input)
 	}
 	return r.taskInfoFrom(info), nil
 }

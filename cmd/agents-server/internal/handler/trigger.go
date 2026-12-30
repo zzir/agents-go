@@ -141,11 +141,8 @@ func (h *TriggerHandler) bind(c *gin.Context) (*store.Trigger, error) {
 	if !ownsSession(c, sess) {
 		return nil, badRequest("session_id names no session")
 	}
-	if sess.IsIM() {
-		return nil, badRequest("ordinary triggers cannot target Slack sessions")
-	}
-	if sess.Hidden {
-		return nil, badRequest("session_id names a task's own session; a trigger reports to a session of its own")
+	if err := sess.CheckAutomationTarget(); err != nil {
+		return nil, badRequest(err.Error())
 	}
 	// A workflow target must be one the session's owner may see (decisions
 	// §5.29): the execution runs under their identity.

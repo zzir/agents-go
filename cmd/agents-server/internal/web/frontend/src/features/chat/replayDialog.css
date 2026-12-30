@@ -42,12 +42,13 @@
   background: var(--bgColor-muted);
   border-bottom: 1px solid var(--borderColor-muted);
 }
-.trace-replay-warning {
-  color: var(--fgColor-danger);
+.trace-replay-warning, .trace-replay-notice {
   font-size: var(--base-text-size-xs);
   overflow-wrap: anywhere;
 }
-.trace-replay > .trace-replay-warning {
+.trace-replay-warning { color: var(--fgColor-danger); }
+.trace-replay-notice { color: var(--fgColor-muted); }
+.trace-replay > .trace-replay-warning, .trace-replay-notice {
   padding: var(--base-size-4) var(--replay-inset);
 }
 .trace-replay-cols {
@@ -106,9 +107,9 @@
   flex: 1;
   min-height: 8rem;
 }
-.trace-replay-json textarea {
-  font-family: var(--fontStack-monospace);
-  font-size: var(--base-text-size-xs);
+.trace-replay-json textarea { font-family: var(--fontStack-monospace); }
+@media (min-width: 768px) {
+  .trace-replay-json textarea { font-size: var(--base-text-size-xs); }
 }
 .trace-replay-inputs {
   flex: none;
@@ -170,9 +171,6 @@
   }
   .trace-replay-instructions > .disclosure-body {
     padding-top: 0;
-  }
-  .trace-replay :is(.trace-replay-instructions, .trace-replay-json) textarea {
-    font-size: var(--base-text-size-md);
   }
 }
 @media (max-width: 360px) {

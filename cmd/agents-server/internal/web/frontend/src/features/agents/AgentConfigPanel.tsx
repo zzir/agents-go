@@ -17,10 +17,9 @@ import { filterRows } from '@/lib/listFilter';
 import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference, canRunAgent, useReadOnly } from '@/lib/access';
 import { useMe } from '@/lib/me';
 import { ResourceName } from '@/components/ResourceRow';
-import { api } from '@/lib/api';
-import type { components } from '@/lib/apiTypes.gen';
+import { api, type ApiSchemas } from '@/lib/api';
 import { useApi, useCrud } from '@/lib/hooks';
-import { fc, focusField, seg } from '@/lib/form';
+import { danglingRefs, fc, focusField, hasID, seg, toggleListEntry, useFormDraft } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
 import { numberDraft, parseWholeNumber } from '@/lib/numericField';
 import { toast } from '@/lib/toast';
@@ -31,10 +30,11 @@ import { ScopeHint, collidingNames } from '@/components/AgentPicker';
 import { AvatarPicker } from './AvatarPicker';
 import { GuardrailChoices } from './GuardrailChoices';
 import { ModelPicker } from './ModelPicker';
+import { toolPolicy } from './toolPolicy';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import './agent-form.css';
 import './agent-options.css';
-import { type Skill, type SkillGroup, groupSkills, qualifiedName } from '@/lib/skills';
+import { type Skill, groupSkills, qualifiedName } from '@/lib/skills';
 import { decisionModel, readyForChat, supportsDecisions, EFFORT_OPTIONS, extraBodyError, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
 
 // The agent-config REST payload nests these scalar settings under JSON group
@@ -94,18 +94,8 @@ export function nestConfig(flat: Record<string, unknown>): Record<string, unknow
   return out;
 }
 
-// toggleListEntry adds or removes one name, keeping the rest in place.
-export function toggleListEntry(list: string[], name: string, on: boolean): string[] {
-  return on ? (list.includes(name) ? list : [...list, name]) : list.filter(t => t !== name);
-}
-
 export const APPROVAL_MODES = [['never', 'Never ask'], ['on_change', 'Ask before changes'], ['always', 'Always ask']] as const;
 const COMMAND_REVIEW = [['off', 'Off'], ['assist', 'Advise'], ['auto', 'Limited auto']] as const;
-const APPROVAL_MODE_HINTS: Record<string, string> = {
-  never: 'Tools run automatically unless you require approval for a specific tool.',
-  on_change: 'Ask before running tools that can make changes or that you list below.',
-  always: 'Ask before every tool call, including MCP tools.',
-};
 
 // One tool of the agent's surface (GET /agents/:id/tools).
 export interface AgentToolInfo { name: string; description?: string; read_only?: boolean; source?: string }
@@ -126,13 +116,6 @@ export function approvalSuggestions(tools: AgentToolInfo[] | null | undefined, m
 export function approvalListHint(mode: string): string {
   const label = APPROVAL_MODES.find(([v]) => v === mode)?.[1] ?? 'Never ask';
   return `Asked in every mode, on top of it (now: ${label}).`;
-}
-
-// danglingRefs returns the selected ids no listed row carries: rows deleted,
-// or no longer referenceable from this agent's scope (invariant 13).
-export function danglingRefs(selected: string[], visibleIds: string[]): string[] {
-  const known = new Set(visibleIds);
-  return selected.filter(id => !known.has(id));
 }
 
 // danglingNote is the one line the editor shows for them.
@@ -159,111 +142,23 @@ const NUMERIC_FIELDS = {
 } as const;
 type NumericField = keyof typeof NUMERIC_FIELDS;
 
-interface AgentFormData {
-  purpose?: string;
-  name: string;
-  avatar: string;
-  description: string;
-  instructions: string;
-  model: string;
-  provider_id: string;
-  context_window: string;
-  max_turns: string;
-  handoff_description: string;
-  tool_choice_reset: boolean;
-  stop_at_tools: string;
-  retry_enabled: boolean;
-  retry_policy: string;
-  fallback_models: FallbackEntry[];
-  guardrails: string[];
-  output_schema: string;
-  error_handlers: string;
-  history_limit: string;
-  session_tools: boolean;
-  handoff_input_filter: string;
-  max_tool_concurrency: string;
-  tool_not_found_behavior: string;
-  tool_loop: string;
-  reasoning_item_id_policy: string;
-  workflow_authoring: boolean;
-  checklist: boolean;
-  background_commands: boolean;
-  subagents: boolean;
-  vision: boolean;
-  override_system_prompt: boolean;
-  command_review: string;
-  approval_mode: string;
-  approve_tools: string[];
-  compaction_enabled: boolean;
-  compaction_threshold_tokens: string;
-  compaction_window: string;
-  compaction_model: string;
-  compaction_prompt: string;
-  compaction_mode: string;
-  memory_tools: boolean;
-  memory_agent_write: boolean;
-  memory_user_write: boolean;
-  history_tools: boolean;
-  handoffs?: string[];
-  tools?: string[];
-  // null (or absent) is "not customized": the agent gets every skill it can see.
-  skills?: string[] | null;
-  model_settings?: string;
-}
-
-type AgentPayload = components['schemas']['store.AgentConfig'];
-
-interface McpServer {
-  id: string | number;
-  name: string;
-  status?: string;
-  scope?: string;
-  owner_id?: string;
-}
-
-interface Agent {
-  behavior?: { purpose?: string };
-  id: string | number;
-  name: string;
-  avatar?: string;
-  description?: string;
-  model: string;
-  provider_id?: string;
-  instructions: string;
-  handoffs?: string[];
-  tools?: string[];
-  // null/absent means "not customized" -> the agent gets every installed skill.
-  skills?: string[] | null;
-  scope?: string;
-  owner_id?: string;
-}
-
-// The referenced endpoints, for the pickers and the list. Name, type and
-// endpoint select the protocol. Only a mask indicates a stored key.
-interface ProviderRef {
-  api_key?: string;
-  chatgpt_logged_in?: boolean;
-  auth_mode?: string;
-  id: string;
-  name: string;
-  type?: string;
-  base_url?: string;
-  scope?: string;
-  owner_id?: string;
-}
+type AgentPayload = ApiSchemas['store.AgentConfig'];
+// A fork has no ID. A legacy null skill selection means every visible skill.
+type AgentSeed = Omit<AgentPayload, 'skills'> & { skills?: string[] | null };
+type Agent = AgentSeed & { id: string; name: string };
 
 interface AgentFormProps {
   newDecision?: boolean;
-  initial?: Partial<AgentFormData> & { id?: string | number; scope?: string; owner_id?: string };
+  initial?: AgentSeed;
   onSave: (form: AgentPayload) => void;
   onCancel?: () => void;
   onDelete?: () => void;
   saving?: boolean;
-  mcpServers?: McpServer[];
+  mcpServers?: ApiSchemas['handler.mcpServerListItem'][];
   skills?: Skill[];
   allAgents?: Agent[];
   providerTypes?: ProviderTypeInfo[];
-  providers?: ProviderRef[];
+  providers?: ApiSchemas['store.Provider'][];
 }
 
 // Keep summaries tied to the current draft, including when groups are closed.
@@ -345,37 +240,42 @@ function CommandReview({ value, canAuto, agents, onChange }: {
   </FormControl>;
 }
 
+// Keep unexposed API options, including reasoning fields other than effort.
+function modelDraft(raw?: string) {
+  let options: Record<string, unknown> & { reasoning?: { effort?: string }; service_tier?: string };
+  try { options = JSON.parse(raw || '{}') ?? {}; } catch { options = {}; }
+  const { reasoning, service_tier, extra_body, temperature, top_p, max_tokens, ...preservedMs } = options;
+  return {
+    reasoning, preservedMs, reasoningEffort: reasoning?.effort || '', serviceTier: service_tier || '',
+    extraBody: extra_body != null ? JSON.stringify(extra_body) : '',
+    temperature: temperature !== undefined ? String(temperature) : '',
+    topP: top_p !== undefined ? String(top_p) : '',
+    maxTokens: max_tokens !== undefined ? String(max_tokens) : '',
+  };
+}
+
 function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, mcpServers, skills, allAgents, providerTypes, providers }: AgentFormProps) {
   const readOnly = useReadOnly();
   const { me } = useMe();
   const meId = me?.id;
-  // A new agent starts with NO skills (opt-in); only an EXISTING agent whose
-  // `skills` is null (never customized) means every installed skill, so an edit
-  // never strips them.
-  const initSkills = (): string[] | null => {
-    if (!initial) return [];
-    return Array.isArray(initial.skills) ? initial.skills : null;
-  };
-  const parseModelSettings = (): Record<string, unknown> => {
-    try { return JSON.parse((initial && initial.model_settings) || '{}'); } catch { return {}; }
-  };
-  const initMs = parseModelSettings() as { reasoning?: { effort?: string }; service_tier?: string; extra_body?: Record<string, unknown>; temperature?: number; top_p?: number; max_tokens?: number };
   const [requestedProvider, setRequestedProvider, setup] = useAgentSetup();
   const firstAgent = setup && !initial && !newDecision;
-  const [form, setForm] = useState<AgentFormData>(() => {
-    const stored = flattenConfig(initial as Record<string, unknown> | undefined);
+  const [expanded, setExpanded] = useState(false);
+  const guided = firstAgent && !expanded;
+  const { form, set, setForm } = useFormDraft(() => {
+    const stored = flattenConfig(initial);
     for (const k of Object.keys(NUMERIC_FIELDS) as NumericField[]) if (k in stored) stored[k] = numberDraft(stored[k] as number);
     return {
-      name: '', avatar: '', description: '', instructions: '',
+      name: firstAgent ? 'My assistant' : '', avatar: '', description: '', instructions: '',
       purpose: newDecision ? 'decision' : undefined,
       model: initial ? '' : requestedProvider?.model ?? '',
       provider_id: initial ? '' : requestedProvider?.providerId ?? '', context_window: '',
       max_turns: '', handoff_description: '',
       tool_choice_reset: true, stop_at_tools: '',
       retry_enabled: false, retry_policy: '',
-      fallback_models: [],
+      fallback_models: [] as FallbackEntry[],
       command_review: 'off',
-      guardrails: [], output_schema: '', error_handlers: '',
+      guardrails: [] as string[], output_schema: '', error_handlers: '',
       history_limit: '',
       session_tools: false,
       // New agents default to a bounded fan-out; an existing agent keeps its
@@ -386,7 +286,10 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
       compaction_window: '', compaction_model: '', compaction_prompt: '', compaction_mode: '',
       memory_tools: false, memory_agent_write: false, memory_user_write: false, history_tools: false,
       ...stored,
-      ...initialApproval(stored as { approval_mode?: string; approve_tools?: string[] }),
+      ...initialApproval(stored),
+      handoffs: initial?.handoffs ?? [], tools: initial?.tools ?? [],
+      // Legacy null means all visible skills. New agents opt in.
+      skills: !initial ? [] : Array.isArray(initial.skills) ? initial.skills : null,
     };
   });
   // Returning from Providers can also resume a new draft whose endpoint was
@@ -400,21 +303,10 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
     } else if (!form.provider_id) {
       setForm(prev => ({ ...prev, provider_id: requestedProvider.providerId, model: prev.model || requestedProvider.model }));
     }
-  }, [requestedProvider, setRequestedProvider, initial, newDecision, form.provider_id]);
-  const [reasoningEffort, setReasoningEffort] = useState(initMs.reasoning?.effort || '');
-  const [serviceTier, setServiceTier] = useState(initMs.service_tier || '');
-  const [extraBody, setExtraBody] = useState(initMs.extra_body != null ? JSON.stringify(initMs.extra_body) : '');
-  const [temperature, setTemperature] = useState(initMs.temperature !== undefined ? String(initMs.temperature) : '');
-  const [topP, setTopP] = useState(initMs.top_p !== undefined ? String(initMs.top_p) : '');
-  const [maxTokens, setMaxTokens] = useState(initMs.max_tokens !== undefined ? String(initMs.max_tokens) : '');
-  // model_settings keys the form has no controls for (set through the API) are
-  // carried over, or the rebuild on save would silently drop them.
-  const msFormKeys = ['reasoning', 'service_tier', 'extra_body', 'temperature', 'top_p', 'max_tokens'];
-  const preservedMs = Object.fromEntries(Object.entries(parseModelSettings()).filter(([k]) => !msFormKeys.includes(k)));
-  const [selectedHandoffs, setSelectedHandoffs] = useState<string[]>(initial?.handoffs ?? []);
-  const [selectedMcp, setSelectedMcp] = useState<string[]>(initial?.tools ?? []);
-  const [selectedSkills, setSelectedSkills] = useState<string[] | null>(initSkills);
-  const set = <K extends keyof AgentFormData>(k: K, v: AgentFormData[K]) => setForm(prev => ({ ...prev, [k]: v }));
+  }, [requestedProvider, setRequestedProvider, initial, newDecision, form.provider_id, setForm]);
+  const { form: params, set: setParam } = useFormDraft(() => modelDraft(initial?.model_settings));
+  const { reasoningEffort, serviceTier, extraBody, temperature, topP, maxTokens, preservedMs } = params;
+  const { handoffs: selectedHandoffs, tools: selectedMcp, skills: selectedSkills } = form;
   // Summary is the default mode and the only one with a kept window and a
   // summary prompt.
   const decision = form.purpose === 'decision';
@@ -437,9 +329,11 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
     ? { scope: initial.scope, owner_id: initial.owner_id }
     : { scope: 'private', owner_id: meId };
   const refOK = (row: { scope?: string; owner_id?: string }) => canReference(holder, row);
-  const visibleProviders = (providers || []).filter(p => firstAgent ? readyForChat(p, meId)
+  const visibleProviders = (providers || []).filter(hasID).filter(p => firstAgent ? readyForChat(p, meId)
     : refOK(p) && (decision ? !!p.api_key && supportsDecisions(p, providerTypes) : p.type !== 'system_one'));
   const selectedProvider = visibleProviders.find(p => p.id === form.provider_id);
+  const chatgpt = selectedProvider?.auth_mode === 'chatgpt_login';
+  const missingCredential = selectedProvider && !decision && (chatgpt ? !selectedProvider.chatgpt_logged_in : !selectedProvider.api_key);
   const unsupported = providerFacts(providerTypes, selectedProvider?.type)?.unsupported ?? [];
   const supportsTier = !unsupported.includes('service_tier');
   const retired = (id: string) => visibleProviders.some(p => p.id === id && !providerMeta(p.type));
@@ -451,19 +345,13 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
   const fallbacks = form.fallback_models || [];
   const setFallback = (i: number, patch: Partial<FallbackEntry>) =>
     set('fallback_models', fallbacks.map((e, j) => j === i ? { ...e, ...patch } : e));
-  const visibleMcp = (mcpServers || []).filter(refOK);
+  const visibleMcp = (mcpServers || []).filter(hasID).filter(refOK);
   const visibleSkills = (skills || []).filter(refOK);
   // A selected id the loaded list lacks is dangling; before the list loads
   // nothing is counted or dropped.
   const danglingMcp = mcpServers ? danglingRefs(selectedMcp, visibleMcp.map(s => String(s.id))) : [];
   const handoffTargets = (allAgents || []).filter(a => a.id !== initial?.id && !a.behavior?.purpose && refOK(a));
   const handoffCollisions = collidingNames(handoffTargets);
-  const toggleHandoff = (id: string | number) => {
-    setSelectedHandoffs(prev => toggleListEntry(prev, String(id), !prev.includes(String(id))));
-  };
-  const toggleMcp = (id: string | number) => {
-    setSelectedMcp(prev => toggleListEntry(prev, String(id), !prev.includes(String(id))));
-  };
   // null selectedSkills = not customized = every installed skill, computed from
   // the live `skills` prop. The selection stores skill ids.
   const allSkillIds = visibleSkills.map(sk => sk.id);
@@ -473,31 +361,13 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
   const defaultSkills = initial && initial.skills == null && selectedSkills?.length === allSkillIds.length &&
     allSkillIds.every(id => selectedSkills.includes(id));
   const danglingSkills = skills && selectedSkills ? danglingRefs(selectedSkills, allSkillIds) : [];
-  const toggleSkill = (id: string) => {
-    setSelectedSkills(prev => {
-      const base = prev ?? allSkillIds;
-      return base.includes(id) ? base.filter(x => x !== id) : [...base, id];
-    });
-  };
-  // Skills group by import source (a repo can bundle dozens), collapsed by
-  // default, with a group-level checkbox for the whole source.
+  const toggle = (field: 'handoffs' | 'tools' | 'skills', id: string, checked: boolean) =>
+    setForm(prev => ({ ...prev, [field]: toggleListEntry(prev[field] ?? allSkillIds, id, checked) }));
   const skillGroups = groupSkills(visibleSkills);
-  const [expandedSkillRepos, setExpandedSkillRepos] = useState<Set<string>>(new Set());
-  const toggleSkillRepoExpanded = (repo: string) => {
-    setExpandedSkillRepos(prev => {
-      const next = new Set(prev);
-      if (next.has(repo)) next.delete(repo); else next.add(repo);
-      return next;
-    });
-  };
-  const toggleSkillGroup = (group: SkillGroup) => {
-    const ids = group.skills.map(sk => sk.id);
-    const allSelected = ids.every(id => effectiveSkills.includes(id));
-    setSelectedSkills(prev => {
-      const base = prev ?? allSkillIds;
-      return allSelected ? base.filter(id => !ids.includes(id)) : Array.from(new Set([...base, ...ids]));
-    });
-  };
+  const toggleSkillGroup = (ids: string[], allSelected: boolean) => setForm(prev => {
+    const base = prev.skills ?? allSkillIds;
+    return { ...prev, skills: allSelected ? base.filter(id => !ids.includes(id)) : [...new Set([...base, ...ids])] };
+  });
 
   const groups = React.useRef<HTMLDivElement>(null);
   const [showGuardrails, setShowGuardrails] = useState(false);
@@ -539,6 +409,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
   );
   const unavailableTools = danglingMcp.length + danglingSkills.length;
   const toolSummary = summary(
+    optionLabel(APPROVAL_MODES, form.approval_mode),
     form.subagents ? 'Subagents on' : 'Subagents off',
     memorySummary, handoffSummary,
     countLabel(selectedMcp.length, 'MCP server'), countLabel(effectiveSkills.length, 'skill'),
@@ -561,14 +432,11 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
   const outputSummary = summary(
     form.guardrails?.length > 0 && 'Guardrails', form.output_schema && 'Output schema', form.error_handlers && 'Error handlers',
   );
-  const advancedSummary = summary(
+  const runSummary = summary(
     form.override_system_prompt && 'Global prompt overridden',
-    historySummary, turnLimit, customBehavior && 'Custom behavior', retrySummary, outputSummary,
-  ) || 'History and run settings';
-  const advancedWarning = summary(
-    !form.compaction_enabled && !summaryMode && 'Reset and hybrid require compaction',
-    fallbackWarning,
+    historySummary || 'Full history', turnLimit || 'Unlimited turns', customBehavior && 'Custom behavior',
   );
+  const recoverySummary = summary(retrySummary || 'Retries off', outputSummary || 'Plain text');
 
   if (readOnly) {
     const providerName = (id: string) => visibleProviders.find(p => p.id === id)?.name || 'Unavailable';
@@ -619,7 +487,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
             'Other model options': Object.keys(preservedMs).sort().join(', '),
           }} />
         </SettingsGroup>
-        <SettingsGroup title="Advanced" summary={advancedSummary}>
+        <SettingsGroup title="History & run limits" summary={runSummary}>
           <DetailList values={{
             'Override the system prompt': form.override_system_prompt,
             'History limit': form.history_limit || 'Full history',
@@ -635,6 +503,10 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
             'Tool loop': optionLabel(TOOL_LOOP_MODES, form.tool_loop || ''),
             'Reasoning item ID policy': optionLabel(REASONING_ID_POLICIES, form.reasoning_item_id_policy || ''),
             'Reset tool choice after use': form.tool_choice_reset !== false,
+          }} />
+        </SettingsGroup>
+        <SettingsGroup title="Retries, guardrails & output" summary={recoverySummary}>
+          <DetailList values={{
             Retry: form.retry_enabled,
             'Retry policy': form.retry_policy,
             'Fallback models': fallbacks.length ? <InlineMeta mode="stack">
@@ -657,12 +529,12 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
       <div className="form-identity">
         <Stack gap="normal">
           {fc('Name', <TextInput value={form.name} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('name', e.target.value)} placeholder={decision ? 'e.g. Command reviewer' : 'e.g. Code Assistant'} block />, null, { missing: !form.name.trim() })}
-          <OptionalAgentField label="Add description" hasValue={!!form.description}>
+          {!guided && <OptionalAgentField label="Add description" hasValue={!!form.description}>
             {fc('Description', <TextInput name="description" value={form.description} onChange={e => set('description', e.target.value)}
               placeholder="What this agent is for" block />, 'A short description for the agent list. It stays out of the prompt.')}
-          </OptionalAgentField>
+          </OptionalAgentField>}
         </Stack>
-        <AvatarPicker name={form.name} value={form.avatar || ''} onChange={v => set('avatar', v)} />
+        {!guided && <AvatarPicker name={form.name} value={form.avatar || ''} onChange={v => set('avatar', v)} />}
       </div>
 
       <div className="settings-field-pair">
@@ -680,13 +552,14 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
             {providerOptions(form.provider_id)}
           </Select>
           {initial && !form.provider_id && <FormControl.Validation variant="error">This agent needs a provider to run.</FormControl.Validation>}
-          {retiredPrimary && <FormControl.Validation variant="error">Choose another provider or reconfigure this backend in Providers.</FormControl.Validation>}
+          {retiredPrimary && <FormControl.Validation variant="error">Choose another provider or reconfigure this backend in Model connections.</FormControl.Validation>}
           {providers && (!decision || providerTypes) && !!form.provider_id && !selectedProvider && (
             <FormControl.Validation variant="error">This provider is unavailable.</FormControl.Validation>
           )}
           <FormControl.Caption>
+            {missingCredential && (chatgpt ? 'ChatGPT sign-in required. ' : 'API key missing. ')}
             <Link as="button" type="button" onClick={() => openSettingsTab('providers')}>
-              {providers && visibleProviders.length === 0 ? 'Add a provider' : 'Manage providers'}
+              {providers && visibleProviders.length === 0 ? 'Add a provider' : 'Model connections'}
             </Link>
             {decision && providers && providerTypes && !visibleProviders.length && ' · Use OpenAI or System One with an API key.'}
           </FormControl.Caption>
@@ -695,21 +568,26 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
         {decision ? fc('Decision model', <TextInput block name="model" value={form.model} placeholder="Model ID"
           onChange={e => set('model', e.target.value)} />, !form.model.trim() ? 'Enter the provider’s decision model ID.' : null, { missing: !form.model.trim() }) :
         <ModelPicker key={form.provider_id} providerId={selectedProvider && !retiredPrimary ? selectedProvider.id : ''}
+          manual={chatgpt || missingCredential}
           value={form.model} onChange={model => set('model', model)} />}
       </div>
 
       {!decision && <>
-      {fc('Instructions (optional)', <Textarea value={form.instructions} onChange={e => set('instructions', e.target.value)}
+      {!guided && fc('Instructions (optional)', <Textarea value={form.instructions} onChange={e => set('instructions', e.target.value)}
         rows={3} placeholder="What should this agent do?" block className="textarea-grow" />,
         form.override_system_prompt ? 'These instructions replace the global system prompt.' : null)}
       <div className="settings-field-pair">
         {fc('Approval mode', <Select block name="approval_mode" value={form.approval_mode}
           onChange={e => set('approval_mode', e.target.value)}>
           {modelOptions(APPROVAL_MODES, form.approval_mode)}
-        </Select>, APPROVAL_MODE_HINTS[form.approval_mode])}
-        {showReview && <CommandReview value={form.command_review} canAuto={canAuto} agents={allAgents}
+        </Select>, toolPolicy(form))}
+        {!guided && showReview && <CommandReview value={form.command_review} canAuto={canAuto} agents={allAgents}
           onChange={v => set('command_review', v)} />}
       </div>
+      {guided ? <Stack gap="condensed" align="start">
+        <span className="FormControl-caption">A workspace enables file and command tools. Memory, subagents and MCP servers start off.</span>
+        <Button variant="invisible" leadingVisual={ChevronRightIcon} onClick={() => setExpanded(true)}>Show all agent settings</Button>
+      </Stack> : <>
       <OptionalAgentField label="Require approval for specific tools" hasValue={approveList.length > 0}>
         {fc('Also ask for these tools', <TokenListInput ariaLabel="Also ask for these tools" placeholder="tool name, or server__tool"
           values={approveList} onChange={v => set('approve_tools', v)}
@@ -754,7 +632,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
               <div className="form-checkbox-group">
                 {handoffTargets.map(a => (
                   <FormControl key={a.id}>
-                    <Checkbox checked={selectedHandoffs.includes(String(a.id))} onChange={() => toggleHandoff(a.id)} />
+                    <Checkbox checked={selectedHandoffs.includes(String(a.id))} onChange={e => toggle('handoffs', String(a.id), e.target.checked)} />
                     <FormControl.Label>
                       <span className="agent-inline">
                         <AgentAvatar name={a.name} avatar={a.avatar} size={20} />
@@ -788,7 +666,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
                   const locked = s.status === 'disabled' && !selected;
                   return (
                     <FormControl key={s.id} disabled={locked}>
-                      <Checkbox checked={selected} onChange={() => toggleMcp(s.id)} />
+                      <Checkbox checked={selected} onChange={e => toggle('tools', String(s.id), e.target.checked)} />
                       <FormControl.Label>
                         {s.name}
                         {s.status === 'connected'
@@ -811,20 +689,19 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
                 const ids = group.skills.map(sk => sk.id);
                 const selectedCount = ids.filter(id => effectiveSkills.includes(id)).length;
                 const allSelected = selectedCount === ids.length;
-                const expanded = expandedSkillRepos.has(group.key);
                 return (
                   <div key={group.key} className="checkbox-group-header">
                     <Checkbox
                       checked={allSelected}
                       indeterminate={!allSelected && selectedCount > 0}
                       aria-label={`Select all skills in ${group.label}`}
-                      onChange={() => toggleSkillGroup(group)}
+                      onChange={() => toggleSkillGroup(ids, allSelected)}
                     />
-                    <Disclosure variant="plain" className="checkbox-group-toggle" label={group.label} open={expanded} onToggle={() => toggleSkillRepoExpanded(group.key)}>
+                    <Disclosure variant="plain" className="checkbox-group-toggle" label={group.label}>
                       <div className="checkbox-group-body">
                         {group.skills.map(sk => (
                           <FormControl key={sk.id}>
-                            <Checkbox checked={effectiveSkills.includes(sk.id)} onChange={() => toggleSkill(sk.id)} />
+                            <Checkbox checked={effectiveSkills.includes(sk.id)} onChange={e => toggle('skills', sk.id, e.target.checked)} />
                             <FormControl.Label>{qualifiedName(sk)}</FormControl.Label>
                             {sk.description && <FormControl.Caption><span className="list-clip" title={sk.description}>{sk.description}</span></FormControl.Caption>}
                           </FormControl>
@@ -844,13 +721,13 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
           <div className="agent-capabilities">
             <div className="settings-field-pair">
               {fc('Reasoning effort',
-                <Select name="reasoning_effort" block value={reasoningEffort} onChange={e => setReasoningEffort(e.target.value)}>
+                <Select name="reasoning_effort" block value={reasoningEffort} onChange={e => setParam('reasoningEffort', e.target.value)}>
                   {modelOptions(EFFORT_OPTIONS, reasoningEffort)}
                 </Select>, selectedProvider?.type === 'chat_completions' ? 'Leave unset unless your model supports reasoning_effort.' : null)}
               {(supportsTier || serviceTier) && (
                 <FormControl>
                   <FormControl.Label>Service tier</FormControl.Label>
-                  <Select name="service_tier" block value={serviceTier} onChange={e => setServiceTier(e.target.value)}>
+                  <Select name="service_tier" block value={serviceTier} onChange={e => setParam('serviceTier', e.target.value)}>
                     {modelOptions(SERVICE_TIERS, serviceTier)}
                   </Select>
                   {!supportsTier && <FormControl.Validation variant="error">
@@ -868,17 +745,17 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
               'Enter the model’s token limit to show usage in Context. Use 0 if unknown.')}
             <div className="form-row">
               <div>
-                {fc('Temperature', <TextInput name="temperature" type="number" step={0.1} min={0} max={2} value={temperature} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTemperature(e.target.value)} block />)}
+                {fc('Temperature', <TextInput name="temperature" type="number" step={0.1} min={0} max={2} value={temperature} onChange={e => setParam('temperature', e.target.value)} block />)}
               </div>
               <div>
-                {fc('Top-p', <TextInput name="top_p" type="number" step={0.05} min={0} max={1} value={topP} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTopP(e.target.value)} block />)}
+                {fc('Top-p', <TextInput name="top_p" type="number" step={0.05} min={0} max={1} value={topP} onChange={e => setParam('topP', e.target.value)} block />)}
               </div>
               <div>
-                {fc('Max tokens', <TextInput name="max_tokens" type="number" step={1} min={1} value={maxTokens} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setMaxTokens(e.target.value)} block />)}
+                {fc('Max tokens', <TextInput name="max_tokens" type="number" step={1} min={1} value={maxTokens} onChange={e => setParam('maxTokens', e.target.value)} block />)}
               </div>
             </div>
             <div data-field="extra_body">
-              <JsonField label="Extra body (JSON object)" value={extraBody} onChange={setExtraBody} placeholder="{}" caption="Provider-specific parameters injected into every API request" />
+              <JsonField label="Extra body (JSON object)" value={extraBody} onChange={v => setParam('extraBody', v)} placeholder="{}" caption="Provider-specific parameters injected into every API request" />
             </div>
             {Object.keys(preservedMs).length > 0 && (
               <span className="FormControl-caption">
@@ -887,8 +764,8 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
             )}
           </AgentOptionSection>
         </SettingsGroup>
-        <SettingsGroup title="Advanced" summary={advancedWarning
-          ? <InlineMeta mode="stack" className="agent-setting-warning">{advancedWarning}</InlineMeta> : advancedSummary}>
+        <SettingsGroup title="History & run limits" summary={!form.compaction_enabled && !summaryMode
+          ? <span className="agent-setting-warning">Reset and hybrid require compaction</span> : runSummary}>
           <CheckboxRow label="Override the system prompt" checked={form.override_system_prompt || false} onChange={v => set('override_system_prompt', v)}
             description="Use only this agent’s instructions, even if they are empty." />
 
@@ -933,6 +810,9 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
               description="Clears a pinned tool_choice once a tool has run (the loop guard); off keeps it across turns." />
           </AgentOptionSection>
 
+        </SettingsGroup>
+        <SettingsGroup title="Retries, guardrails & output" summary={fallbackWarning
+          ? <span className="agent-setting-warning">{fallbackWarning}</span> : recoverySummary}>
           <AgentOptionSection title="Retries & fallbacks" summary={fallbackWarning
             ? <span className="agent-setting-warning">{fallbackWarning}</span> : retrySummary || 'Off'}>
             <CheckboxRow label="Enable retry" checked={form.retry_enabled || false} onChange={v => set('retry_enabled', v)}
@@ -981,17 +861,18 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
         </SettingsGroup>
       </div>
       </>}
+      </>}
     </Stack>
   );
 
   return (
     <SettingsForm draft={{
-      form, reasoningEffort, serviceTier, temperature, topP, maxTokens, extraBody,
+      ...form, model_settings: params,
       handoffs: [...selectedHandoffs].sort(), tools: [...selectedMcp].sort(),
       skills: defaultSkills ? null : selectedSkills && [...selectedSkills].sort(),
     }}>
       {fields}
-      <FormActions saveLabel={initial?.id ? 'Save changes' : firstAgent ? 'Create and start session' : 'Create agent'}
+      <FormActions saveLabel={initial?.id ? 'Save changes' : firstAgent ? 'Create and open chat' : 'Create agent'}
         saving={saving} saveIssue={!form.name.trim() ? 'Enter a name'
           : invalidProvider ? 'Choose a provider'
           : !form.model.trim() ? 'Enter a model ID'
@@ -1003,7 +884,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
             return;
           }
           const ms: Record<string, unknown> = { ...preservedMs };
-          const reasoning: Record<string, unknown> = { ...(initMs.reasoning as Record<string, unknown> | undefined) };
+          const reasoning = { ...params.reasoning };
           if (reasoningEffort) reasoning.effort = reasoningEffort; else delete reasoning.effort;
           if (Object.keys(reasoning).length > 0) ms.reasoning = reasoning;
           if (serviceTier) ms.service_tier = serviceTier;
@@ -1046,7 +927,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
           // does not write back.
           const tools = selectedMcp.filter(id => !danglingMcp.includes(id));
           const skillIds = effectiveSkills.filter(id => !danglingSkills.includes(id));
-          const flatPayload = { ...form, ...numbers, fallback_models, handoffs: selectedHandoffs, tools, skills: skillIds, model_settings };
+          const flatPayload = { ...form, ...numbers, fallback_models, tools, skills: skillIds, model_settings };
           onSave(nestConfig(flatPayload));
         }}
         onCancel={onCancel}
@@ -1079,15 +960,15 @@ export function AgentConfigPanel() {
       startAdd();
     }
   }, [requestedProvider, adding, editing, startAdd]);
-  const { data: mcpServers } = useApi<McpServer[]>(() => api.mcpServers.list() as Promise<McpServer[]>, [], 'mcp-servers');
+  const { data: mcpServers } = useApi(api.mcpServers.list, [], 'mcp-servers');
   const { data: skills } = useApi<Skill[]>(() => api.skills.list() as Promise<Skill[]>, [], 'skills');
   const { data: providerTypes, error: typesError, reload: retryTypes } = useApi<ProviderTypeInfo[]>(() => api.providerTypes.list() as Promise<ProviderTypeInfo[]>, [], 'provider-types');
-  const { data: providers, error: providerError, reload: retryProviders } = useApi<ProviderRef[]>(() => api.providers.list() as Promise<ProviderRef[]>, [], 'providers');
+  const { data: providers, error: providerError, reload: retryProviders } = useApi(api.providers.list, [], 'providers');
   const runnable = (a: Agent) => canRunAgent(me?.id, a);
   const firstAgent = !requestedProvider && !adding && !editing && !agents.some(runnable);
   const onCreated = useSetupStep(setup?.tab === 'agents', loading || !!error || !providers || !!providerError,
     firstAgent ? () => {
-      const ready = providers?.filter(p => readyForChat(p, me?.id));
+      const ready = providers?.filter(hasID).filter(p => readyForChat(p, me?.id));
       if (ready?.length === 1) requestProvider({ providerId: ready[0].id, decision: false, model: '' });
       else startBlankAdd(false);
     } : undefined, id => {
@@ -1121,7 +1002,9 @@ export function AgentConfigPanel() {
         addMenu={<ActionList.Item onSelect={() => startBlankAdd(true)}>New decision agent</ActionList.Item>}
         description={providerError ? <LoadError what="providers" error={providerError} onRetry={retryProviders} />
           : typesError ? <LoadError what="provider capabilities" error={typesError} onRetry={retryTypes} />
-          : setup && adding && !forkOf && !decision ? 'Start with a name and model. You can change instructions and tools later.' : undefined}
+          : readOnly && editing?.scope === 'global' ? <span>Shared agent · Read-only.{' '}
+            <Button size="small" onClick={() => startFork(editing)}>Make a private copy</Button></span>
+          : setup && adding && !forkOf && !decision ? 'Step 2 of 2 · Choose a model for your private agent.' : undefined}
         onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} isEmpty={rows.length === 0}
         search={{ value: query, onChange: setQuery, placeholder: 'Search agents' }}
         onDelete={editing && canDeleteRow(isAdmin, me?.id, editing)
@@ -1134,7 +1017,7 @@ export function AgentConfigPanel() {
           name: a => <>
             <ResourceName title={a.name} onOpen={() => startEdit(a)} badges={<ScopeBadge row={a} meId={me?.id} />} />
             {setup && runnable(a) && <Link as="button" type="button"
-              onClick={() => setup.startSession(String(a.id))}>Start session</Link>}
+              onClick={() => setup.startSession(String(a.id))}>Open chat</Link>}
           </>,
           details: [
             { header: 'Model', width: '30%', renderCell: a => a.behavior?.purpose === 'decision' ? 'Decision · ' + a.model : a.model || 'No model' },

@@ -67,7 +67,7 @@ cite it as `invariant 42`. For public contracts see the
 
 | ID | Rule |
 |---|---|
-| 19 | A send or cancel abandons an ordinary pause. Slack input leaves it intact. A local replacement in IM requires the exact `abandon_run_id`. Automatic turns wait. Refetch on branch changes and hide off-branch approvals. |
+| 19 | A send or cancel abandons an ordinary pause. Slack input leaves it intact. A local replacement in IM requires the exact `abandon_run_id`. Automatic turns wait. Refetch on branch changes in every window and hide off-branch approvals. Preserve drafts and block sends until the selected path loads. |
 | 42 | Hidden tasks, triggers and approvals inherit session ownership. Workspaces have an owner. Configuration visibility follows `scope` and authorship follows `owner_id`. [Recheck on writes](../reference/protocol.md#authorization) and return 409 on conflict. |
 | 52 | Transfer a bound session only to its workspace owner. Any other destination returns 409. |
 | 69 | New opens a draft. Create the session on first send, including `/workflow`, or on form save. Each new trigger session gets its own ID and target name. |
@@ -85,7 +85,7 @@ cite it as `invariant 42`. For public contracts see the
 | 17 | Reconcile optimistic output, errors and cancellations with persisted history. For `guardrail_tripwire`, keep the retracted-answer view only on the active branch. |
 | 18 | Patch live Markdown in place to preserve selection. Follow late growth until the user scrolls up, presses in the log or changes selection. Sending resumes tracking. |
 | 38 | Subscribe the workbench to the visible session snapshot. Keep session state, actions, task lookups and background items in separate chat contexts. Send changing text, reasoning and parts only to the live `TurnBlock`. |
-| 73 | Refresh history, approvals, tasks and trace summaries only for the visible chat. Invalidate changed background sessions until selected. On reconnect relist sidebar statuses immediately and invalidate all sessions. Preserve the live tail, newer task decisions and expanded spans. Ignore superseded reads. |
+| 73 | Refresh history, approvals, tasks and trace summaries only for the visible chat. Invalidate changed background sessions until selected. On reconnect relist sidebar statuses immediately and invalidate all sessions. Preserve the live tail, newer titles, bindings, decisions and expanded spans. Ignore superseded reads. |
 | 158 | Read [message pages](../reference/protocol.md#message-pagination) from one session snapshot. Keep consecutive run entries together. Replace the window on reset. Page trace summaries by the first span of each run, including all resumed spans. |
 | 86 | Use listed statuses and later `session.status` events independently of selection. Approval counts include filtered sessions. Desktop notifications require browser opt-in and a hidden page. |
 | 95 | Reserve `ComposerDock` height. Refit on width changes. Scroll drafts and queue independently. Beyond one-third of a viewport from the bottom show Jump to latest until following resumes, with dots during a run. |
@@ -97,7 +97,7 @@ cite it as `invariant 42`. For public contracts see the
 |---|---|
 | 22 | One Inspector holds traces, context and tasks. Load span payloads on expansion, follow tasks only while open and get lineage from `trace_events.parent_run_id`. |
 | 28 | Keep provider window counts, `compaction_tokens` and character estimates distinct. Mark estimates with `~` and show the threshold on the Context bar. |
-| 62 | Deduplicate `trace_blobs` by SHA-256 within each session. Fork and delete with the session. Remove blobs with the last trace or strip idle payloads and references under `trace_payload_retention_days`. |
+| 62 | Deduplicate `trace_blobs` by SHA-256 within each session. Fork and delete with the session. Remove blobs with the last trace or strip idle payloads and references under `trace_payload_retention_days`. Preserve new spans and their shared blobs during retention. |
 | 83 | Both protocols receive an input budget notice when the window is positive and measured usage is available. |
 | 88 | On model or recorded provider change drop remote item IDs and Responses reasoning. Keep call IDs, Chat turn IDs and scoped markers for adapter checks. Omit legacy markers and reasoning from handoff and compaction transcripts. |
 | 145 | Restrict [decision agents](../reference/protocol.md#decision-agents) to guardrail and command review. Never auto-approve a native verdict. Compare only synthetic inputs and keep their usage separate. |
@@ -106,7 +106,7 @@ cite it as `invariant 42`. For public contracts see the
 | 93 | Build Context from stored entries and `context_profiles` without network requests. Bound MCP measurements at build time. Mark missing measurements unavailable. |
 | 124 | Enabled model retries use the resolved primary adapter's classifier and delay hints. Ordinary invalid requests fail immediately. SDK attempt and stream limits apply. |
 | 128 | Only an empty provider type defaults to `openai`. Unknown types remain editable but cannot make requests. `chat_completions` requires a key. Only `openai` supports ChatGPT sign-in. |
-| 129 | Replay traced settings including `extra_body` under the same capture and retention limits. Omit header and query overrides. An empty object clears defaults. Select by configuration ID or ask the user to choose an agent. |
+| 129 | Replay traced settings including `extra_body` under the same capture and retention limits. Block missing request elements and withhold equality for incomplete output. Omit header and query overrides. An empty object clears defaults. Select by configuration ID or ask the user to choose an agent. |
 | 130 | An explicitly pinned fallback model drops only the primary's `extra_body.model` override for that attempt. Keep the original settings intact. |
 
 ## Memory and context
@@ -135,7 +135,7 @@ cite it as `invariant 42`. For public contracts see the
 | 89 | Apply `enabled_tools` by original name on discovery and invocation. Keep the full catalog in settings. Trust only explicitly listed, enabled reads under `on_change`. Ignore remote `readOnlyHint` for authorization. |
 | 143 | Limit automatic approval to a single direct command, host-checked and explicitly allowed by the configured model. Reuse the SDK resume path. Keep human pauses durable and never grant trust from a model decision. |
 | 90 | `on_change` checks every tool outside the trusted read-only set. `always` checks all tools. Only unlisted `on_change` commands may reuse executor-bound grants. `approve_tools` can only add review. IM proposals and the reply surface follow rules 138 and 150. |
-| 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Restore decisions only for the current nonterminal task run, in either response order. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
+| 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Restore decisions only for the current nonterminal task run, in either response order. Review background tools on their expanded cards. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
 | 131 | Rebuild the reachable graph from the entry agent under owner access. Resolve paused agents by configuration ID before claiming. Leave unresolved approvals pending. |
 
 ## Tasks and workflows
@@ -146,9 +146,9 @@ cite it as `invariant 42`. For public contracts see the
 | 21 | Append updates by spawn call ID. Merge nonempty fields within the [current attempt](../reference/protocol.md#tasks--apiv1tasks). Only a newer attempt can reopen a terminal card. The hidden user-role task notification carries no privileges. |
 | 23 | Finalize only a nonterminal row with the current run ID. Stop and approval compete on that row. `task_status` follows the row even if the run hub reports completion first. |
 | 29 | Each workflow step is a run. After a fresh or resumed run, `postRun` advances only the matching working task and run ID. A pause leaves it in place. |
-| 30 | Run workflows in a hidden child sharing the parent's sandbox. Require a brief from a person, agent or trigger. Agents select by description and request by name. Wake the parent with the result. |
+| 30 | Run workflows in a hidden child sharing the parent's sandbox. Require a brief from a person, agent or trigger. Agents select by description and request by name. Bind the start note and title to the original parent generation and workflow name. Wake the parent with the result. |
 | 31 | Record each launched step and run in `state.step_runs` with `Advance`. Count all launches toward the step limit. Count backward edges and self-loops per edge toward lap limits, excluding retries. Commit the final outcome with task status. |
-| 32 | Store wake-ups with terminal task state. One worker drains them when the session is free or after startup recovery, grouping only matching inheritance and IM parent runs. Record failed wakes durably. |
+| 32 | Store wake-ups with terminal task state. Reserve the free session and claim pending attempts together, grouping only matching inheritance and IM parent runs. Recover unconfirmed launches at startup. Record failed wakes durably. |
 | 34 | Delegate only with `behavior.subagents`. Task children receive `BackgroundInstructions` and optional checklists. Omit task, memory, history and workflow-authoring tools. Fail on lookup errors. Trigger turns and wake-ups use chat rules. |
 | 36 | The Tasks panel combines tasks and workflows from persisted rows and `task.updated`. On reconnect refresh the open child transcript and trace. Keep the newest read of each, including transcript updates when a run ends. |
 | 39 | Offer `save_workflow` only in opted-in chats. Resolve names before review. Invalid proposals return a refusal. Valid saves require approval and store faults cannot bypass it. |
@@ -164,7 +164,7 @@ cite it as `invariant 42`. For public contracts see the
 |---|---|
 | 84 | Work started by a trigger, including its child tasks, workflow steps and wake-ups, starts without standing command trust. Honor each run's own command grants. Record applicable grants for subsequent personal turns. |
 | 85 | Mark trigger payloads and task notifications as external data. Escape the closing tag in `<external>` blocks after the author's brief. Models cannot resolve approvals. |
-| 110 | Persist a unique wake-up with the session and target before launch. Disabling or retargeting retires pending work but keeps replay keys. Busy sessions defer automatic agent turns and reject manual ones. Workflows start as tasks. |
+| 110 | Reject IM and hidden task sessions for ordinary triggers and manual workflow starts before binding a workspace. Persist a unique trigger wake-up with the session and target before launch. Disabling or retargeting retires pending work but keeps replay keys. Busy sessions defer automatic agent turns and reject manual ones. Workflows start as tasks. |
 | 111 | At startup make up at most one due cron tick since `updated_at`, keyed by tick time. Edits and recorded fires advance the cutoff. Skip disabled triggers. |
 
 ## Workspaces and sandboxes
@@ -204,12 +204,12 @@ cite it as `invariant 42`. For public contracts see the
 | 66 | Switches take effect immediately. Checkboxes edit drafts. Compare normalized values, including implicit defaults, to detect unsaved edits. Confirm sensitive trace or debug logging. Show read-only details as text. |
 | 68 | Desktop switches between a 48px rail and a mounted 260–400px list (default 300px). Animate only snaps. Keep Search and New above, hubs and account below. The mobile drawer traps focus. |
 | 74 | Use “session” in the UI. Distinguish a new empty list from results hidden by Mine or search. |
-| 79 | Show `LoadError` and Retry above cached rows on every affected tab. Keep drafts mounted. Use empty states only after successful reads and toasts for writes. |
+| 79 | Show `LoadError` and Retry above cached rows on every affected tab. After a local list edit, ignore older responses and errors on every tab sharing the list. Keep drafts mounted. Use empty states only after successful reads and toasts for writes. |
 | 80 | Edit numbers as strings and parse on save. Blank means zero. Keep allowed negatives, parse fractional quantities as decimals and identify invalid fields. |
 | 92 | Apply browser-local themes immediately, including for read-only members. System remembers one swatch per mode. Set theme attributes only on the root element before paint. Code and terminals use its tokens. |
 | 94 | The Inspector header shows the view, name and count. Keep status, ID and figures on the back row with secondary actions below. Back restores row and scroll. Close restores focus to the opener. |
 | 99 | Keep desktop captions and switch descriptions to one line. Expose clipped supplied text on hover. Test registry descriptions with `TestDescriptionsFitOneLine`. |
-| 125 | Up to 767px, reserve separate 44×44px tap targets including split buttons. Use 32px actions and square icon buttons in the sidebar, Inspector, Workflows and IM. IM source and detail back rows use 44px plus border. |
+| 125 | Up to 767px, reserve separate 44×44px tap targets including split buttons. Use 36px for single-line fields and regular actions, 32px for compact actions and icons. Use 16px field text and 14px button labels. IM source and detail back rows use 44px plus border. |
 | 126 | Separate wrapping fields with spacing and use decorative dots only for short single-line pairs. Separate actions and long explanations. Keep zeros, punctuation and wire formats intact. |
 | 127 | [Routes](../tutorial/workbench.md#bookmark-a-view) identify the current view. Hub roots select default tabs. Detail paths append IDs. Only recognized paths or `#/` host `?settings` or `?settings=<tab>`. |
 
@@ -241,4 +241,4 @@ cite it as `invariant 42`. For public contracts see the
 | 119 | Pin IM decisions to generation, run, version and call. Check membership and posted card. Retirement revokes authority immediately. Verify both DM participants independently and give the reviewer a separate receipt and button. Keep requests and results in the original thread. Distinguish expiry from cancellation. |
 | 120 | Publish the thread, mapping and visibility on the first receipt only. Allow owner review before publication. A site pause retires approvals and withholds pending work across resume. Reconcile in-flight sends. [One-time checks](../reference/protocol.md#scheduled-messages) must verify the original generation and start within 15 minutes of the due time. |
 | 121 | Recheck IM grants, parent generation and destination on execution, retry, approval and wake. Only the original parent's wake can post to its verified thread. Hold results through recoverable failures until all receipts arrive. Cancel on abandonment or revocation. |
-| 122 | Restrict reads to the same owner and mode, plus installation and place for IM. Send and stop require a visible local child with matching creation edge, generation, agent and workspace. Reserve before consumption. Orders grant no command trust. |
+| 122 | Restrict reads to the same owner and mode, plus installation and place for IM. Send and stop require a visible local child with matching creation edge, generation, agent and workspace. Check only its oldest instruction on enqueue, release or withdrawal. A failed claim must not retry itself. Sweep all queues once at startup. Reserve before consumption. Orders grant no command trust. |

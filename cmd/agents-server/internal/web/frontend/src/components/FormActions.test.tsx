@@ -56,7 +56,7 @@ it('keeps an editor dialog open during save and restores all dismissal paths aft
   ));
   const pressEscape = () => el.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   render(false, true);
-  expect(el.querySelector('[role=dialog].mobile-actions')).not.toBeNull();
+  expect(el.querySelector('[role=dialog]')).not.toBeNull();
   const [cancel, save] = el.querySelectorAll('button');
   expect(save.disabled).toBe(true);
   render(false);
