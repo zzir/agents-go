@@ -22,6 +22,7 @@ vi.mock('@primer/react', () => {
     Checkbox: (p: ComponentProps<'input'>) => <input type="checkbox" {...p} />,
   };
 });
+vi.mock('@primer/react/experimental', () => ({}));
 vi.mock('@/components/CrudPanel', () => ({ CrudPanel: ({ form }: { form: ReactNode }) => form }));
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 const draft = vi.hoisted(() => ({ editing: null as null | Record<string, unknown>, save: vi.fn() }));

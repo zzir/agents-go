@@ -6,28 +6,29 @@ export function previewOverflow({ currentTarget: el }: MouseEvent<HTMLElement>) 
   else el.removeAttribute('title');
 }
 
-// Share one observer across the cells in a long table.
+// Share one observer across list and table values.
 const measurements = new WeakMap<Element, () => void>();
 const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
   for (const { target } of entries) measurements.get(target)?.();
 });
 
-// A clipped read-only value can be expanded without a mouse or a detail page.
-export function OverflowText({ children, className = '', fullText }: {
-  children?: string;
-  className?: string;
+// Inline disclosures and card previews share the same overflow measurement.
+export function useTextOverflow<T extends HTMLElement>(value: string | undefined, {
+  fullText = value, expanded, multiline = false,
+}: {
   fullText?: string;
-}) {
-  const ref = useRef<HTMLSpanElement>(null);
+  expanded?: boolean;
+  multiline?: boolean;
+} = {}) {
+  const ref = useRef<T>(null);
   const [clipped, setClipped] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const full = fullText || children;
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || expanded || el.closest('button, a, summary, [role="button"]')) return;
+    if (!el || expanded || el.parentElement?.closest('button, a, summary, [role="button"]')) return;
     const measure = () => {
       const text = el.firstElementChild || el;
-      setClipped(text.scrollWidth > text.clientWidth || full !== children);
+      const overflows = text.scrollWidth > text.clientWidth || (multiline && text.scrollHeight > text.clientHeight);
+      setClipped(overflows || fullText !== value);
     };
     measure();
     measurements.set(el, measure);
@@ -36,7 +37,19 @@ export function OverflowText({ children, className = '', fullText }: {
       measurements.delete(el);
       observer?.unobserve(el);
     };
-  }, [children, full, expanded]);
+  }, [value, fullText, expanded, multiline]);
+  return { ref, clipped };
+}
+
+// A clipped read-only value can be expanded without a mouse or a detail page.
+export function OverflowText({ children, className = '', fullText }: {
+  children?: string;
+  className?: string;
+  fullText?: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const full = fullText || children;
+  const { ref, clipped } = useTextOverflow<HTMLSpanElement>(children, { fullText: full, expanded });
 
   return (
     <span ref={ref} className={`list-clip ${className}`} onMouseEnter={clipped ? undefined : previewOverflow}>

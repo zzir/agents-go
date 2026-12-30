@@ -1,5 +1,5 @@
 import { useId, useRef, type ReactNode } from 'react';
-import { ActionList, Button, Label, PageHeader, Stack, useConfirm } from '@primer/react';
+import { ActionList, Button, CounterLabel, Label, PageHeader, Stack, useConfirm } from '@primer/react';
 import { ListToolbar, type ListSearch } from '@/components/ListToolbar';
 import { ScopeFilter, useScopeFilter } from '@/components/ScopeFilter';
 import { SplitButton } from '@/components/SplitButton';
@@ -19,10 +19,12 @@ import { toast } from '@/lib/toast';
 
 /** The list-or-form scaffold keeps stale rows visible under LoadError (invariant 79).
  * Read-only panels hide creation and show details with Back and optional Delete. */
-export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabel, addMenu, search, filter, onAdd, onCancel, onDelete, form, loading, error, onRetry, noun, isEmpty, empty, emptyHint, emptyReason, table, children }: {
+export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabel, addMenu, search, filter, onAdd, onCancel, onDelete, form, loading, error, onRetry, noun, isEmpty, empty, emptyHint, emptyReason, table, listLayout, count, children }: {
   title: string;
   addLabel: string;
   table?: ResourceTableProps<T>;
+  listLayout?: 'rows' | 'cards';
+  count?: number;
   // 'section' nests the panel inside a page (the Settings routes block).
   as?: 'page' | 'section';
   description?: ReactNode;
@@ -70,7 +72,7 @@ export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabe
     if (table && (!isEmpty || loading)) {
       return <ResourceTable labelledBy={titleId} loading={isEmpty && loading} {...table} />;
     }
-    if (!isEmpty) return <ul className="Box resource-list" aria-label={title}>{children}</ul>;
+    if (!isEmpty) return <ul className={listLayout === 'cards' ? 'resource-list resource-cards' : 'Box resource-list'} aria-label={title}>{children}</ul>;
     if (loading) return <div className="Box"><Loading kind="list" /></div>;
     const reset = emptyReason === 'search' && search
       ? <Button size="small" onClick={() => { search.onChange(''); searchRef.current?.focus(); }}>Clear search</Button>
@@ -84,6 +86,9 @@ export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabe
       <PageHeader>
         <PageHeader.TitleArea>
           <PageHeader.Title id={table ? titleId : undefined} as={as === 'section' ? 'h3' : undefined}>{title}</PageHeader.Title>
+          {!form && count !== undefined && !(isEmpty && (loading || error)) && (
+            <PageHeader.TrailingVisual><CounterLabel>{count}</CounterLabel></PageHeader.TrailingVisual>
+          )}
         </PageHeader.TitleArea>
         {!form && hasToolbar && onRetry && <PageHeader.Actions>
           <RefreshButton label={`Refresh ${noun ?? title.toLowerCase()}`} loading={!!loading} onRefresh={onRetry} />
@@ -113,7 +118,8 @@ export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabe
     </>
   );
   if (as === 'section') return <div className="form-group">{body}</div>;
-  return form ? <div className="settings-editor">{body}</div> : <Stack gap="normal">{body}</Stack>;
+  return form ? <div className="settings-editor">{body}</div>
+    : <Stack gap="normal" className={listLayout === 'cards' ? 'resource-card-panel' : undefined}>{body}</Stack>;
 }
 
 /** The row menu keeps resource shortcuts ahead of editing and ownership changes. */

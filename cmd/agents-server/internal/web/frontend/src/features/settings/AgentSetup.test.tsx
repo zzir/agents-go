@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { mockPanelWidth } from '@/features/agents/agentPanelMocks';
+import '@/features/agents/agentPanelMocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, useState } from 'react';
 import * as primer from '@primer/react';
 import { createRoot } from 'react-dom/client';
+import { ScopeFilterContext } from '@/components/ScopeFilter';
 import { api } from '@/lib/api';
 import { invalidate } from '@/lib/apiCache';
 import { UnsavedContext } from '@/lib/unsaved';
@@ -318,6 +319,8 @@ describe('Provider to agent setup', () => {
   it('opens a private draft directly from shared read-only details', async () => {
     role = 'member';
     await render();
+    expect(agentItem('Writer', 'Transfer…')).toBeUndefined();
+    expect(agentItem('Writer', 'Make private')).toBeUndefined();
     await action('View');
     expect(host.querySelector('section fieldset:disabled')).not.toBeNull();
     await action('Make a private copy');
@@ -328,59 +331,135 @@ describe('Provider to agent setup', () => {
     for (const key of ['id', 'scope', 'owner_id']) expect(writes[0]).not.toHaveProperty(key);
   });
 
-  it('searches providers without matching credentials and keeps one agent menu across layouts', async () => {
-    const resize = mockPanelWidth();
+  it('keeps the owner filter and search applied when opening and closing a card', async () => {
+    vi.spyOn(api.agents, 'list').mockResolvedValue([
+      sharedAgent, { ...sharedAgent, id: 'local', name: 'My writer', owner_id: 'me', scope: 'private' },
+    ]);
+    const setMine = vi.fn();
+    await act(async () => root.render(
+      <ScopeFilterContext value={{ mine: true, setMine }}><section><AgentConfigPanel /></section></ScopeFilterContext>,
+    ));
+    const names = () => Array.from(host.querySelectorAll('.resource-card-heading button'), b => b.textContent);
+    expect(names()).toEqual(['My writer']);
+    expect(host.querySelector('[data-counter]')?.textContent).toBe('1');
+    expect(agentItem('My writer', 'Transfer…')).toBeDefined();
+    type(host.querySelector<HTMLInputElement>('[aria-label="Search agents"]')!, 'example');
+    await action('My writer');
+    expect(nameField().value).toBe('My writer');
+    expect(host.querySelector('[data-counter]')).toBeNull();
+    await action('Cancel');
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Search agents"]')!.value).toBe('example');
+    expect(names()).toEqual(['My writer']);
+    expect(setMine).not.toHaveBeenCalled();
+  });
+
+  it('searches agent cards by provider without matching credentials or instructions', async () => {
+    agent = { ...sharedAgent, instructions: 'Private prompt' };
     await render();
-    const table = () => host.querySelector<HTMLTableElement>('section table');
+    const cards = () => host.querySelectorAll('section ul[aria-label="Agents"] > li');
     const search = host.querySelector<HTMLInputElement>('input[aria-label="Search agents"]')!;
-    type(search, '********');
-    expect(table()).toBeNull();
+    for (const hidden of ['********', 'Private prompt']) {
+      type(search, hidden);
+      expect(cards()).toHaveLength(0);
+      expect(host.querySelector('section [data-counter]')?.textContent).toBe('0');
+      expect(host.textContent).toContain('No matching agents');
+    }
+    await action('Clear search');
+    expect(document.activeElement).toBe(search);
+    expect(search.value).toBe('');
     type(search, 'tEaM');
-    const titleId = table()!.getAttribute('aria-labelledby')!;
-    expect(document.getElementById(titleId)?.textContent).toBe('Agents');
-    const headers = table()!.querySelectorAll('thead th[scope="col"]');
-    expect([...headers].map(h => h.textContent)).toEqual(['Agent', 'Model', 'Provider', '']);
-    const row = table()!.tBodies[0].rows[0];
-    expect(row.querySelector('th[scope="row"] button')?.textContent).toBe('Writer');
-    expect(row.cells[1].textContent).toBe('example');
-    expect(row.cells[2].textContent).toBe('Team');
-    expect(row.cells[3].querySelector('button[aria-label="Actions for Writer"]')).not.toBeNull();
-    act(() => resize(380));
-    expect(table()).toBeNull();
-    expect(host.querySelector('section ul')?.getAttribute('aria-labelledby')).toBe(titleId);
-    const item = host.querySelector('section ul > li')!;
-    expect(item.textContent).toContain('example · Team');
-    expect(item.querySelector('.resource-summary [aria-hidden="true"]')?.textContent?.trim()).toBe('·');
+    expect(cards()).toHaveLength(1);
+    const [item] = cards();
+    expect(item.querySelector('.resource-card-heading button')?.textContent).toBe('Writer');
+    expect(item.textContent).toContain('Global');
+    expect(item.textContent).toContain('Model example');
+    expect(item.textContent).toContain('Provider Team');
+    expect(item.textContent).not.toContain('Private prompt');
     expect(item.querySelectorAll('[aria-label="Actions for Writer"]')).toHaveLength(1);
-    expect(search.value).toBe('tEaM');
     await action('Make a copy');
     expect(nameField().value).toBe('Writer-fork');
   });
 
-  it('keeps the full agent description available when the list clips it', async () => {
-    const description = 'Research project updates and summarize support requests. '.repeat(5) + 'Searchable ending';
-    agent = { ...sharedAgent, description };
+  it('labels a decision agent separately and keeps another owner’s private card read-only for admins', async () => {
+    agent = { ...sharedAgent, scope: 'private', behavior: { purpose: 'decision' }, provider_id: 'missing', model: '' };
     await render();
-    type(host.querySelector<HTMLInputElement>('input[aria-label="Search agents"]')!, 'searchable ending');
-    const preview = host.querySelector<HTMLElement>('section tbody th .resource-row-sub')!;
-    expect(preview.textContent).toBe(description);
-    expect(preview.classList.contains('list-clip')).toBe(true);
-    expect(preview.title).toBe('');
+    const card = host.querySelector('section ul > li')!;
+    expect(card.querySelector('.resource-card-heading')?.textContent).toContain('Decision');
+    expect(card.textContent).toContain('Private');
+    expect(card.textContent).toContain('No model');
+    expect(card.textContent).toContain('No endpoint');
+    expect(agentItem('Writer', 'Edit')).toBeUndefined();
+    expect(agentItem('Writer', 'View')).toBeDefined();
+    expect(agentItem('Writer', 'Fork')).toBeDefined();
+    await action('Writer');
+    expect(host.querySelector('section fieldset:disabled')).not.toBeNull();
+    expect(writes).toHaveLength(0);
   });
 
-  it('shows every matching agent without pagination at either width', async () => {
-    const resize = mockPanelWidth();
+  it('keeps the card body selectable and opens the agent only from its name or menu', async () => {
+    agent = { ...sharedAgent, description: 'Drafts release notes' };
+    await render();
+    const card = host.querySelector<HTMLElement>('section ul > li')!;
+    const name = card.querySelector<HTMLButtonElement>('.resource-card-heading button')!;
+    expect(name.dataset.fullCardHitArea).toBe('false');
+    act(() => card.querySelector('p')!.click());
+    act(() => card.click());
+    expect(card.isConnected).toBe(true);
+    await action('Writer');
+    expect(nameField().value).toBe('Writer');
+  });
+
+  it.each([220, 380])('only labels clipped card names with a Primer tooltip at %i px', async width => {
+    const name = 'Release verification for a long project name';
+    agent = { ...sharedAgent, name };
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(380);
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    await render();
+    const button = host.querySelector<HTMLButtonElement>('.resource-card-heading button')!;
+    expect(button.closest('[data-tip-type="label"]')?.getAttribute('data-tip')).toBe(width < 380 ? name : '');
+    expect(button.title).toBe('');
+  });
+
+  it.each([undefined, '   '])('shows the placeholder only on cards with a blank description (%j)', async description => {
+    agent = { ...sharedAgent, description };
+    await render();
+    const placeholder = 'No description yet';
+    expect(host.querySelector('section ul > li p')?.textContent).toBe(placeholder);
+    type(host.querySelector<HTMLInputElement>('input[aria-label="Search agents"]')!, placeholder);
+    expect(host.textContent).toContain('No matching agents');
+    await action('Clear search');
+    await action('Writer');
+    type(nameField(), 'Editor');
+    await action('Save changes');
+    expect(writes[0]).toMatchObject({ name: 'Editor', description: description ?? '' });
+  });
+
+  it('searches and previews a clipped description without opening the editor', async () => {
+    const description = 'Research project updates and summarize support requests. '.repeat(5) + 'Searchable ending';
+    agent = { ...sharedAgent, description };
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(120);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(40);
+    await render();
+    type(host.querySelector<HTMLInputElement>('input[aria-label="Search agents"]')!, 'searchable ending');
+    const preview = host.querySelector<HTMLButtonElement>('section li p button[aria-haspopup="dialog"]')!;
+    expect(preview.textContent).toBe(description);
+    expect(preview.title).toBe('');
+    act(() => preview.click());
+    const dialog = document.querySelector('[role="dialog"][aria-label="Description"]')!;
+    expect(dialog.textContent).toContain(description);
+    act(() => dialog.querySelector<HTMLButtonElement>('[aria-label="Close preview"]')!.click());
+    expect(dialog.isConnected).toBe(false);
+    expect(preview.isConnected).toBe(true);
+  });
+
+  it('shows every matching agent card without pagination', async () => {
     vi.spyOn(api.agents, 'list').mockResolvedValueOnce(Array.from({ length: 51 }, (_, i) => ({
       ...sharedAgent, id: String(i), name: 'Writer ' + i, description: 'Drafts copy',
     })));
     await render();
     type(host.querySelector<HTMLInputElement>('input[aria-label="Search agents"]')!, 'writer');
-    expect(host.querySelectorAll('section tbody tr')).toHaveLength(51);
-    expect(host.querySelector('section tbody')!.textContent).toContain('Drafts copy');
-    expect(host.querySelector('section nav')).toBeNull();
-    act(() => resize(380));
     expect(host.querySelectorAll('section ul > li')).toHaveLength(51);
-    expect(host.querySelector('section ul')!.textContent).not.toContain('Drafts copy');
+    expect(host.querySelector('section ul')!.textContent).toContain('Drafts copy');
     expect(host.querySelector('section nav')).toBeNull();
   });
 
@@ -427,7 +506,7 @@ describe('Provider to agent setup', () => {
     expect(endpoint()).toBe('team');
     await action('Cancel');
     expect(host.querySelector('section')!.textContent).not.toContain('Fork');
-    const copy = [...host.querySelectorAll('section tr button')].filter(b => b.textContent === 'Make a copy');
+    const copy = [...host.querySelectorAll('section li button')].filter(b => b.textContent === 'Make a copy');
     expect(copy).toHaveLength(1);
     expect(copy[0].getAttribute('role')).toBe('menuitem');
     await action('Make a copy');

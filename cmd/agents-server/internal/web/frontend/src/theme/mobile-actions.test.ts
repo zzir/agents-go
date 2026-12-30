@@ -70,6 +70,24 @@ it('gives the phone account menu a full tap target on each button', () => {
   expect(style('button').alignContent).toBe('center');
 });
 
+it('reserves separate touch targets for card names, previews and chat', () => {
+  document.body.innerHTML = `<ul class="resource-cards">
+    <li class="agent-card">
+      <div class="resource-card-heading"><button data-component="Card.Button">Writer</button></div>
+      <p><button class="list-value">Description</button></p>
+      <div class="resource-card-meta"><button>Open chat</button></div>
+    </li>
+    <li class="sandbox-card">
+      <code><button class="list-value">Image</button></code>
+      <span class="sandbox-endpoint"><button class="list-value">Endpoint</button></span>
+    </li>
+  </ul>`;
+  for (const button of document.querySelectorAll('button')) {
+    const { minWidth, minHeight } = getComputedStyle(button);
+    expect([minWidth, minHeight]).toEqual(['44px', '44px']);
+  }
+});
+
 it.each(['side-panel', 'hub-view', 'chat-input-box'])('reserves the full target for %s actions', scope => {
   document.body.innerHTML = `<div class="${scope}">${action('Button')}${action('IconButton')}</div>`;
   const text = style('button:first-child');

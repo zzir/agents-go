@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from 'react';
 
 // Primer imports CSS that the node loader cannot consume. Keep native field,
 // selection and menu events for tests that exercise the real settings panels.
-vi.mock('@primer/react', () => {
+vi.mock('@primer/react', async () => {
   const Box = ({ children, className }: { children?: ReactNode; className?: string }) => <div className={className}>{children}</div>;
   const Control = ({ children, className, disabled }: ComponentProps<'fieldset'>) =>
     <fieldset className={className} disabled={disabled}>{children}</fieldset>;
@@ -19,14 +19,16 @@ vi.mock('@primer/react', () => {
   const Item = ({ id, role = 'menuitem', children, onSelect }: { id?: string; role?: string; children: ReactNode; onSelect: () => void }) =>
     <button type="button" id={id} role={role} onClick={onSelect}>{children}</button>;
   return {
-    Stack: Box, Link: Button, Button, IconButton: Button, Label: Box, Flash: Box, Tooltip: Box,
+    ...(await import('@/components/resourceCardTestStub')).cardPrimerStub,
+    Stack: Box, Link: Button, Button, IconButton: Button, Label: 'span', Flash: Box,
+    CounterLabel: ({ children }: { children: ReactNode }) => <span data-counter>{children}</span>,
     Truncate: ({ children, title, className, maxWidth }: ComponentProps<'div'> & { maxWidth: string }) =>
       <div className={className} title={title} style={{ maxWidth }}>{children}</div>,
     useConfirm: () => async () => true,
     ActionList: Object.assign(List, { Item, Description: Box }),
     ButtonGroup: Box,
     ActionMenu: Object.assign(Box, { Button, Anchor: Box, Overlay: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div> }),
-    PageHeader: Object.assign(Box, { Title: 'h2', TitleArea: Box, Description: Box, Actions: Box }),
+    PageHeader: Object.assign(Box, { Title: 'h2', TitleArea: Box, TrailingVisual: Box, Description: Box, Actions: Box }),
     FormControl: Object.assign(Control, { Label: Box, Caption: Box, Validation: Box }),
     TextInput: Object.assign(Input, { Action: Button }), TextInputWithTokens: Input,
     Textarea: ({ value, onChange, placeholder }: ComponentProps<'textarea'>) =>
@@ -40,7 +42,7 @@ vi.mock('@primer/react', () => {
       <button type="button" role="switch" aria-checked={checked} onClick={onClick} disabled={disabled} />,
   };
 });
-vi.mock('@primer/react/experimental', () => {
+vi.mock('@primer/react/experimental', async () => {
   type Row = { id?: string };
   type Rows = {
     'aria-labelledby': string;
@@ -49,7 +51,8 @@ vi.mock('@primer/react/experimental', () => {
     columns: { header: string; rowHeader?: boolean; renderCell: (row: Row) => ReactNode }[];
   };
   return {
-    Blankslate: Object.assign(() => null, { Description: () => null }),
+    Blankslate: Object.assign(({ children }: { children: ReactNode }) => <div>{children}</div>, { Heading: 'h3', Visual: 'span', Description: 'p' }),
+    Card: (await import('@/components/resourceCardTestStub')).CardStub,
     Table: { Container: 'div', Skeleton: () => null },
     DataTable: ({ data, columns, getRowId, 'aria-labelledby': label }: Rows) => (
       <table aria-labelledby={label}>

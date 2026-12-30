@@ -1495,7 +1495,7 @@ nav.list-pagination {
   text-underline-offset: 3px;
   outline-offset: -2px;
 }
-.list-value[aria-expanded="true"] {
+.list-value[aria-expanded="true"]:not([aria-haspopup]) {
   white-space: normal;
   overflow-wrap: anywhere;
 }

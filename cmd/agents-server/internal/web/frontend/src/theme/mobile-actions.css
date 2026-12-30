@@ -12,6 +12,14 @@
     font-size: var(--base-text-size-sm);
   }
 
+  /* Card links and text previews have no surrounding Primer button target. */
+  .resource-card-heading [data-component="Card.Button"],
+  .resource-cards .list-value,
+  .agent-card .resource-card-meta button {
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+  }
+
   /* Forms, list actions and dialogs use the same rhythm even when portaled. */
   button[data-component="Button"]:not([data-size="small"]),
   button[data-component="Dialog.FooterButton"][data-size],

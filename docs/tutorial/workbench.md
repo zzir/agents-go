@@ -74,8 +74,10 @@ In **Model connections**, select **New provider** or reopen an existing one.
 **Test provider → Test connection** checks the model list or sign-in status.
 A successful check does not guarantee a reply. Choose **… → New agent** on
 a provider's row or **Agents → New agent**. **Create agent** returns to the
-list. For a shared agent, use **… → Make a copy** or **Make a private copy**
-in its read-only details. Save the copy to keep it.
+list. Select a shortened description, model or provider on the card to
+preview the full text. Select the agent's name to edit it or view its
+read-only details. For a shared agent, use **… → Make a copy** on the card
+or **Make a private copy** in its read-only details. Save the copy to keep it.
 
 **Tools & access** controls what the agent can use. To delegate work,
 enable [**Spawn subagents & background tasks**](../howto/workflows.md#run-it-from-a-session).
@@ -393,11 +395,11 @@ and bind a workspace to the session.
    enter a template ID and API key. Use **Service connection** for a custom
    endpoint. To describe the environment, open **Agent instructions** and
    write a prompt or choose **Insert working agreement** for a starting point.
-   Each row shows the image or template above the connection and runtime
+   Each card shows the image or template above the connection and runtime
    details. Search for a policy such as **No network** or a host key
-   warning to narrow the list. Select a shortened value to expand it.
+   warning to narrow the list. Select a shortened value to preview the full text.
    Select the sandbox name to edit it or choose
-   **… → Test sandbox** on its row to run a health check.
+   **… → Test sandbox** on its card to run a health check.
 2. In a session, choose **+ → Workspace → New workspace…** in the composer
    to create a working tree on that sandbox, mounted at `/workspace`.
    The first run binds the session to it for good.
@@ -462,9 +464,10 @@ Reverting all edits clears the discard prompt.
 In Agents, Model connections, MCP servers, Skills, Sandboxes and Guardrails, use the
 search box to find a resource. Select its name to edit it or view its
 read-only details. Choose **Back** to return from a read-only view.
-**Agents** and **Guardrails** show all matching rows together. On narrow
-screens, the model and provider or the guardrail stages and mode appear
-below each name. Expand a built-in guardrail to read its description.
+**Agents** and **Sandboxes** show all matching cards and a count.
+Each agent card shows its model and provider. **Guardrails** lists all
+matching rows, with stages and mode below each name on narrow screens.
+Expand a built-in guardrail to read its description.
 
 - **Preferences** shows your profile. In OAuth mode, choose **New token**
   under **Personal access tokens** to create one.
