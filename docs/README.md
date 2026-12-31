@@ -17,7 +17,7 @@ select its Git tag before reading the docs.
 
 | Area | Pages |
 |---|---|
-| Workbench features | [System Agents](tutorial/workbench.md#configure-system-agents) · [Generation evaluation](howto/generation-evaluation.md) · [Reviewer evaluation](howto/review-evaluation.md) · [Memory files](howto/workbench-memory.md) · [Image input](howto/attachments.md) · [Workflows](howto/workflows.md) · [Slack](howto/workbench-im-slack.md) · [IM agents](howto/workbench-im-slack.md#create-and-share-an-im-agent) · [Response modes](howto/workbench-im-slack.md#choose-when-to-reply) · [Personal Slack MCP](howto/workbench-im-slack.md#connect-personal-slack-mcp) |
+| Workbench features | [Manage settings in chat](howto/workbench-management.md) · [System Agents](tutorial/workbench.md#configure-system-agents) · [Generation evaluation](howto/generation-evaluation.md) · [Reviewer evaluation](howto/review-evaluation.md) · [Memory files](howto/workbench-memory.md) · [Image input](howto/attachments.md) · [Workflows](howto/workflows.md) · [Slack](howto/workbench-im-slack.md) · [IM agents](howto/workbench-im-slack.md#create-and-share-an-im-agent) · [Response modes](howto/workbench-im-slack.md#choose-when-to-reply) · [Personal Slack MCP](howto/workbench-im-slack.md#connect-personal-slack-mcp) |
 | Workbench administration | [Deployment](howto/workbench-deploy.md) · [Authentication](howto/workbench-auth.md) · [MCP OAuth troubleshooting](howto/mcp-oauth-troubleshooting.md) |
 | Core | [Agents](howto/agents.md) · [Running agents](howto/running_agents.md) · [Results](howto/results.md) |
 | Tools | [Tools](howto/tools.md) — an argument struct becomes the JSON schema, an agent becomes a tool · [MCP](howto/mcp.md) · [Sandbox agents](howto/sandbox.md) · [Skills](howto/skills.md) |

@@ -178,8 +178,7 @@ func (h *SkillHandler) Update(c *gin.Context) error {
 	return nil
 }
 
-// Delete removes a skill; an agent whose selection still names it stops
-// advertising it (invariant 13).
+// Delete removes a skill once no explicit selections refer to it.
 //
 //	@Summary	Delete skill
 //	@Tags		skills

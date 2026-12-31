@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 
 	"github.com/uptrace/bun"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
@@ -31,9 +32,14 @@ func AccessStillValid(ctx context.Context, db bun.IDB, a authz.Actor, resource s
 		ok, err := q.Model((*IMAccount)(nil)).Where("owner_id=? AND id=?", a.ID, id).Exists(ctx)
 		return err == nil && ok
 	case "memory":
-		if id == "global" {
+		if strings.HasPrefix(id, "global/") {
 			return a.Admin()
 		}
+		parts := strings.SplitN(id, "/", 3)
+		if len(parts) != 3 || parts[0] != "agent" || !IsID(parts[1]) {
+			return false
+		}
+		id = parts[1]
 		ok, err := q.Model((*AgentConfig)(nil)).Where("owner_id=? AND scope=? AND id=?", a.ID, ScopePrivate, id).Exists(ctx)
 		return a.Admin() && err == nil && ok
 	case "guardrails", "sandboxes":

@@ -1339,6 +1339,10 @@ components:
       type: object
     handler.approveReq:
       properties:
+        management_credential:
+          description: ManagementCredential supplies a fresh key only for a preview
+            requesting it.
+          type: string
         memory_scope:
           description: MemoryScope is required for a choice of destinations and for
             any IM agent write.

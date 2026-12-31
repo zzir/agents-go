@@ -45,7 +45,7 @@ cite it as `invariant 42`. For public contracts see the
 | 11 | Persist tokens and refresh credentials together through `persistGrant`, including rotations. Live and restored connections share the same refreshing token source. |
 | 146 | Base the public MCP OAuth metadata document and its callback only on the configured HTTPS origin. A saved CIMD grant requires the same document URL. |
 | 147 | Show the live connection's negotiated protocol and declared capabilities only while connected. Read the handshake locally and keep tool grants independent. |
-| 13 | Unresolved checks block construction. Gate input before generation and publish guarded answers after review. Filter missing skill and MCP IDs and show the count to the user. |
+| 13 | Unresolved checks block construction. Gate input before generation and publish guarded answers after review. Block removal of explicitly selected skills, MCP servers and named rules. Block referenced rule renames. Filter legacy missing skill and MCP IDs and show the count to the user. |
 | 55 | Changing an MCP endpoint, authentication mode, client ID or effective scope set clears its OAuth grant in the same transaction. Reject stale callbacks and refreshes. Keep hosted Slack MCP private. Clear its OAuth grant before transferring ownership. |
 | 71 | Invalid, expired or revoked credentials cost a guess and return 401. Lookup failures return 503 without charge. On WebSocket recheck, retry lookup failures next frame. Disconnect on invalid credentials or a user or role change. |
 

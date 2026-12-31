@@ -46,6 +46,9 @@ func TestPGManagementOperations(t *testing.T) {
 	}
 	t.Run("recovery", TestRecovery)
 	t.Run("workflow", TestFrozenChange)
+	t.Run("resources", TestResources)
+	t.Run("queries", TestProjection)
+	t.Run("sandbox", TestSandboxReview)
 }
 
 func approve(t *testing.T, s Services, b *store.ManagementBinding, r *Review) string {

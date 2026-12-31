@@ -96,6 +96,12 @@ func (s *AgentConfigStore) Update(ctx context.Context, id string, m *AgentConfig
 // with its memory and the triggers that fire it, in one transaction.
 func (s *AgentConfigStore) DeleteOwnedBy(ctx context.Context, id, expectOwner string) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := lockRow(ctx, tx, new(AgentConfig), "id=?", id); err != nil {
+			return err
+		}
+		if err := checkRemoval(ctx, tx, "agents", id); err != nil {
+			return err
+		}
 		if err := deleteOwnedBy[AgentConfig](ctx, tx, s.label, id, expectOwner); err != nil {
 			return err
 		}

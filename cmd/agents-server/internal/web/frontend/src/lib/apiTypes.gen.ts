@@ -11140,6 +11140,8 @@ export interface components {
             run_id?: string;
         };
         "handler.approveReq": {
+            /** @description ManagementCredential supplies a fresh key only for a preview requesting it. */
+            management_credential?: string;
             /** @description MemoryScope is required for a choice of destinations and for any IM agent write. */
             memory_scope?: string;
             scope?: string;

@@ -8,6 +8,7 @@ import (
 
 	"github.com/uptrace/bun"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/guardrails"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
@@ -54,6 +55,38 @@ func (q query) list(in List) (any, error) {
 	rows := []summary{}
 	stmt := q.tx.NewSelect().Column("id", "name")
 	switch in.Resource {
+	case "sandboxes":
+		stmt = stmt.Model((*store.Sandbox)(nil))
+	case "im_definitions":
+		stmt = stmt.Model((*store.IMDefinition)(nil))
+	case "im_connections":
+		stmt = stmt.Model((*store.IMAccount)(nil)).Where("owner_id=?", q.actor.ID)
+	case "memory":
+		files, err := q.files()
+		if err != nil {
+			return nil, err
+		}
+		rows = files
+		stmt = nil
+	case "providers":
+		stmt = stmt.Model((*store.Provider)(nil))
+	case "mcp":
+		stmt = stmt.Model((*store.McpServerConfig)(nil))
+	case "skills":
+		stmt = stmt.Model((*store.Skill)(nil))
+	case "guardrails":
+		defs, err := guardrails.NewResolver(store.NewGuardrailStore(q.tx)).List(q.ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range defs {
+			id := d.ID
+			if id == "" {
+				id = "builtin/" + d.Name
+			}
+			rows = append(rows, summary{id, d.Name, "site"})
+		}
+		stmt = nil
 	case "agents":
 		stmt = stmt.Model((*store.AgentConfig)(nil))
 	case "workflows":
@@ -64,8 +97,10 @@ func (q query) list(in List) (any, error) {
 	if !authz.Site(in.Resource) && in.Resource != "im_connections" {
 		stmt = stmt.Column("scope").Where("(owner_id=? OR scope=?)", q.actor.ID, store.ScopeGlobal)
 	}
-	if err := stmt.Scan(q.ctx, &rows); err != nil {
-		return nil, err
+	if stmt != nil {
+		if err := stmt.Scan(q.ctx, &rows); err != nil {
+			return nil, err
+		}
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Name == rows[j].Name {
@@ -100,7 +135,114 @@ func (q query) detail(in Lookup, inspect bool) (any, error) {
 	if err := q.remember(in.Resource, authz.Read, in.ID); err != nil {
 		return nil, err
 	}
-	if in.Resource == "workflows" {
+	switch in.Resource {
+	case "sandboxes":
+		sb, err := store.NewSandboxStore(q.tx).Get(q.ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return sandboxView(sb)
+	case "im_definitions":
+		d, err := store.IMInTransaction(q.tx).Definitions().Get(q.ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		v := definitionView(d)
+		if !q.allowed("agents", authz.List) || !store.AccessStillValid(q.ctx, q.tx, q.actor, "agents", authz.List, d.AgentConfigID) || q.remember("agents", authz.List, d.AgentConfigID) != nil {
+			v.AgentConfigID = ""
+		}
+		return map[string]any{"config": v, "version": d.Version}, nil
+	case "im_connections":
+		a, err := store.IMInTransaction(q.tx).GetAccount(q.ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		v := connectionView(a)
+		if !q.allowed("im_definitions", authz.List) || !store.AccessStillValid(q.ctx, q.tx, q.actor, "im_definitions", authz.List, a.DefinitionID) || q.remember("im_definitions", authz.List, a.DefinitionID) != nil {
+			v.DefinitionID = ""
+		}
+		v.WorkspaceID = ""
+		for _, ref := range []struct {
+			resource string
+			list     *[]string
+		}{{"agents", &v.TaskAgents}, {"workflows", &v.TaskWorkflows}, {"mcp", &v.MCPServers}} {
+			for _, id := range *ref.list {
+				if !q.allowed(ref.resource, authz.List) || !store.AccessStillValid(q.ctx, q.tx, q.actor, ref.resource, authz.List, id) || q.remember(ref.resource, authz.List, id) != nil {
+					*ref.list = nil
+					break
+				}
+			}
+		}
+		return map[string]any{"config": v, "enabled": a.Enabled, "version": a.Version}, nil
+	case "guardrails":
+		if strings.HasPrefix(in.ID, "builtin/") {
+			defs, err := guardrails.NewResolver(store.NewGuardrailStore(q.tx)).List(q.ctx)
+			if err != nil {
+				return nil, err
+			}
+			for _, d := range defs {
+				if d.ID == "" && in.ID == "builtin/"+d.Name {
+					return d, nil
+				}
+			}
+			return nil, ErrInvalid
+		}
+		g, err := store.NewGuardrailStore(q.tx).Get(q.ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if inspect {
+			return q.references(Lookup{"guardrails", g.Name})
+		}
+		return ruleView(g), nil
+	case "memory":
+		sc, key, err := fileScope(in.ID)
+		if err != nil {
+			return nil, err
+		}
+		f, err := store.NewMemoryStore(q.tx).GetByKey(q.ctx, sc, key)
+		if err != nil {
+			return nil, err
+		}
+		return File{in.ID, f.Content}, nil
+	case "agents":
+		a, err := store.NewAgentConfigStore(q.tx).Get(q.ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return q.agent(a, inspect)
+	case "skills":
+		sk, err := store.NewSkillStore(q.tx).Get(q.ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if inspect {
+			return q.references(in)
+		}
+		return Skill{sk.Content}, nil
+	case "providers":
+		p, err := store.NewProviderStore(q.tx).Get(q.ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if inspect {
+			return q.references(in)
+		}
+		return map[string]any{"config": providerView(p), "configured": p.APIKey != "" || p.ChatGPTToken != ""}, nil
+	case "mcp":
+		m, err := store.NewMcpServerStore(q.tx).Get(q.ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if inspect {
+			return q.references(in)
+		}
+		var h store.HTTPMcpConfig
+		if json.Unmarshal(m.Config, &h) != nil {
+			return nil, ErrInvalid
+		}
+		return map[string]any{"config": mcpView(m.Name, h), "enabled": m.Enabled, "read_only_tools": h.ReadOnlyTools}, nil
+	case "workflows":
 		w, err := store.NewWorkflowStore(q.tx).Get(q.ctx, in.ID)
 		if err != nil {
 			return nil, err

@@ -205,9 +205,10 @@ export const STEP_APPROVAL_TOOL = 'start_step';
 export const MEMORY_MUTATIONS = new Set(['memory_write', 'memory_append', 'memory_edit', 'memory_move', 'memory_delete']);
 export interface ManagementPreview {
   id: string; resource: string; action: string; target?: string; scope: string;
+  credential?: string;
   before?: Record<string, unknown>; after?: Record<string, unknown>; effects?: string[];
 }
-export const PER_CALL_APPROVALS = new Set(['save_workflow', 'configure_workflow', ...MEMORY_MUTATIONS]);
+export const PER_CALL_APPROVALS = new Set(['save_workflow', 'configure_workflow', 'configure_agent', 'configure_skill', 'configure_provider', 'configure_mcp', 'configure_im_definition', 'configure_im_connection', 'configure_guardrail', 'configure_memory', 'configure_sandbox', ...MEMORY_MUTATIONS]);
 
 // The server's snapshot bound to a pending memory decision.
 export type IMMemoryScope = 'agent' | 'chat';
@@ -224,7 +225,7 @@ export interface MemoryPreview {
 }
 
 // Both tool.approve and tool.reject carry the version shown on the card.
-export interface ApprovalIdentity { run_id: string; approval_id: string; memory_scope?: IMMemoryScope }
+export interface ApprovalIdentity { run_id: string; approval_id: string; management_credential?: string; memory_scope?: IMMemoryScope }
 
 export interface PendingCall {
   approval_id?: string;

@@ -17,7 +17,7 @@ vi.mock('@primer/react', () => {
   return {
     ActionList, ActionMenu,
     Spinner: () => null,
-    Button: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
+    Button: ({ children, onClick, disabled }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" disabled={disabled} onClick={onClick}>{children}</button>,
     ButtonGroup: ({ children }: { children?: ReactNode }) => <>{children}</>,
     IconButton: ({ 'aria-label': label, onClick }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" aria-label={label} onClick={onClick} />,
     Label: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
@@ -340,6 +340,26 @@ describe('ToolCallCard approval', () => {
     key('Enter');
     expect(m.reject.mock.calls).toEqual([['c1', undefined, identity]]);
     m.unmount();
+  });
+
+  it('keeps the E2B credential out of the preview and sends it only with this decision', () => {
+    const preview = {
+      resource: 'sandboxes', id: 'operation', scope: 'site', action: 'create',
+      after: { name: 'demo', type: 'e2b' }, credential: 'E2B API key',
+    };
+    const card = mount({ ...pending('configure_sandbox', { operation: 'create' }), management_preview: preview });
+    const field = card.host.querySelector<HTMLInputElement>('input[type=password]')!;
+    expect(field.getAttribute('aria-label')).toBe('E2B API key');
+    expect(card.buttons()[0].disabled).toBe(true);
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'test-only-key');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(card.host.textContent).not.toContain('test-only-key');
+    expect(JSON.stringify(preview)).not.toContain('test-only-key');
+    card.click('Approve once');
+    expect(card.approve.mock.calls).toEqual([['c1', 'once', { ...identity, management_credential: 'test-only-key' }]]);
+    card.unmount();
   });
 
   it('offers any other tool one approve, named for what it does', () => {

@@ -22,8 +22,27 @@ func (s *GuardrailStore) Create(ctx context.Context, g *Guardrail) error { retur
 
 // Update overwrites the guardrail; ErrNotFound when absent.
 func (s *GuardrailStore) Update(ctx context.Context, id string, g *Guardrail) error {
-	return s.update(ctx, id, g)
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, guardTx bun.Tx) error {
+		return s.updateFrom(ctx, guardTx, id, g, func(old *Guardrail) error {
+			if g.Name != old.Name {
+				return checkRemoval(ctx, guardTx, "guardrails", old.Name)
+			}
+			return nil
+		})
+	})
 }
 
 // Delete removes the guardrail; ErrNotFound when absent.
-func (s *GuardrailStore) Delete(ctx context.Context, id string) error { return s.delete(ctx, id) }
+func (s *GuardrailStore) Delete(ctx context.Context, id string) error {
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		var old Guardrail
+		if err := lockRow(ctx, tx, &old, "id=?", id); err != nil {
+			return err
+		}
+		if err := checkRemoval(ctx, tx, "guardrails", old.Name); err != nil {
+			return err
+		}
+		_, err := tx.NewDelete().Model(&old).WherePK().Exec(ctx)
+		return err
+	})
+}

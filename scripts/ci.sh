@@ -107,7 +107,7 @@ check_postgres() (
   export AGENTS_PG_TEST_DSN="$PG_DSN"
   if [ "$1" = postgres-full ]; then
     step "Test all workbench PostgreSQL suites"
-    go test -count=1 ./internal/store ./internal/bridge ./internal/handler ./internal/im/...
+    go test -count=1 ./internal/store ./internal/bridge ./internal/handler ./internal/management ./internal/im/...
     return
   fi
 
@@ -132,7 +132,7 @@ check_postgres() (
     TestSocketToThreadWithTwoInstallations
   )
   local IFS='|'
-  go test -count=1 -run "^(${tests[*]})$" ./internal/store ./internal/bridge ./internal/handler ./internal/im
+  go test -count=1 -run "^(${tests[*]})$" ./internal/store ./internal/bridge ./internal/handler ./internal/management ./internal/im
 )
 
 case "$#:${1:-}" in

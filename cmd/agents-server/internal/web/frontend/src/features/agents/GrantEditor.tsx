@@ -3,7 +3,9 @@ import type { AuthUser } from '@/lib/api';
 import './grants.css';
 
 const labels = {
-  workflows: 'Workflows',
+  workflows: 'Workflows', agents: 'Agents', skills: 'Skills', providers: 'Providers',
+  mcp: 'MCP servers', im_definitions: 'IM definitions', im_connections: 'Slack connections',
+  guardrails: 'Guardrails', memory: 'Memory files', sandboxes: 'Sandboxes',
 } as const;
 const actions = { list: 'List', read: 'Read', create: 'Create', update: 'Edit', delete: 'Delete' } as const;
 type Action = keyof typeof actions;
@@ -34,7 +36,7 @@ export function GrantEditor({ user, value, onChange }: {
           <tbody>{(Object.keys(labels) as Resource[]).map(key => {
             const allowed = user.capabilities?.[key] ?? [];
             if (!allowed.length) return null;
-            const label = key as string === 'guardrails' && user.role !== 'admin' ? 'Guardrail references' : labels[key];
+            const label = key === 'guardrails' && user.role !== 'admin' ? 'Guardrail references' : labels[key];
             return <tr key={key}><th scope="row">{label}</th>
               {(Object.keys(actions) as Action[]).map(op => <td key={op}>{allowed.includes(op)
                 ? <input type="checkbox" aria-label={label + ' ' + actions[op]} checked={!!value[key]?.includes(op)}

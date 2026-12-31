@@ -22,14 +22,15 @@ type ManagementOperation struct {
 
 // ManagementPreview is owner-only. Never include it in model output.
 type ManagementPreview struct {
-	ID       string          `json:"id"`
-	Action   string          `json:"action"`
-	Resource string          `json:"resource"`
-	Target   string          `json:"target,omitempty"`
-	Scope    string          `json:"scope"`
-	Before   json.RawMessage `json:"before,omitempty" swaggertype:"object"`
-	After    json.RawMessage `json:"after,omitempty" swaggertype:"object"`
-	Effects  []string        `json:"effects,omitempty"`
+	Credential string          `json:"credential,omitempty"`
+	ID         string          `json:"id"`
+	Action     string          `json:"action"`
+	Resource   string          `json:"resource"`
+	Target     string          `json:"target,omitempty"`
+	Scope      string          `json:"scope"`
+	Before     json.RawMessage `json:"before,omitempty" swaggertype:"object"`
+	After      json.RawMessage `json:"after,omitempty" swaggertype:"object"`
+	Effects    []string        `json:"effects,omitempty"`
 }
 
 // Audit records the outcome without tool input or credentials.

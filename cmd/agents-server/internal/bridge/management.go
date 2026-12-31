@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/uptrace/bun"
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/management"
@@ -19,6 +20,12 @@ const managementKey = "workbench_management"
 
 type managementRoute struct{}
 type decisionActor struct{}
+type managementCredential struct{}
+
+// WithManagementCredential carries a one-time owner input outside model and pause state.
+func WithManagementCredential(ctx context.Context, value string) context.Context {
+	return context.WithValue(ctx, managementCredential{}, value)
+}
 
 // WithDecisionActor binds the current authenticated credential to a decision.
 func WithDecisionActor(ctx context.Context, user protocol.UserInfo) context.Context {
@@ -26,7 +33,31 @@ func WithDecisionActor(ctx context.Context, user protocol.UserInfo) context.Cont
 }
 
 func (r *Runner) managementServices() management.Services {
-	return management.Services{DB: r.db}
+	return management.Services{DB: r.db,
+		Sync: func(ctx context.Context, resource, id string) error {
+			if resource != "sandboxes" {
+				return nil
+			}
+			var rows []store.WorkspaceGen
+			if err := r.db.NewSelect().Model((*store.Workspace)(nil)).Column("id", "runtime_gen").Where("sandbox_id=?", id).Scan(ctx, &rows); err != nil {
+				return err
+			}
+			for _, row := range rows {
+				r.Deps.SandboxManager.RetireWorkspace(row.ID, row.RuntimeGen)
+				if r.CloseTerminals != nil {
+					r.CloseTerminals(row.ID, row.RuntimeGen)
+				}
+			}
+			return nil
+		},
+		MCPLive: func(id string) bool { return r.Deps.McpManager.IsConnected(id) || r.Deps.McpManager.IsConnecting(id) },
+		ValidateAgent: func(ctx context.Context, tx bun.Tx, ac *store.AgentConfig) error {
+			if _, err := DecodeAgentSpec(ac); err != nil {
+				return err
+			}
+			return ValidateAgentToolNames(ctx, store.NewMcpServerStore(tx), ac.Tools)
+		},
+	}
 }
 
 func (r *Runner) prepareManagement(ctx context.Context, sid, owner, agent, run string, direct bool, raw json.RawMessage) (context.Context, *management.Run, error) {
@@ -83,6 +114,13 @@ func (r *Runner) managementDecision(ctx context.Context, p *store.PendingApprova
 	rev := m.Reviews[call.ToolCallID]
 	if rev == nil || rev.Args != call.Arguments || rev.Tool != call.ToolName || rev.ApprovalID == "" || rev.ApprovalID != call.ApprovalID || call.ManagementPreview == nil || rev.Preview.ID != call.ManagementPreview.ID {
 		return nil, store.ErrManagementAccess
+	}
+	if d.im.Approve && rev.Preview.Credential != "" {
+		secret, _ := ctx.Value(managementCredential{}).(string)
+		if secret == "" || len(secret) > 8192 || secret == "********" {
+			return nil, store.ErrManagementAccess
+		}
+		rev.Credential = secret
 	}
 	if ttl := r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes); ttl > 0 {
 		rev.Deadline = p.CreatedAt.Add(time.Duration(ttl) * time.Minute)

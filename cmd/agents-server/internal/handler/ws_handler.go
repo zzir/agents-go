@@ -171,7 +171,7 @@ func (h *WSHandler) Handle(conn *server.WSConn) {
 				log.Error("unmarshal tool.approve", "error", err)
 				continue
 			}
-			go h.resolve(conn, msg.RunID, msg.ToolCallID, msg.ApprovalID, true, bridge.ParseApprovalScope(msg.Scope), "", msg.MemoryScope)
+			go h.resolve(conn, msg.RunID, msg.ToolCallID, msg.ApprovalID, true, bridge.ParseApprovalScope(msg.Scope), "", msg.MemoryScope, msg.ManagementCredential)
 
 		case protocol.EventToolReject:
 			var msg protocol.ToolReject
@@ -179,7 +179,7 @@ func (h *WSHandler) Handle(conn *server.WSConn) {
 				log.Error("unmarshal tool.reject", "error", err)
 				continue
 			}
-			go h.resolve(conn, msg.RunID, msg.ToolCallID, msg.ApprovalID, false, bridge.ApprovalOnce, msg.Reason, "")
+			go h.resolve(conn, msg.RunID, msg.ToolCallID, msg.ApprovalID, false, bridge.ApprovalOnce, msg.Reason, "", "")
 
 		case protocol.EventRunCancel:
 			var msg protocol.RunCancel
@@ -260,7 +260,7 @@ func (h *WSHandler) handleRunCreate(conn *server.WSConn, msg protocol.RunCreate)
 // resolve applies an approve/reject decision (persisted by the runner). The
 // decision resumes the SAME run id; OnRunAttach re-attaches connections not yet
 // watching.
-func (h *WSHandler) resolve(conn *server.WSConn, runID, toolCallID, approvalID string, approve bool, scope bridge.ApprovalScope, reason, target string) {
+func (h *WSHandler) resolve(conn *server.WSConn, runID, toolCallID, approvalID string, approve bool, scope bridge.ApprovalScope, reason, target, credential string) {
 	log := logging.Ctx(conn.Context())
 	pending, err := ownsApproval(conn.Context(), h.approvals, h.sessions, conn.User.ID, runID, toolCallID, approvalID)
 	if err != nil {
@@ -279,7 +279,7 @@ func (h *WSHandler) resolve(conn *server.WSConn, runID, toolCallID, approvalID s
 	if !conn.Recheck() {
 		return
 	}
-	_, sessionID, err := resolveReviewedCall(bridge.WithDecisionActor(conn.Context(), conn.User), h.runner, pending, approve, scope, reason, target)
+	_, sessionID, err := resolveReviewedCall(bridge.WithDecisionActor(bridge.WithManagementCredential(conn.Context(), credential), conn.User), h.runner, pending, approve, scope, reason, target)
 	if err == nil {
 		h.audit(conn, "ws.approval", toolCallID, auditDecision(approve, scope, pending.call))
 	}

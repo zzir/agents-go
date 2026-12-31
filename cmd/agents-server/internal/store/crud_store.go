@@ -179,25 +179,6 @@ func getByID[T any](ctx context.Context, db bun.IDB, label, id string) (*T, erro
 	return m, nil
 }
 
-// update overwrites every column of the row except id and created_at.
-// Returns an ErrNotFound-wrapping error when the row doesn't exist.
-func (s *CrudStore[T]) update(ctx context.Context, id string, m *T) error {
-	err := s.sealedWrite(m, func() error {
-		res, err := s.db.NewUpdate().Model(m).
-			ExcludeColumn("id", "created_at").
-			Where("id = ?", id).
-			Exec(ctx)
-		if err != nil {
-			return err
-		}
-		return requireRows(res)
-	})
-	if err != nil {
-		return fmt.Errorf("updating %s %s: %w", s.label, id, err)
-	}
-	return nil
-}
-
 // lockRow reads the row matching where into model inside tx — SELECT ... FOR
 // UPDATE on PostgreSQL; SQLite's one connection serializes by itself.
 // ErrNotFound when none.

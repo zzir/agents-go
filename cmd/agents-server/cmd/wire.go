@@ -139,6 +139,7 @@ type handlers struct {
 func newHandlers(st *stores, svc *services, audit protocol.AuditFunc, baseURL string, info handler.ServerInfo) *handlers {
 	terminal := handler.NewTerminalHandler(st.Sandboxes, st.Workspaces, svc.Sandboxes, st.SettingReader)
 	terminal.Audit = audit
+	svc.Runner.CloseTerminals = terminal.CloseWorkspaceTerminals
 	ws := handler.NewWSHandler(svc.Runner, st.Sessions, st.PendingApprovals)
 	svc.IM.OnAccountChanged = ws.IMChanged
 	svc.Scheduler.EnableIMSchedules(ws.IMChanged, svc.IM.Wake)

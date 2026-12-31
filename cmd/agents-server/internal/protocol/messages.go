@@ -149,7 +149,8 @@ type ToolApprove struct {
 	// Scope extends an exec_command approval: "once" (default), "same" or "all".
 	Scope string `json:"scope,omitempty"`
 	// MemoryScope selects a reviewed IM memory destination ("agent" or "chat").
-	MemoryScope string `json:"memory_scope,omitempty"`
+	MemoryScope          string `json:"memory_scope,omitempty"`
+	ManagementCredential string `json:"management_credential,omitempty"`
 }
 
 // ToolReject uses the same pause identity as ToolApprove, with an optional reason.

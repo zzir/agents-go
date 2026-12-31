@@ -45,6 +45,7 @@ type command struct {
 
 // Review freezes the normalized change and dependencies at the pause.
 type Review struct {
+	Credential                                   string `json:"-"`
 	Preview                                      store.ManagementPreview
 	Digest, Args, Dependencies, Tool, ApprovalID string
 	Deadline                                     time.Time
@@ -53,11 +54,13 @@ type Review struct {
 // Services holds local validation and post-commit services.
 type Services struct {
 	DB            *bun.DB
+	MCPLive       func(string) bool
 	ValidateAgent func(context.Context, bun.Tx, *store.AgentConfig) error
 	Sync          func(context.Context, string, string) error
 }
 
 type change struct {
+	credential   string
 	ctx          context.Context
 	tx           bun.Tx
 	services     Services
@@ -131,7 +134,7 @@ func parse(raw string) (command, json.RawMessage, error) {
 	return in, fields, nil
 }
 
-func (s Services) evaluate(ctx context.Context, tx bun.Tx, b *store.ManagementBinding, resource, tool, args, id string) (*Review, *change, error) {
+func (s Services) evaluate(ctx context.Context, tx bun.Tx, b *store.ManagementBinding, resource, tool, args, id, credential string) (*Review, *change, error) {
 	actor, err := b.Verify(ctx, tx)
 	if err != nil {
 		return nil, nil, err
@@ -143,7 +146,7 @@ func (s Services) evaluate(ctx context.Context, tx bun.Tx, b *store.ManagementBi
 	if in.Operation != authz.Create && !store.AccessStillValid(ctx, tx, actor, resource, in.Operation, in.ID) {
 		return nil, nil, ErrInvalid
 	}
-	c := &change{ctx: ctx, tx: tx, services: s, actor: actor, binding: b, op: in.Operation, id: in.ID, fields: fields,
+	c := &change{ctx: ctx, credential: credential, tx: tx, services: s, actor: actor, binding: b, op: in.Operation, id: in.ID, fields: fields,
 		preview: store.ManagementPreview{ID: id, Resource: resource, Action: string(in.Operation), Target: in.ID, Scope: "private"}}
 	if authz.Site(resource) {
 		c.preview.Scope = "site"
@@ -152,6 +155,24 @@ func (s Services) evaluate(ctx context.Context, tx bun.Tx, b *store.ManagementBi
 		c.id = id
 	}
 	switch resource {
+	case "sandboxes":
+		err = c.sandbox()
+	case "im_definitions":
+		err = c.definition()
+	case "im_connections":
+		err = c.connection()
+	case "guardrails":
+		err = c.guardrail()
+	case "memory":
+		err = c.file()
+	case "agents":
+		err = c.agent()
+	case "skills":
+		err = c.skill()
+	case "mcp":
+		err = c.mcp()
+	case "providers":
+		err = c.provider()
 	case "workflows":
 		err = c.workflow()
 	default:
@@ -174,7 +195,7 @@ func (s Services) Preview(ctx context.Context, b *store.ManagementBinding, resou
 	var review *Review
 	err := s.DB.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		var err error
-		review, _, err = s.evaluate(ctx, tx, b, resource, tool, args, store.NewID())
+		review, _, err = s.evaluate(ctx, tx, b, resource, tool, args, store.NewID(), "unsaved preview")
 		if err != nil {
 			return err
 		}
@@ -218,11 +239,11 @@ func (s Services) Commit(ctx context.Context, b *store.ManagementBinding, run, c
 			return err
 		}
 		if tx.Dialect().Name() == dialect.PG {
-			if _, err := tx.ExecContext(ctx, "LOCK TABLE users, providers, agent_configs, skills, mcp_servers, guardrails, workflows, triggers, im_definitions, im_accounts, im_schedules, memories, sandboxes, workspaces IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+			if _, err := tx.ExecContext(ctx, "LOCK TABLE users, settings, providers, agent_configs, skills, mcp_servers, guardrails, workflows, triggers, im_definitions, im_accounts, im_schedules, memories, sandboxes, workspaces IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 				return err
 			}
 		}
-		now, c, err := s.evaluate(ctx, tx, b, op.Resource, r.Tool, r.Args, op.ID)
+		now, c, err := s.evaluate(ctx, tx, b, op.Resource, r.Tool, r.Args, op.ID, r.Credential)
 		if err != nil || now.Digest != op.Digest || (!r.Deadline.IsZero() && !time.Now().Before(r.Deadline)) {
 			return ErrStale
 		}

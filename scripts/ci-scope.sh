@@ -25,6 +25,8 @@ while IFS= read -r -d '' path; do
     "$web"/package.json|"$web"/vite.config.*|"$web"/tsconfig*.json|"$web"/.npmrc|"$internal"/web/embed.go)
       full=true ;;
     "$web"/*) frontend=true ;;
+    "$internal"/management/*)
+      server=true; server_race=true; postgres=true ;;
     "$internal"/store/*|"$internal"/testdb/*)
       server=true; postgres=true ;;
     "$internal"/bridge/*|"$internal"/im/*|"$internal"/server/ws*|"$internal"/server/ratelimit*|\

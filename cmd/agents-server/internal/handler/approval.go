@@ -122,6 +122,9 @@ func (h *ApprovalHandler) Approve(c *gin.Context) error {
 	if err := bindOptional(c, &req); err != nil { // absent → once
 		return err
 	}
+	if req.ManagementCredential != "" {
+		c.Request = c.Request.WithContext(bridge.WithManagementCredential(c.Request.Context(), req.ManagementCredential))
+	}
 	return h.resolve(c, true, req.toScope(), "", req.MemoryScope)
 }
 
@@ -207,7 +210,9 @@ func (h *ApprovalHandler) ApproveAll(c *gin.Context) error {
 // approveReq is the optional body of an approve request. Scope extends an
 // exec_command decision: "once" (default), "same" (this exact command), "all".
 type approveReq struct {
-	Scope string `json:"scope"`
+	// ManagementCredential supplies a fresh key only for a preview requesting it.
+	ManagementCredential string `json:"management_credential,omitempty"`
+	Scope                string `json:"scope"`
 	// MemoryScope is required for a choice of destinations and for any IM agent write.
 	MemoryScope string `json:"memory_scope,omitempty"`
 }

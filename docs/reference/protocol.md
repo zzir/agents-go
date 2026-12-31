@@ -151,11 +151,33 @@ retains the transcript. Sensitive model tracing is disabled.
 `workbench_inspect` uses the same inputs and checks `list` for each
 collection it expands. The queries never contact external services.
 
-For `configure_workflow` use `operation=create` with `config`, `update`
-with `id` and `changes`, or `delete` with `id`. Use stable step IDs
-and agent IDs. Creation never replaces a name collision. Delegated
-changes are limited to the caller's own private rows. Shared rows remain
-read-only, including for the owner and administrators.
+Each proposal takes `operation=create` with `config`, `update` with `id`
+and a partial `changes` object, or `delete` with `id`. Arrays replace
+the selected list. Use the IDs returned by the query tools. A name
+collision never authorizes replacement. Shared rows remain read-only
+for delegated changes, including for owners and administrators.
+
+| Resource | Tool | Scope and constraints |
+| --- | --- | --- |
+| `workflows` | `configure_workflow` | Private graph. Preserve stable step IDs and reference agents by ID. |
+| `agents` | `configure_agent` | Private runnable agents. Excludes management grants, managing agents, decision agents and publication. |
+| `skills` | `configure_skill` | Complete private `SKILL.md`. An edit to an imported body detaches it from sync. |
+| `providers` | `configure_provider` | Private routing metadata. Authenticate separately. |
+| `mcp` | `configure_mcp` | Private, disabled and disconnected HTTP servers. Review tools and trust separately. |
+| `im_definitions` | `configure_im_definition` | Private definitions. Installed copies retain their pinned revision. |
+| `im_connections` | `configure_im_connection` | Own disabled Slack installations. Supply `definition_id` and `definition_version` on creation. |
+| `guardrails` | `configure_guardrail` | Admin only. Members may list names for references. Built-ins are immutable. |
+| `memory` | `configure_memory` | Admin only. Use `global/path` or `agent/<private-agent-id>/path` as `config.path` on create and as `id` thereafter. A directory deletion checks every descendant and version. |
+| `sandboxes` | `configure_sandbox` | Admin only. Docker or E2B. The review pins revision and workspace bindings. Identity changes and removal require an unbound configuration. |
+
+A destination with saved credentials cannot be redirected through a
+provider or MCP proposal. Clear or replace credentials manually. Keep
+secrets out of every tool argument. For E2B, when `management_preview.credential`
+requests a fresh key, include `management_credential` only in the individual
+REST or WebSocket approval. The review contains the field label. The key
+is excluded from model input, pause state and operation records. A rejected
+or stale change cannot update the saved key. See the
+[operator guide](../howto/workbench-management.md) for manual steps.
 
 The REST pending call and WebSocket `run.tool_call` carry the same
 `management_preview` with operation ID, action, resource, scope, target,

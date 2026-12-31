@@ -933,6 +933,22 @@ protect dependency sets. Never perform remote calls while holding them.
 
 [Rule 39](workbench-invariants.md#tasks-and-workflows) · [Contract](../reference/protocol.md#workbench-management)
 
+### 5.209 Separate configuration proposals from remote access
+
+Expose a typed writer per resource and use the same local transaction for
+validation in preview and at commit. A generic forwarding tool would make
+publish, activation, installation and network operations reachable through
+an ordinary update. Keep them separate. Reject changes to a credentialed
+provider or MCP destination. Disconnected MCP servers stay disabled until
+the owner reviews credentials and trust. E2B requires a key at creation,
+so its owner supplies one directly when approving the displayed destination.
+
+This costs another manual step for remote services and requires a new
+proposal when dependencies change. Runtime synchronization happens after
+commit so retries cannot replay the configuration write.
+
+[Rule 39](workbench-invariants.md#tasks-and-workflows) · [Contract](../reference/protocol.md#workbench-management)
+
 ### 5.58 Saving a model-authored workflow requires approval
 
 Retired the name-based authoring pair in favor of explicit, ID-bound

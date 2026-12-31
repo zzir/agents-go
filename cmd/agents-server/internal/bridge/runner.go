@@ -28,6 +28,8 @@ type EventSink func(env *protocol.Envelope)
 // Runner executes streamed agent runs; lifecycle, cancellation, buffering and
 // fan-out are the hub's, so a run outlives the connection that started it.
 type Runner struct {
+	// CloseTerminals retires workspace terminals after a reviewed sandbox change.
+	CloseTerminals func(string, int64)
 	// IM is attached once at startup, before recovery or any launch.
 	IM   IMRuntime
 	db   *bun.DB

@@ -58,7 +58,7 @@ func (s *SkillStore) Create(ctx context.Context, m *Skill) error { return s.crea
 
 // DeleteOwnedBy removes the skill while it still belongs to expectOwner.
 func (s *SkillStore) DeleteOwnedBy(ctx context.Context, id, expectOwner string) error {
-	return deleteOwnedBy[Skill](ctx, s.db, s.label, id, expectOwner)
+	return removeUnreferenced(ctx, s.CrudStore, "skills", id, expectOwner)
 }
 
 // SetScope moves the skill between global and private; expectOwner is the

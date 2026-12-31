@@ -13,7 +13,11 @@ import (
 )
 
 var writers = map[string]string{
+	"configure_sandbox":       "sandboxes",
+	"configure_im_definition": "im_definitions", "configure_im_connection": "im_connections",
+	"configure_guardrail": "guardrails", "configure_memory": "memory",
 	"configure_workflow": "workflows",
+	"configure_agent":    "agents", "configure_skill": "skills", "configure_mcp": "mcp", "configure_provider": "providers",
 }
 
 // Writer identifies calls requiring one owner decision.
@@ -67,7 +71,26 @@ func narrow(schema map[string]any, key string, options []string) {
 	}
 }
 func writerSchema(resource string) map[string]any {
-	if resource == "workflows" {
+	switch resource {
+	case "sandboxes":
+		return params[Input[Sandbox]]()
+	case "im_definitions":
+		return params[Input[Definition]]()
+	case "im_connections":
+		return params[Input[Connection]]()
+	case "guardrails":
+		return params[Input[Guardrail]]()
+	case "memory":
+		return params[Input[File]]()
+	case "agents":
+		return params[Input[Agent]]()
+	case "skills":
+		return params[Input[Skill]]()
+	case "mcp":
+		return params[Input[MCP]]()
+	case "providers":
+		return params[Input[Provider]]()
+	case "workflows":
 		return params[Input[Workflow]]()
 	}
 	return nil

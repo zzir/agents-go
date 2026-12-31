@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ActionList, ActionMenu, Button } from '@primer/react';
 import { formatTime } from '@/lib/time';
 import { approvalExpiry } from '@/lib/approvalBatch';
@@ -22,9 +22,17 @@ export function ApprovalActions({ toolCall, cardRef, reviewBlocked, reviewMemory
   const decision = useMemo(() => !reviewBlocked && toolCall.approvalRunId && toolCall.approval_id
     ? { run_id: toolCall.approvalRunId, approval_id: toolCall.approval_id }
     : undefined, [reviewBlocked, toolCall.approvalRunId, toolCall.approval_id]);
+  const credential = toolCall.management_preview?.credential;
+  const secret = useRef<HTMLInputElement>(null);
+  const [ready, setReady] = useState(false);
   const approve = useCallback((scope: 'once' | 'same' | 'all' = 'once') => {
-    if (decision) onApprove?.(tool_call_id, scope, decision);
-  }, [onApprove, decision, tool_call_id]);
+    if (!decision) return;
+    if (credential) {
+      const key = secret.current?.value;
+      if (!key) return;
+      onApprove?.(tool_call_id, scope, { ...decision, management_credential: key });
+    } else onApprove?.(tool_call_id, scope, decision);
+  }, [onApprove, decision, tool_call_id, credential]);
   const expires = approvalExpiry(pending, decision);
   const targets = im && reviewMemory ? memoryActions(preview) : [];
   const chooseTarget = targets.length > 0;
@@ -69,13 +77,17 @@ export function ApprovalActions({ toolCall, cardRef, reviewBlocked, reviewMemory
       {expires && <p className="FormControl-caption">Approval expires <time dateTime={expires}>{formatTime(expires, 'long')}</time>.</p>}
       {requesterOnly && <p className="color-fg-muted">Waiting for the requester to confirm the channel post in Slack.</p>}
       {!decision && <p role="alert">Missing approval details. Refresh the conversation before deciding.</p>}
+      {credential && decision && <label className="FormControl-caption">{credential}
+        <input key={decision.approval_id} type="password" autoComplete="new-password" ref={secret}
+          aria-label={credential} onChange={e => setReady(!!e.target.value)} /> Only sent with this approval.
+      </label>}
       {decision && (onApprove || onReject) && (
         <div className="ToolCallCard-approval">
           {blocked || requesterOnly ? null : chooseTarget ? targets.map(({ label, scope }) => (
             <Button key={scope} size="small" onClick={() => decide(() =>
               onApprove?.(tool_call_id, 'once', { ...decision, memory_scope: scope }))}>{label}</Button>
           )) : (
-            <Button size="small" variant="primary" onClick={() => decide(approve)}>
+            <Button size="small" variant="primary" disabled={!!credential && !ready} onClick={() => decide(approve)}>
               {tool_name === 'exec_command' || toolCall.management_preview ? 'Approve once' : 'Approve'}
             </Button>
           )}
