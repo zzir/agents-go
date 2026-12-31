@@ -202,11 +202,11 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
         <div className="im-actions">
           {editable(current) && <Button size="small" onClick={() => edit(current)}>Edit</Button>}
           {usable(current) && <Button size="small" onClick={() => duplicate(current)}>Duplicate</Button>}
-          {admin && usable(current) && connectButton(current)}
+          {usable(current) && connectButton(current)}
         </div>
       </>
     );
-    if (admin && (editor.action === 'new' || editor.action === 'use')) {
+    if (editor.action === 'new' || editor.action === 'use') {
       return <IMAccountForm key={editor.action} agents={agents} accounts={accounts} source={source} hidden={hidden}
         stale={stale || (!!current && !usable(current))} onClose={close} onCreated={() => { clearFilters(); close(); }} />;
     }
@@ -261,16 +261,15 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
         <div className="im-actions im-agent-actions">
           {a?.owned && !!a.uncertain && <Button size="small" disabled={busy} onClick={deliveries}>Verify ({a.uncertain})</Button>}
           {a && update && <Button size="small" disabled={busy} onClick={() => setReview({ account: a, definition: update })}>Review changes</Button>}
-          {d && !a && (admin && usable(d) ? connectButton(d)
-            : !admin && usable(d) ? <Button size="small" onClick={() => duplicate(d)}>Duplicate</Button>
+          {d && !a && (usable(d) ? connectButton(d)
             : <Button size="small" onClick={() => view(d)}>View</Button>)}
         </div>
-        {(a ? a.owned || a.enabled : d && (admin || own(d))) && <RowMenu label={`Actions for ${name}`} disabled={busy}>
+        {(a ? a.owned : d && (admin || usable(d))) && <RowMenu label={`Actions for ${name}`} disabled={busy}>
           {a?.owned && <ActionList.Item onSelect={openRow}>Edit</ActionList.Item>}
           {a?.owned && !a.uncertain && <ActionList.Item onSelect={deliveries}>Deliveries</ActionList.Item>}
           {a?.owned && d && <ActionList.Divider />}
           {d && editable(d) && <ActionList.Item onSelect={() => edit(d, a)}>{a ? 'Edit behavior' : 'Edit'}</ActionList.Item>}
-          {d && admin && usable(d) && <ActionList.Item onSelect={() => duplicate(d)}>Duplicate</ActionList.Item>}
+          {d && usable(d) && <ActionList.Item onSelect={() => duplicate(d)}>Duplicate</ActionList.Item>}
           {a && d && <ActionList.Item disabled={!ready || !agentFor(d)} onSelect={() => connect(d)}>Add connection</ActionList.Item>}
           {d && admin && d.scope !== 'global' && <ActionList.Item onSelect={() => void change(d, 'global')}>Make global</ActionList.Item>}
           {d?.scope === 'global' && canDemoteRow(admin, me?.id, d) &&
@@ -293,7 +292,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
           <PageHeader.Actions>
             <RefreshButton label="Refresh agents" loading={refreshing} onRefresh={onChanged} />
           </PageHeader.Actions>
-          <PageHeader.Description>Only admins can connect Slack.</PageHeader.Description>
+          <PageHeader.Description>Connect your own Slack app. Credentials and conversations stay private to each connection.</PageHeader.Description>
         </PageHeader>
         {ready && !editor && !agents.some(a => eligibleAgent({ owner_id: me?.id }, a)) && <AgentSetup />}
         {!editor && approvals}

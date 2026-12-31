@@ -128,7 +128,7 @@ function FileSummary({ message: m }: { message: Delivery }) {
 // A turn can contain many parts. Only expanded, unresolved parts need an account lookup.
 function TurnActions({ message }: { message: Delivery }) {
   const { me } = useMe();
-  const { data, error } = useApi(me?.role === 'admin' ? api.im.overview : null, [], 'im:accounts');
+  const { data, error } = useApi(me ? api.im.overview : null, [], 'im:accounts');
   const account = data?.accounts?.find(a => a.owned && a.id && a.id === message.account_id);
   if (!account || error) return null;
   return <DeliveryActions account={account} message={message} />;

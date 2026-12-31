@@ -102,7 +102,7 @@ Hidden resources return `404`. Unauthorized changes to visible ones return
 
 [IM definitions](#im-definitions) use the same visibility and edit rules.
 Creation is always private. Scope changes use a versioned `PATCH`.
-Only administrators can create private Slack connections.
+Members and admins can create private Slack connections.
 
 **Session content** belongs to the owner. Runs, tasks, approvals and
 triggers follow session access. Other users get `404`. Events reach only
@@ -1341,18 +1341,20 @@ replays. A one-time check preserves its separate IANA `time_zone` label.
 
 ### Private Slack connections
 
-Only administrators can use `/accounts`. Only the connection owner can
+Both roles can use `/accounts`. Only the connection owner can
 read its configuration, edit it or use its Slack credentials. Each
 Slack workspace and app pair identifies one installation.
 
 | Request | Body and result |
 |---|---|
 | `POST /accounts` | Only `name`, `definition_id` and the current `definition_version`. Use a global definition or your own private one. Returns `201` with a disabled connection at `version: 1`, no tokens or grants, an empty member list and concurrency 4. |
-| `GET /accounts` | The `accounts` list includes only `id`, `owned: false`, `enabled`, `version` and `status` for another admin's connection. |
+| `GET /accounts` | Members get their own rows and remaining shared-provider requests. Admins also get policy, suspensions and only `id`, `owned: false`, `enabled`, `version` and `status` for another owner's connection. |
 | `GET /accounts/{id}` | Owner view with installed behavior and masked tokens. Another owner gets `404`. |
 | `PUT /accounts/{id}` | Replace settings with the current `version`. Echo `definition_id`, `definition_name`, `definition_version`, `description`, `response_mode` and `agent_config_id` unchanged. Send `********` to keep a configured token or an empty string to remove it. |
 | `POST /accounts/{id}/apply-definition` | Only `version` and `definition_version`. Apply the latest accessible, newer revision of the same definition. Returns the updated connection. |
-| `POST /accounts/{id}/disable` | Any admin can stop the connection. Returns `204`. |
+| `POST /accounts/{id}/disable` | Only the owner can stop the connection. Returns `204`. |
+| `PUT /policy` | Admin only. Send `version`, `teams`, `providers`, `limit` and `hours`. Each member shares a request budget across all their bots and approved global providers. |
+| `POST /intervention` | Admin only. Send `id`, `version`, `reason` and `action`. Use `suspend` or `release` with the connection version. Use `lift` with the suspension version. Returns `204`. |
 
 Editing or deleting a connection requires its current version. Applying an
 update also checks the source version. A stale version returns `409`.
@@ -1425,7 +1427,7 @@ available for reading and deletion. For a detached session,
 `GET /api/v1/im/sessions/{id}` returns `404`. Read the transcript at
 `GET /api/v1/sessions/{id}/messages`.
 
-Admins can cache `GET /emoji`, a built-in Slack shortcode map. Unknown
+Users can cache `GET /emoji`, a built-in Slack shortcode map. Unknown
 codes stay literal. Names and emoji leave `input`, `original` and
 delivery text unchanged.
 
@@ -1614,7 +1616,7 @@ creation, including time spent waiting for delivery. A site-wide pause
 discards pending proposals. Changing or disabling a connection invalidates
 its proposals, including when applying an updated definition.
 
-Only the admin who owns the connection can use the proposal API.
+Only the connection owner can use the proposal API.
 A designated Slack reviewer with `unified_approvals`, permission to ask
 and current channel membership can decide eligible proposals by DM.
 Thread approvers and bulk approvals have no authority over this queue.
@@ -1636,7 +1638,6 @@ decision resumes the model or sends another reply. The server updates
 the owner's list and edits any confirmed review card in place.
 
 - `400` indicates an invalid request or a violation of memory rules.
-- `403` means the caller lacks admin access.
 - `404` covers missing, expired, decided or inaccessible proposals.
 - `409` indicates a conflict such as a changed file or missing audience.
   A conflict on one file leaves the other reviewed destination available.

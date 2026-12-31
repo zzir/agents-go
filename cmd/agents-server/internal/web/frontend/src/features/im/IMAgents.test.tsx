@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSchemas, IMDefinition } from '@/lib/api';
 import { agentRows } from './imAgent';
+import { IMDefinitionForm } from './IMDefinitionForm';
 import { IMAgents } from './IMAgents';
 import rowStyles from './imAgents.css?raw';
 
@@ -63,8 +64,9 @@ const agents: ApiSchemas['store.AgentConfig'][] = [
 const host = document.createElement('div');
 let root: ReturnType<typeof createRoot>;
 const changed = vi.fn();
-vi.mock('./IMAccountForm', () => ({ IMAccountForm: ({ source, onClose }: { source: IMDefinition; onClose: () => void }) =>
-  <button onClick={onClose}>{'Use ' + source.name}</button> }));
+vi.mock('./IMAccountForm', () => ({ IMAccountForm: ({ source, onClose, agents }: { source?: IMDefinition; onClose: () => void; agents: ApiSchemas['store.AgentConfig'][] }) =>
+  source ? <button onClick={onClose}>{'Use ' + source.name}</button> :
+    <IMDefinitionForm agents={agents} duplicate={false} stale={false} onCancel={onClose} onChanged={vi.fn()} onSaved={onClose} /> }));
 vi.mock('./IMDeliveries', () => ({ IMDeliveries: () => null }));
 const render = async (rows: IMDefinition[], hidden = false, notice?: ReactNode) => {
   const allowed = rows.filter(d => me.role === 'admin' || d.scope === 'global' || d.owner_id === me.id);
@@ -104,7 +106,7 @@ describe('IM definitions', () => {
       style.textContent = rowStyles;
       const narrow = Array.from(style.sheet!.cssRules).find(r => r instanceof CSSContainerRule) as CSSContainerRule;
       style.textContent = 'button { min-height: 32px; }' + Array.from(narrow.cssRules, r => r.cssText).join('\n');
-      const duplicate = button('Duplicate', row(shared));
+      const duplicate = button('Use', row(shared));
       expect(getComputedStyle(duplicate.closest('.im-agent-actions')!).gridColumn).toBe('1 / -1');
       expect(getComputedStyle(duplicate).minHeight).toBe('32px');
     } finally {
@@ -115,7 +117,7 @@ describe('IM definitions', () => {
 
   it('keeps sharing help on demand and explains the selected response mode in context', async () => {
     await render([mine]);
-    expect(visible().textContent).toContain('Only admins can connect Slack.');
+    expect(visible().textContent).toContain('Connect your own Slack app.');
     const help = 'What does publishing share?';
     expect(button(help).getAttribute('aria-expanded')).toBe('false');
     expect(visible().textContent).not.toContain('Credentials, permissions');
@@ -137,7 +139,7 @@ describe('IM definitions', () => {
     expect(button('Edit', row(mine))).toBeDefined();
     expect(button('Delete', row(mine))).toBeDefined();
     expect(button('Make global')).toBeUndefined();
-    expect(button('Use')).toBeUndefined();
+    expect(button('Use')).toBeDefined();
     enter('Filter agents', 'mine');
     expect(button(shared.name)).toBeUndefined();
     enter('Filter agents', 'global');
@@ -153,7 +155,7 @@ describe('IM definitions', () => {
 
   it('lets a member inspect and privately duplicate a published definition, sending only definition fields', async () => {
     await render([shared]);
-    for (const action of ['Edit', 'Delete', 'Make private', 'Use']) expect(button(action)).toBeUndefined();
+    for (const action of ['Edit', 'Delete', 'Make private']) expect(button(action)).toBeUndefined();
     await click(shared.name);
     expect(visible().textContent).toContain(shared.description);
     expect(visible().querySelector('input')).toBeNull();

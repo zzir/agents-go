@@ -133,7 +133,10 @@ type IMSettings struct {
 
 // IMOverview counts only the caller's requests and delivery decisions.
 type IMOverview struct {
-	Accounts []IMAccount `json:"accounts"`
+	Accounts    []IMAccount          `json:"accounts"`
+	Policy      *store.IMSitePolicy  `json:"policy,omitempty"`
+	Suspensions []store.IMSuspension `json:"suspensions,omitempty"`
+	Remaining   *int                 `json:"remaining,omitempty"`
 	// Encrypted reports whether a storage key protects new credentials.
 	Encrypted     bool `json:"encrypted"`
 	Disconnected  int  `json:"disconnected"`
@@ -283,11 +286,35 @@ func (h *IMHandler) bindVision(ctx context.Context, a *store.IMAccount, req *IMS
 //	@Security	BearerAuth
 //	@Router		/im/accounts [get]
 func (h *IMHandler) List(c *gin.Context) error {
-	rows, err := h.st.IM.IMAccounts(c.Request.Context())
+	u, ok := server.CurrentUser(c)
+	if !ok {
+		return errNotFound
+	}
+	ctx := c.Request.Context()
+	var rows []store.IMAccount
+	var err error
+	if u.Role == store.RoleAdmin {
+		rows, err = h.st.IM.IMAccounts(ctx)
+	} else {
+		rows, err = h.st.IM.OwnedAccounts(ctx, u.ID)
+	}
 	if err != nil {
 		return err
 	}
 	out := IMOverview{Encrypted: h.encrypted, Accounts: make([]IMAccount, 0, len(rows))}
+	p, left, err := h.st.IM.Policy(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	if u.Role == store.RoleAdmin {
+		out.Policy = &p
+		out.Suspensions, err = h.st.IM.Suspensions(ctx)
+		if err != nil {
+			return err
+		}
+	} else {
+		out.Remaining = &left
+	}
 	for i := range rows {
 		a, err := h.view(c, &rows[i])
 		if err != nil {
@@ -459,7 +486,7 @@ func decodeIMSettings(c *gin.Context, dst any) bool {
 	return decoder.Decode(dst) == nil && decoder.Decode(new(any)) == io.EOF
 }
 
-// Disable is available to any administrator.
+// Disable stops the owner's connection.
 //
 //	@Summary	Disable a Slack account immediately
 //	@Tags		im
@@ -470,11 +497,93 @@ func decodeIMSettings(c *gin.Context, dst any) bool {
 //	@Router		/im/accounts/{id}/disable [post]
 func (h *IMHandler) Disable(c *gin.Context) error {
 	ctx, id := c.Request.Context(), c.Param("id")
+	if _, err := h.owned(c); err != nil {
+		return err
+	}
 	if err := h.st.IM.Disable(ctx, id); err != nil {
 		return err
 	}
 	if err := h.svc.Sync(context.WithoutCancel(ctx), id); err != nil {
 		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+func (h *IMHandler) syncDisabled(ctx context.Context, owner string) error {
+	rows, err := h.st.IM.OwnedAccounts(ctx, owner)
+	if err != nil {
+		return err
+	}
+	for _, a := range rows {
+		if !a.Enabled {
+			err = errors.Join(err, h.svc.Sync(ctx, a.ID))
+		}
+	}
+	return err
+}
+
+// Policy applies site limits for member bots.
+//
+//	@Summary	Set member Slack workspace and provider policy
+//	@Tags		im
+//	@Accept		json
+//	@Param		policy	body	store.IMSitePolicy	true	"Current version and new restrictions"
+//	@Success	204
+//	@Failure	400,403,409	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/policy [put]
+func (h *IMHandler) Policy(c *gin.Context) error {
+	var p store.IMSitePolicy
+	if !decodeIMSettings(c, &p) {
+		return badRequest("invalid site policy")
+	}
+	ids, err := h.st.IM.SetPolicy(c.Request.Context(), p)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		err = errors.Join(err, h.svc.Sync(context.WithoutCancel(c.Request.Context()), id))
+	}
+	if err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+// IMIntervention is an administrator's decision on one connection or suspension.
+type IMIntervention struct {
+	ID      string `json:"id"`
+	Version int    `json:"version"`
+	Action  string `json:"action" enums:"suspend,lift,release"`
+	Reason  string `json:"reason"`
+}
+
+// Intervene manages a restriction without accessing conversation data.
+//
+//	@Summary	Suspend or release an installation or lift a suspension
+//	@Tags		im
+//	@Accept		json
+//	@Param		intervention	body	IMIntervention	true	"Reviewed action and reason"
+//	@Success	204
+//	@Failure	400,403,404,409	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/intervention [post]
+func (h *IMHandler) Intervene(c *gin.Context) error {
+	var d IMIntervention
+	if !decodeIMSettings(c, &d) || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > 240 {
+		return badRequest("include a reason of up to 240 bytes")
+	}
+	ctx := c.Request.Context()
+	if err := h.st.IM.Intervene(ctx, d.ID, d.Version, d.Action); err != nil {
+		return err
+	}
+	server.SetAuditDetail(c, d.Action+" "+d.ID+" "+strings.TrimSpace(d.Reason))
+	if d.Action != "lift" {
+		if err := h.svc.Sync(context.WithoutCancel(ctx), d.ID); err != nil {
+			return err
+		}
 	}
 	c.Status(http.StatusNoContent)
 	return nil

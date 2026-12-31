@@ -52,7 +52,7 @@ func Posts(ctx context.Context, runner *bridge.Runner, baseURL string, a *store.
 			}
 			summary += "\n" + detail + "\n"
 		}
-		buttons := !a.TieredApprovals && !a.UnifiedApprovals && safe && len(a.Approvers) > 0 && (!strings.HasPrefix(r.ChannelID, "D") || slices.Contains(a.Approvers, r.Initiator))
+		buttons := !a.TieredApprovals && !a.UnifiedApprovals && safe && call.SlackReviewable() && len(a.Approvers) > 0 && (!strings.HasPrefix(r.ChannelID, "D") || slices.Contains(a.Approvers, r.Initiator))
 		text := fmt.Sprintf("Approval requested (%d/%d). %s", i+1, len(calls), summary)
 		card := &store.IMApproval{CallID: call.ToolCallID, ApprovalID: call.ApprovalID, Buttons: buttons}
 		if r.CanNotifyDM(a.DMApprover) {

@@ -12,6 +12,16 @@ import (
 	"github.com/uptrace/bun"
 )
 
+// SlackReviewable restricts Slack decisions independently of card presentation.
+func (c PendingToolCall) SlackReviewable() bool {
+	switch c.ToolName {
+	case "schedule_followup", "cancel_followup", "read_file", "list_files", "history_read", "history_search":
+		return true
+	default:
+		return c.MemoryTool()
+	}
+}
+
 // IMApproval ties a review to its receipt. Tool pauses start at one.
 // Independent memory reviews use pause zero and the proposal ID as ApprovalID.
 type IMApproval struct {
@@ -188,6 +198,9 @@ func claimDecision(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, d IMD
 		if !available {
 			return ErrNotFound
 		}
+	}
+	if d.Click != nil && !call.SlackReviewable() {
+		return ErrIMAccess
 	}
 	if call.RequesterConfirmation {
 		if !r.DirectRequest() || call.ToolName != "schedule_followup" || call.FollowupAt == nil ||

@@ -93,7 +93,7 @@ it.each([true, false])('moves hub shortcuts out of the account menu only on the 
   expect(button('Workflows')).toBeNull();
   expect(button('IM')).toBeNull();
   expect(button('Account menu').dataset.hub).toBe('workflows');
-  expect(button('Account menu').dataset.count).toBe(admin ? '1' : undefined);
+  expect(button('Account menu').dataset.count).toBe('1');
   expect(labels('.sidebar-footer')).toEqual(['Account menu', 'Command palette']);
   const handle = host.querySelector<HTMLElement>('[role="slider"]')!;
   handle.focus();
@@ -111,14 +111,14 @@ it.each([true, false])('moves hub shortcuts out of the account menu only on the 
   click('New');
   expect(onOpenHub).toHaveBeenCalledOnce();
   expect(onOpenIM).toHaveBeenCalledOnce();
-  expect(host.querySelector('.im-count') !== null).toBe(admin);
+  expect(host.querySelector('.im-count') !== null).toBe(true);
   expect(onNewSession).toHaveBeenCalledOnce();
   click('Expand sidebar');
   expect(host.querySelector('input')).toBe(list);
   expect(button('Workflows')).toBeNull();
   expect(button('IM')).toBeNull();
   expect(button('Account menu').dataset.hub).toBe('workflows');
-  expect(button('Account menu').dataset.count).toBe(admin ? '1' : undefined);
+  expect(button('Account menu').dataset.count).toBe('1');
   expect(labels('.sidebar-footer')).toEqual(['Account menu', 'Command palette']);
 });
 
@@ -169,7 +169,7 @@ it.each([true, false])('puts both destinations in the phone account menu even af
   click('Command palette');
   expect(onCommands).toHaveBeenCalledOnce();
   expect(button('Account menu').dataset.hub).toBe('workflows');
-  expect(button('Account menu').dataset.count).toBe(admin ? '1' : undefined);
+  expect(button('Account menu').dataset.count).toBe('1');
   expect(labels('.mobile-header-actions')).toEqual(['Command palette', 'Account menu']);
   expect(host.querySelector('.sidebar-rail, .sidebar-footer')).toBeNull();
   expect(button('Collapse sidebar')).toBeNull();

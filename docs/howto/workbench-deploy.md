@@ -263,6 +263,12 @@ Use a disposable database for that probe.
    database is required. After a restart, check **IM → Agents → Verify**
    before retrying interrupted sends.
 
+**Before reverting to a release with admin-only Slack installations**,
+disable member connections and drain sockets, pending decisions and queued
+deliveries. Check the actual restored database with a local Slack substitute.
+An older binary may connect before checking the owner. Stay on this release
+if a downgrade could restore suspended or retired installations.
+
 **Check pending approvals before changing versions.** The database tables
 can match even when a pending approval uses a different
 [RunState schema](../reference/spec.md#resuming-a-paused-run). Resolving

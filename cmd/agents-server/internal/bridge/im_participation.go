@@ -23,7 +23,7 @@ func (r *Runner) DecideParticipation(ctx context.Context, a *store.IMAccount, th
 	if err != nil {
 		return "", false
 	}
-	provider, _, err := buildProvider(ctx, r.Deps, ac, pv)
+	provider, _, err := buildProvider(withIMOwner(ctx, a.OwnerID), r.Deps, ac, pv)
 	if err != nil || provider == nil {
 		return "", false
 	}

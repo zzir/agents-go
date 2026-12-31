@@ -169,8 +169,10 @@ func TestIMScheduleRoutes(t *testing.T) {
 	}
 	const rule = `{"id":"fake","owner_id":"fake","name":" Check ","account_id":%q,"schedule":"@hourly","brief":"report","dm":true,"channel_id":"D_other","user_id":"U1","target_name":"spoof","allow_relay":true,"enabled":true,"version":20,"last_tick_at":"2099-01-01T12:00:00Z"}`
 	body := fmt.Sprintf(rule, a.ID)
-	call(member, "GET", "", "", 403)
-	call(member, "POST", "", body, 403)
+	if got := call(member, "GET", "", "", 200); got != "[]" {
+		t.Fatal(got)
+	}
+	call(member, "POST", "", body, 404)
 	call(foreign, "POST", "", body, 404)
 	call(owner, "POST", "", strings.Replace(body, "{", `{"digest":true,`, 1), 400)
 	for _, bad := range []string{"null", "{}", strings.Replace(body, "@hourly", "@every 1s", 1), strings.Replace(body, "U1", "", 1), strings.Replace(body, "report", strings.Repeat("x", bridge.FirePayloadLimit+1), 1)} {
@@ -203,7 +205,7 @@ func TestIMScheduleRoutes(t *testing.T) {
 	path := "/" + out.ID
 	for _, q := range []struct{ method, suffix string }{{"GET", ""}, {"PUT", ""}, {"DELETE", "?version=1"}, {"GET", "/runs"}, {"POST", "/fire"}} {
 		call(foreign, q.method, path+q.suffix, row, 404)
-		call(member, q.method, path+q.suffix, row, 403)
+		call(member, q.method, path+q.suffix, row, 404)
 	}
 	call(owner, "GET", "/bad", "", 404)
 	call(owner, "GET", path, "", 200)

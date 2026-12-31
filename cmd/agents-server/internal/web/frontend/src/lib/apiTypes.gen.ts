@@ -3207,6 +3207,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/im/intervention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Suspend or release an installation or lift a suspension */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Reviewed action and reason */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.IMIntervention"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/im/manifest": {
         parameters: {
             query?: never;
@@ -3389,6 +3464,72 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set member Slack workspace and provider policy */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Current version and new restrictions */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["store.IMSitePolicy"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -10728,6 +10869,13 @@ export interface components {
             /** @description Summary reports the latest run and unresolved deliveries across the session when run_ids is set. */
             summary?: components["schemas"]["store.IMHistorySummary"];
         };
+        "handler.IMIntervention": {
+            /** @enum {string} */
+            action?: "suspend" | "lift" | "release";
+            id?: string;
+            reason?: string;
+            version?: number;
+        };
         "handler.IMMemoryDecision": {
             approve: boolean;
             /** @description MemoryScope is required for a choice of destinations and for any IM agent write. */
@@ -10740,6 +10888,9 @@ export interface components {
             /** @description Encrypted reports whether a storage key protects new credentials. */
             encrypted?: boolean;
             memory_pending?: number;
+            policy?: components["schemas"]["store.IMSitePolicy"];
+            remaining?: number;
+            suspensions?: components["schemas"]["store.IMSuspension"][];
             uncertain?: number;
         };
         "handler.IMReply": {
@@ -12111,6 +12262,17 @@ export interface components {
             thread_ts?: string;
             updated_at?: string;
             user_id?: string;
+            version?: number;
+        };
+        "store.IMSitePolicy": {
+            hours?: number;
+            limit?: number;
+            providers?: string[];
+            teams?: string[];
+            version?: number;
+        };
+        "store.IMSuspension": {
+            account_id?: string;
             version?: number;
         };
         "store.MemoryAlternative": {

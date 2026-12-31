@@ -498,6 +498,8 @@ export const api = {
         return request<S['store.IMScheduleRun'][]>(`/triggers/im/${id}/runs?${params}`);
       },
     },
+    savePolicy: (data: S['store.IMSitePolicy']) => request<null>('/im/policy', { method: 'PUT', body: JSON.stringify(data) }),
+    intervene: (data: S['handler.IMIntervention']) => request<null>('/im/intervention', { method: 'POST', body: JSON.stringify(data) }),
     overview: () => request<S['handler.IMOverview']>('/im/accounts'),
     get: (id: string) => request<S['handler.IMAccount']>(`/im/accounts/${id}`),
     createConnection: (data: { name: string; definition_id: string; definition_version: number }) =>

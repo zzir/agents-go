@@ -100,7 +100,7 @@ func buildProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig, 
 	if chatgptCreds != nil {
 		baseURL = providers.ChatGPTBaseURL
 	}
-	return def.BuildForProvider(pv.ID, apiKey, baseURL, chatgptCreds), def, nil
+	return restrictProvider(ctx, deps, pv, def.BuildForProvider(pv.ID, apiKey, baseURL, chatgptCreds)), def, nil
 }
 
 // fallbackProviders resolves each fallback entry to a keyed provider the agent

@@ -158,6 +158,9 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	if agentConfigID == "" {
 		return nil, fmt.Errorf("agent_config_id is required")
 	}
+	if im != nil && workspaceID != "" && workspaceID != im.account.WorkspaceID {
+		return nil, store.ErrIMAccess
+	}
 	deps := r.Deps
 	bc := &agentBuildCtx{
 		stack:       make(map[string]bool),
@@ -406,6 +409,10 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 		}
 		ac.Behavior.BackgroundCommands = ac.Behavior.BackgroundCommands && bc.backgroundCommand != nil
 		ac.Handoffs = nil
+		if ac.Skills == nil {
+			ac.Skills = store.StringList{}
+		}
+		ctx = withIMOwner(ctx, bc.im.account.OwnerID)
 	}
 	agent := &agents.Agent{
 		Name:                   ac.Name,

@@ -11,7 +11,7 @@ import { sections, type Filter, type Result } from './commands';
 
 type Named = { name?: string; id?: string };
 
-export function useResults(userId: string, settings: DialogTab[], admin: boolean, query: string, filter: Filter, limit: number) {
+export function useResults(userId: string, settings: DialogTab[], _admin: boolean, query: string, filter: Filter, limit: number) {
   const recent = useMemo(() => recentKeys(userId), [userId]);
   const home = filter === 'All' && !query;
   const all = filter === 'All' && !home;
@@ -43,7 +43,7 @@ export function useResults(userId: string, settings: DialogTab[], admin: boolean
     { kind: 'action', id: 'settings', name: 'Settings', type: 'Page' },
     { kind: 'action', id: 'help', name: 'Keyboard shortcuts', type: 'Help' },
   ];
-  if (admin) items.push({ kind: 'page', id: 'im/scheduled', name: 'IM scheduled', type: 'Page' });
+  items.push({ kind: 'page', id: 'im/scheduled', name: 'IM scheduled', type: 'Page' });
   for (const tab of settings) items.push({ kind: 'settings', id: tab.key, name: tab.label, type: 'Settings' });
   for (const s of sessionRows) {
     if (s.id && !s.hidden) items.push({ kind: 'session', id: s.id, name: s.name || 'Untitled session', type: s.origin === 'im' ? 'IM session' : 'Session' });

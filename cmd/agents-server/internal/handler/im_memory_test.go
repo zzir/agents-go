@@ -105,8 +105,10 @@ func TestIMMemoryProposalRoutes(t *testing.T) {
 				t.Fatal("expected one owned proposal", raw)
 			}
 			path := root + "/" + rows[0].ID + "/decision"
-			imCall(t, member, "GET", root, "", 403)
-			imCall(t, member, "POST", path, approve, 403)
+			if got := imCall(t, member, "GET", root, "", 200); got != "[]" {
+				t.Fatal(got)
+			}
+			imCall(t, member, "POST", path, approve, 404)
 			if got := imCall(t, foreign, "GET", root, "", 200); got != "[]" {
 				t.Fatal("proposal visible to another administrator")
 			}

@@ -569,7 +569,7 @@ describe('Unified IM agent editor', () => {
 });
 
 describe('IM account boundaries', () => {
-  it.each(['im', 'im/scheduled'] as const)('limits members to definitions at %s without admin requests', async tab => {
+  it.each(['im', 'im/scheduled'] as const)( 'shows members their own connections and schedules at %s', async tab => {
     await act(async () => { root.render(null); });
     invalidate(/.*/);
     requests.length = 0;
@@ -577,25 +577,13 @@ describe('IM account boundaries', () => {
     definitions = [definition, { ...definition, id: 'shared', name: 'Published', scope: 'global', owner_id: 'other' },
       { ...definition, id: 'secret', name: 'Foreign definition', owner_id: 'other' }];
     await renderIM(tab);
-    if (tab !== 'im') {
-      expect(host.textContent).toContain('Only admins');
-      await click('View agents');
-      expect(onTabChange).toHaveBeenCalledWith('im');
-      await renderIM('im');
-    }
-    expect(host.querySelectorAll('nav a')).toHaveLength(1);
-    expect(host.querySelector('nav a')?.textContent).toBe('Agents 2');
-    expect(buttons('New agent')).toHaveLength(1);
-    expect(buttons('Use')).toHaveLength(0);
-    expect(host.textContent).toContain('Published');
-    expect(host.textContent).not.toMatch(/Foreign definition|Scout|Daily update|Manage credentials/);
-    function History() {
-      const result = useIMHistory('thread-id');
-      expect(result.accounts).toBeUndefined();
-      return null;
-    }
-    await act(async () => { root.render(<History />); });
-    expect(requests.map(r => r.path).sort()).toEqual(['/agents', '/im/definitions']);
+    expect(host.querySelectorAll('nav a')).toHaveLength(2);
+    expect(host.textContent).not.toMatch(/Foreign definition|Private name|Only admins/);
+    expect(requests.map(r => r.path)).toEqual(expect.arrayContaining(['/agents', '/im/definitions', '/im/accounts', '/triggers/im']));
+    if (tab === 'im') {
+      expect(host.textContent).toContain('Scout');
+      expect(buttons('Use').length).toBeGreaterThan(0);
+    } else expect(host.textContent).toContain('Daily update');
   });
 
   it('drops open connection credentials and cached private definitions after an admin loses privileges', async () => {
@@ -609,7 +597,7 @@ describe('IM account boundaries', () => {
     await renderIM('im');
     expect(host.querySelector('input[type=password]')).toBeNull();
     expect(host.textContent).not.toContain('Private definition');
-    expect(requests.map(r => r.path)).toEqual(['/im/definitions']);
+    expect(requests.map(r => r.path)).toContain('/im/definitions');
   });
 
   it('reviews an exact global revision and applies only the two versions, retaining the local alias', async () => {
@@ -866,7 +854,7 @@ describe('IM account boundaries', () => {
     expect(buttons('Verify (2)')).toHaveLength(1);
     await input(search, '');
     expect(list.textContent).not.toMatch(/Private name|Foreign detail/);
-    expect(buttons('Disable')).toHaveLength(3);
+    expect(buttons('Disable')).toHaveLength(2);
     await click('Verify (2)');
     expect(requests.some(r => r.path === '/im/accounts/second/deliveries')).toBe(true);
   });
@@ -1453,17 +1441,14 @@ describe('IM account boundaries', () => {
     expect(host.textContent).not.toContain('Could not load site-wide pause status');
   });
 
-  it('redacts other admins and offers them only an emergency stop with confirmation', async () => {
+  it('redacts foreign accounts and restricts regular connection actions to the owner', async () => {
     expect(host.textContent).toContain('plain text');
     expect(host.textContent).toContain('Scout');
     expect(host.textContent).not.toContain('Private name');
     expect(host.textContent).not.toContain('Foreign detail');
     expect(buttons('Edit')).toHaveLength(1);
     expect(buttons('Deliveries')).toHaveLength(1);
-    expect(buttons('Disable')).toHaveLength(2);
-    await click('Disable', 1);
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(requests.some(r => r.path === '/im/accounts/b/disable' && r.method === 'POST')).toBe(true);
+    expect(buttons('Disable')).toHaveLength(1);
   });
 
   it('shows DM handling before enabling and copies the Slack profile notice separately from the manifest', async () => {

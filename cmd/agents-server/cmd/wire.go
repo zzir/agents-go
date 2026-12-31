@@ -244,6 +244,7 @@ func newServer(ctx context.Context, log *slog.Logger, authSvc *authn.Service, au
 	}
 	authHandler := handler.NewAuthHandler(authSvc, st.AuthTokens, st.Users, st.Audit)
 	authHandler.Conns = srv.Conns
+	authHandler.IM = hs.API.IM
 	hs.API.Auth = authHandler
 	srv.RegisterAPI(hs.API.Register)
 	srv.RegisterWS(hs.WS.Handle, hs.Terminal.Handle)

@@ -1857,12 +1857,13 @@ prefixes and attachment placeholders therefore remain visible as saved.
 
 [Session search and display](../reference/protocol.md#sessions--apiv1sessions)
 
-### 5.125 One administrator owns each Slack installation
+### 5.125 One account owns each Slack installation
 
-One administrator owns each Slack installation and its sessions. Local turns
-keep Slack restrictions. A shared inbox would expose private messages to
-unrelated staff. Personal accounts could bring private tools and grants into
-public conversations. Members need to know [who can read their DMs](#5154-explain-dm-privacy-before-members-use-the-app).
+The installation owner can be a member or an admin. Local turns keep Slack
+restrictions. The previous admin-only gate prevented private member bots.
+A shared inbox would expose private messages to unrelated staff. Give
+operators versioned suspension and release controls instead. This requires
+separate member quotas, explicit skills and owner review of sensitive tools. Members need to know [who can read their DMs](#5154-explain-dm-privacy-before-members-use-the-app).
 
 [Rules 114 and 115](workbench-invariants.md#slack-and-im) · [IM connections](../reference/protocol.md#im-connections-and-thread-delivery)
 
@@ -1999,7 +2000,7 @@ Use the [configuration visibility rules](#529-configuration-rows-are-private-or-
 for IM definitions. A definition shares the bot's name, description,
 response mode and agent reference. Sharing a whole connection would give
 other users access to Slack identities, grants and conversations. Keep the
-[installation owner](#5125-one-administrator-owns-each-slack-installation)
+[installation owner](#5125-one-account-owns-each-slack-installation)
 responsible for credentials and access. A new connection starts disabled
 with no members or grants. Resolve peer names and relay limits within
 that owner's Slack workspace.
@@ -2007,7 +2008,7 @@ that owner's Slack workspace.
 Following the latest definition automatically would let a change to active
 mode send channel messages to a model without the operator's review. Pin
 a copy and check both versions when the owner applies changes. Unpublishing
-a definition cannot stop installed copies. Administrators can disable a
+a definition cannot stop installed copies. Administrators can suspend a
 connection directly. The cost is a separate review per installation.
 
 The copy keeps a live reference to the chosen agent. Duplicating agent

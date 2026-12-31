@@ -76,7 +76,7 @@ func (h *IMScheduleHandler) view(t *store.IMSchedule) IMScheduleView {
 	return IMScheduleView{IMSchedule: t, NextFireAt: h.clock.NextIMFires([]store.IMSchedule{*t})[0]}
 }
 
-// List returns the current administrator's schedules.
+// List returns the current user's schedules.
 //
 //	@Summary	List Slack schedules
 //	@Tags		im

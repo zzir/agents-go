@@ -10,13 +10,13 @@ let role = 'admin';
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { role } }) }));
 vi.mock('@/lib/hooks', () => ({ useApi: vi.fn(() => ({ data: { disconnected: 1, awaiting: 2, memory_pending: 1 } })) }));
 
-it('offers definitions to members without accessing connection status', () => {
+it('shows members their connection status', () => {
   role = 'member';
   vi.mocked(useApi).mockClear();
   const html = renderToStaticMarkup(<IMEntry selected onOpen={vi.fn()} />);
   expect(vi.mocked(IconButton).mock.lastCall![0]['aria-label']).toBe('IM');
-  expect(html).not.toContain('im-count');
-  expect(useApi).not.toHaveBeenCalled();
+  expect(html).toContain('>4</span>');
+  expect(useApi).toHaveBeenCalled();
 });
 
 it('keeps IM a standard sidebar action on and off the IM page', () => {

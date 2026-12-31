@@ -15,7 +15,7 @@ func TestIMConnectionPinsOnlyBehavior(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second := &User{Email: "peer@example.test", Role: RoleAdmin}
+	second := &User{Email: "peer@example.test", Role: RoleMember}
 	if _, err := db.db.NewInsert().Model(second).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}

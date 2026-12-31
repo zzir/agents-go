@@ -49,7 +49,7 @@ links in the brief. Review any pending tool approvals in that chat.
 
 Open **IM → Agents** to manage bot behavior and your Slack installations.
 Filter by **All**, **Mine** or **Global**. Anyone signed in can design a
-bot. Only admins can connect it to Slack. In
+bot and connect their own Slack app. In
 [token mode](workbench-auth.md#ownership-and-roles) everyone uses one
 admin identity.
 
@@ -69,7 +69,7 @@ if appropriate. Save and close Settings to return to your draft.
    reset or hybrid compaction. Choose a global agent if you plan to share.
 3. Choose a [response mode](#choose-when-to-reply) and enter a public
    description of up to 300 characters.
-4. Select **Create agent** to save a private draft. Admins can expand
+4. Select **Create agent** to save a private draft. Expand
    **Connect Slack** to [install a Slack app](#install-the-slack-app)
    before saving. Collapsing the section keeps your changes.
 
@@ -210,9 +210,24 @@ changed. Invite the bot to the target channels.
 
 ## Install the Slack app
 
-You need Slack installation rights and a workbench admin account. Use one
-internal Slack app per connection. Other workbench admins can check the
-connection's status and disable it.
+You need a workbench account and Slack installation rights. Use one
+internal Slack app per connection. Other workbench admins see basic status.
+
+**Site controls.** Under **IM → Agents → Slack site controls**, an admin
+can restrict member installations to listed Slack team IDs. An empty list
+allows every team. A member can use a private provider they own. To share
+a global provider with member bots, select it and set a positive request
+limit per owner and a window in hours. The window starts with the first
+request. Retries, fallbacks, images, child tasks and scheduled requests
+draw from the same allowance. Private providers do not use this budget.
+
+**Offboarding.** Enter an audit reason before suspending, lifting or
+releasing a connection. Suspension survives deletion and reinstallation.
+Lifting a suspension leaves the bot offline. Disable the departing owner,
+resolve outstanding deliveries and release the idle installation. Rotate
+the Slack tokens. The next owner starts with fresh credentials and no
+prior history, schedules or permissions. The former owner's detached
+transcripts remain read-only.
 
 **Before members use the bot**, check the privacy notice in its Slack
 profile and tell members who owns the connection and how to request
@@ -497,7 +512,9 @@ Slack** separately.
 
 Channel approvers never receive memory review cards in the thread.
 Without private reviews, the owner decides memory calls in the workbench.
-Other tools can still request approval in the channel.
+Only eligible reads and follow-ups can request approval in the channel.
+Shell commands, file writes and unclassified tools require a one-time
+decision by the owner in the workbench. Select skills explicitly for IM.
 
 Test **Approve** and **Reject** on
 a harmless call. Each decision covers one call. If the card lacks detail
@@ -694,7 +711,7 @@ edits, lost access, thread deletion or a site-wide pause.
 
 **Set access.** Start without a workspace. If files are needed, bind a
 dedicated workspace under **Advanced → Workspace** and review each change
-or command. Existing threads keep their workspace. Under **Advanced →
+or command. Threads with a different workspace cannot use the new binding. Under **Advanced →
 Shared MCP servers**, choose global servers assigned to the selected
 agent or an allowed task agent. Each agent
 can use only its own selections. Review **Available in IM** and
@@ -807,10 +824,10 @@ instructions relying on previous permissions.
 Use two internal apps, members with different grants and separate public
 and private test channels. Use non-sensitive data.
 
-- Have two workbench admins use one global definition. Verify that each
+- Have two members use one global definition. Verify that each
   draft starts empty, then connect different bots. Change the response
   mode and apply it to only one connection. Confirm the other keeps its
-  previous version, grants and thread context. Check that each admin sees
+  previous version, grants and thread context. Check that only an admin sees
   the other connection's status without access to its settings or messages.
 - Write distinct test notes in each bot's IM agent and chat memory. Check that neither
   can read the other's files or notes from ordinary agent memory.

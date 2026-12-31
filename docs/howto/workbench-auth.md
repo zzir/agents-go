@@ -163,8 +163,8 @@ include other members' rows. Team controls are under **Administration**. See
 
 Under **IM → Agents**, members can
 [create private IM agents and duplicate global ones](workbench-im-slack.md#create-and-share-an-im-agent).
-Admins can publish an agent's behavior and manage their own Slack connections.
-Other admins see a connection's status and can disable it in an emergency.
+Both roles can manage their own Slack connections. Only admins can publish
+behavior, set site limits, suspend installations and release abandoned bindings.
 Sharing an IM agent gives its author no access to another user's installation.
 
 **Switching auth modes preserves ownership.** Sessions from the other mode

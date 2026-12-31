@@ -40,7 +40,7 @@ async function visibleHistory(id: string, scope: string) {
 
 export function useIMHistory(id: string | null, scope?: string) {
   const { me } = useMe();
-  const enabled = !!id && me?.role === 'admin';
+  const enabled = !!id && !!me;
   const key = enabled ? 'im:history:' + id : undefined;
   const { data, error, reload } = useApi(async () => enabled ? {
     id, history: await (scope === undefined ? api.im.history(id) : visibleHistory(id, scope)),

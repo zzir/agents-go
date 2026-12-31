@@ -58,7 +58,7 @@ func (r *Runner) VerifyIMVision(ctx context.Context, ownerID, agentID string) (*
 	if err != nil {
 		return nil, nil, ErrIMVision
 	}
-	provider, err := imageProvider(ctx, r.Deps, pv)
+	provider, err := imageProvider(withIMOwner(ctx, ownerID), r.Deps, pv)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -138,7 +138,7 @@ func imageProvider(ctx context.Context, deps *AgentDeps, pv store.Provider) (age
 	if p == nil {
 		return nil, ErrIMVision
 	}
-	return p, nil
+	return restrictProvider(ctx, deps, pv, p), nil
 }
 
 func resolveIMImage(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig, im *imExecution) (agents.ModelProvider, string, error) {

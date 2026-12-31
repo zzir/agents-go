@@ -24,6 +24,9 @@ func applyApprovalMode(r *BuildResult) {
 		return
 	}
 	ask := func(t *agents.Tool, fromMCP bool) bool {
+		if r.im != nil && (t.Name == execCommandToolName || t.Name == "apply_patch") {
+			return true
+		}
 		if t.Name == execCommandToolName {
 			return explicit || r.Config.Approval.Mode == store.ApprovalModeAlways
 		}

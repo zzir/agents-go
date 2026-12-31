@@ -128,12 +128,14 @@ type UserPatch struct {
 func (s *UserStore) Patch(ctx context.Context, id string, p UserPatch) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		u := new(User)
-		if err := tx.NewSelect().Model(u).Where("id = ?", id).Scan(ctx); err != nil {
+		if err := rowLock(tx.NewSelect().Model(u).Where("id = ?", id), "UPDATE").Scan(ctx); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
 			return err
 		}
+		wasAdmin := u.Role == RoleAdmin && u.DisabledAt.IsZero()
+		wasActive := u.DisabledAt.IsZero()
 		if p.Role != nil {
 			u.Role = *p.Role
 		}
@@ -144,7 +146,8 @@ func (s *UserStore) Patch(ctx context.Context, id string, p UserPatch) error {
 				u.DisabledAt = time.Time{}
 			}
 		}
-		if u.Role != RoleAdmin || !u.DisabledAt.IsZero() {
+		demoted := wasAdmin && (u.Role != RoleAdmin || !u.DisabledAt.IsZero())
+		if demoted {
 			n, err := tx.NewSelect().Model((*User)(nil)).
 				Where("id != ? AND id != ? AND role = ? AND disabled_at IS NULL", id, LocalUserID, RoleAdmin).
 				Count(ctx)
@@ -154,6 +157,8 @@ func (s *UserStore) Patch(ctx context.Context, id string, p UserPatch) error {
 			if n == 0 {
 				return ErrLastAdmin
 			}
+		}
+		if demoted || (wasActive && !u.DisabledAt.IsZero()) {
 			if err := revokeIM(ctx, tx, "owner_id", id); err != nil {
 				return err
 			}
