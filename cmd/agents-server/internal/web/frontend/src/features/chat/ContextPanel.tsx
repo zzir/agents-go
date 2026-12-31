@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { ActionList, Button, IconButton, Link } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
-import { ChevronRightIcon, FoldIcon, MeterIcon, NoteIcon, PersonIcon, SparkleIcon, SyncIcon, UndoIcon } from '@primer/octicons-react';
+import { AlertIcon, ChevronRightIcon, FoldIcon, InfoIcon, MeterIcon, NoteIcon, PersonIcon, SparkleIcon, SyncIcon, UndoIcon } from '@primer/octicons-react';
 import { SidePanel } from '@/layout/SidePanel';
 import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
@@ -170,10 +170,11 @@ function Growth({ points }: { points: number[] }) {
 // Composition lists the groups as rows; a group of several layers opens them
 // under it. Closed layers stay in the DOM (hidden), so the list reads whole.
 function Composition({ groups, total }: { groups: Group[]; total: number }) {
+  const partial = groups.some(g => g.unavailable);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const toggle = (label: string) => setOpen(o => ({ ...o, [label]: !o[label] }));
   const cells = ({ label, detail, tokens, unavailable }: Layer, expandable = false) => {
-    const unknown = unavailable && !tokens;
+    const unknown = unavailable && (!expandable || !tokens);
     return (
       <>
         <span className="ctx-row-name">
@@ -187,27 +188,43 @@ function Composition({ groups, total }: { groups: Group[]; total: number }) {
     );
   };
   return (
-    <ul className="ctx-rows">
-      {groups.map(g => {
-        const isOpen = !!open[g.label];
-        if (g.layers.length === 1) return <li key={g.label} className="ctx-row">{cells(g.layers[0])}</li>;
-        return (
-          <Fragment key={g.label}>
-            <li>
-              <button type="button" className="ctx-row ctx-row-group" aria-expanded={isOpen} onClick={() => toggle(g.label)}>
-                {cells(g, true)}
-              </button>
-            </li>
-            {g.layers.map((l, i) => (
-              // Keyed by position too: two MCP servers may share a display name.
-              <li key={`${i}-${l.label}`} className="ctx-row ctx-row-sub" hidden={!isOpen}>
-                {cells(l)}
+    <section className="ctx-sec">
+      <div className="ctx-cap">
+        <h3>Next request</h3>
+        {partial ? <span className="ctx-incomplete">Estimate incomplete</span>
+          : <span className="ctx-mono">{approx(total)} tokens</span>}
+      </div>
+      {partial && <p className="ctx-line">Only known sources contribute to the estimates and percentages.</p>}
+      {total > 0 && (
+        <div className="ctx-composition" aria-hidden="true">
+          {groups.filter(g => g.tokens > 0).map(g => (
+            <span key={g.label} data-source={g.label} title={g.label + ' · ' + pctOf(g.tokens, total)}
+              style={{ flexGrow: g.tokens }} />
+          ))}
+        </div>
+      )}
+      <ul className="ctx-rows">
+        {groups.map(g => {
+          const isOpen = !!open[g.label];
+          if (g.layers.length === 1) return <li key={g.label} className="ctx-row" data-source={g.label}>{cells(g.layers[0])}</li>;
+          return (
+            <Fragment key={g.label}>
+              <li data-source={g.label}>
+                <button type="button" className="ctx-row ctx-row-group" aria-expanded={isOpen} onClick={() => toggle(g.label)}>
+                  {cells(g, true)}
+                </button>
               </li>
-            ))}
-          </Fragment>
-        );
-      })}
-    </ul>
+              {g.layers.map((l, i) => (
+                // Keyed by position too: two MCP servers may share a display name.
+                <li key={`${i}-${l.label}`} className="ctx-row ctx-row-sub" hidden={!isOpen}>
+                  {cells(l)}
+                </li>
+              ))}
+            </Fragment>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -357,8 +374,8 @@ function SessionMemory({ sessionId, personalSession, running, reloadKey, im }:
   );
 }
 
-function Overview({ data, measured, next, running, onCompact, onSettingsOpen }: {
-  data: ContextReport; measured: boolean; next: string;
+function Overview({ data, measured, running, onCompact, onSettingsOpen }: {
+  data: ContextReport; measured: boolean;
 } & Pick<ContextPanelProps, 'running' | 'onCompact' | 'onSettingsOpen'>) {
   const [compacting, setCompacting] = useState(false);
   const compact = async () => {
@@ -376,8 +393,7 @@ function Overview({ data, measured, next, running, onCompact, onSettingsOpen }: 
   const cached = Math.min(data.cached_tokens || 0, used);
   const threshold = (data.compaction_enabled && data.compaction_threshold) || 0;
   const reset = data.compaction_mode === 'reset' || data.compaction_mode === 'hybrid';
-  const growth = data.growth && data.growth.length > 1 ? data.growth : null;
-  const delta = growth ? growth[growth.length - 1] - growth[growth.length - 2] : 0;
+  const near = threshold > 0 && data.compaction_tokens >= threshold * 0.9;
 
   // The tick only approximates the compaction point on the provider's scale.
   // Without a window the bar instead uses the pass's own numerator and threshold.
@@ -390,6 +406,7 @@ function Overview({ data, measured, next, running, onCompact, onSettingsOpen }: 
     <section className="ctx-sec">
       <div className="ctx-cap">
         <h3>{measured ? 'Last request' : 'Context usage'}</h3>
+        {data.model && <bdi className="ctx-mono">{data.model}</bdi>}
         {data.compaction_enabled && onCompact && (
           <IconButton icon={reset ? UndoIcon : FoldIcon} size="small" variant="invisible" tooltipDirection="sw"
             aria-label={reset ? 'Reset context' : 'Compact context'}
@@ -399,14 +416,13 @@ function Overview({ data, measured, next, running, onCompact, onSettingsOpen }: 
             disabled={running || compacting} onClick={compact} />
         )}
       </div>
-      <div className="ctx-line">
-        {measured ? (
-          <span className="ctx-mono">
-            <strong className="ctx-num">{fmt(used)}</strong>{windowSize > 0 && <> / {fmt(windowSize)}</>} input tokens
-          </span>
-        ) : <span>No measured input yet</span>}
-        {data.model && <bdi className="ctx-mono">{data.model}</bdi>}
-      </div>
+      {measured ? (
+        <div className="ctx-usage">
+          <strong className="ctx-num">{windowSize ? pct : fmt(used)}</strong>
+          <span>{windowSize > 0 && <>of {fmt(windowSize)} </>}input tokens</span>
+          {windowSize > 0 && <span className="ctx-free">{fmt(Math.max(0, windowSize - used))} free</span>}
+        </div>
+      ) : <div className="ctx-line">No measured input yet</div>}
       {scale > 0 && (!windowSize || measured) && (
         <div className={'ctx-meter' + (windowSize ? '' : ' ctx-meter-fold')} role="img"
           aria-label={windowSize ? `${pct} of the context window used. ${marker}` : `${pct} of the way to a compaction pass`}>
@@ -420,7 +436,7 @@ function Overview({ data, measured, next, running, onCompact, onSettingsOpen }: 
         <dl className="ctx-stats">
           <div><dt><i className="ctx-sw" />Cached</dt><dd className="ctx-mono">{fmt(cached)}</dd></div>
           <div><dt><i className="ctx-sw ctx-sw-fresh" />Fresh</dt><dd className="ctx-mono">{fmt(used - cached)}</dd></div>
-          <div><dt>Free</dt><dd className="ctx-mono">{fmt(Math.max(0, windowSize - used))}</dd></div>
+          <div><dt>Used</dt><dd className="ctx-mono">{fmt(used)}</dd></div>
         </dl>
       )}
       {!windowSize && (
@@ -430,18 +446,29 @@ function Overview({ data, measured, next, running, onCompact, onSettingsOpen }: 
         </div>
       )}
       {data.cache_write_tokens > 0 && <div className="ctx-line"><span>Cache writes</span><span className="ctx-mono">{fmt(data.cache_write_tokens)}</span></div>}
-      {next && <div className="ctx-line"><span>Next request, estimated</span><span className="ctx-mono">{next}</span></div>}
       {threshold > 0 && (
-        <div className="ctx-line">
-          <span>{tick > 0 && <i className="ctx-threshold" />}Auto-compaction</span>
-          <span className="ctx-mono">{fmt(data.compaction_tokens)} / {fmt(threshold)}</span>
+        <div className="ctx-threshold" data-near={near || undefined}>
+          {near ? <AlertIcon size={16} /> : <InfoIcon size={16} />}
+          <div>
+            <strong>{near ? 'Near auto-compaction' : 'Auto-compaction'}</strong>
+            <div>{fmt(data.compaction_tokens)} / {fmt(threshold)} estimated tokens</div>
+          </div>
         </div>
       )}
-      {growth && <Growth points={growth} />}
-      {growth && <div className="ctx-line">
-        <span>{growth.length} calls</span>
-        <span>Last change <span className="ctx-mono">{delta > 0 ? '+' : ''}{fmt(delta)}</span></span>
-      </div>}
+    </section>
+  );
+}
+
+function SessionUsage({ data }: { data: ContextReport }) {
+  const growth = data.growth && data.growth.length > 1 ? data.growth : null;
+  const delta = growth ? growth[growth.length - 1] - growth[growth.length - 2] : 0;
+  return (
+    <details className="ctx-sec ctx-session">
+      <summary>
+        <strong>Session usage</strong>
+        {growth && <span>{growth.length} calls · {delta > 0 ? '+' : ''}{fmt(delta)} last call</span>}
+        <ChevronRightIcon size={14} />
+      </summary>
       <div className="ctx-line">
         <span>Session totals</span>
         <span className="ctx-totals ctx-mono">
@@ -449,7 +476,8 @@ function Overview({ data, measured, next, running, onCompact, onSettingsOpen }: 
           <span>{fmt(data.session_output_tokens)} out</span>
         </span>
       </div>
-    </section>
+      {growth && <Growth points={growth} />}
+    </details>
   );
 }
 
@@ -467,7 +495,6 @@ function SessionContext({ sessionId, personalSession, imPlace, imAgentName, runn
   const measured = used > 0 || !!data?.growth?.length;
   const groups = data ? compositionGroups(data) : [];
   const total = groups.reduce((n, g) => n + g.tokens, 0);
-  const partial = groups.some(g => g.unavailable);
   const empty = !measured && !data?.compaction_tokens && !groups.length;
 
   return (
@@ -480,15 +507,10 @@ function SessionContext({ sessionId, personalSession, imPlace, imAgentName, runn
           {data && !empty && (
             <>
               {error && <div className="ctx-line">Showing the last available report.</div>}
-              <Overview data={data} measured={measured} next={partial ? 'Unknown' : total ? approx(total) : ''}
+              <Overview data={data} measured={measured}
                 running={running} onCompact={error ? undefined : onCompact} onSettingsOpen={onSettingsOpen} />
-              {groups.length > 0 && (
-                <section className="ctx-sec">
-                  <div className="ctx-cap"><h3>Estimated composition</h3></div>
-                  {partial && <div className="ctx-line">Only known sources contribute to the estimates and percentages.</div>}
-                  <Composition groups={groups} total={total} />
-                </section>
-              )}
+              {groups.length > 0 && <Composition groups={groups} total={total} />}
+              <SessionUsage data={data} />
             </>
           )}
           {personalSession && <SessionSummary sessionId={sessionId} running={running} reloadKey={reloadKey} />}

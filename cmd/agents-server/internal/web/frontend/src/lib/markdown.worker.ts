@@ -88,7 +88,7 @@ const fullMarked = createMarked({
   },
 });
 
-self.onmessage = (e: MessageEvent<{ id: number; text: string; language?: 'json' }>) => {
+self.onmessage = (e: MessageEvent<{ id: number; text: string; language?: string }>) => {
   const { id, text, language } = e.data;
   let html: string;
   try {

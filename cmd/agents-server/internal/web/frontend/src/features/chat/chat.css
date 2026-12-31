@@ -456,7 +456,8 @@
   line-height: 1.5;
   color: var(--fgColor-default);
 }
-.turn-text.markdown-body :is(p, ul, ol, pre, blockquote, .md-table, .code-block) {
+/* The code block wrapper owns its spacing. A margin on pre adds a gap inside the border. */
+.turn-text.markdown-body :is(p, ul, ol, blockquote, .md-table) {
   margin-block: 0 var(--base-size-12);
 }
 .turn-text.markdown-body :is(h1, h2, h3, h4) {
@@ -471,10 +472,10 @@
 .turn-text + .process-group,
 .process-group + .turn-text { margin-top: var(--base-size-8); }
 .turn-text + .turn-text { margin-top: var(--base-size-8); }
-/* Streaming cursor lives in CSS, not the markdown source: appending it to the
-   text would dirty the tail node on every delta and defeat morphdom patching
-   (see StreamingMarkdown.tsx). */
-.turn-text.streaming > :last-child::after { content: '▋'; }
+/* A CSS cursor preserves morphdom's text nodes. Put it inside the code so it
+   doesn't create a grid row or replace the collapsed block's fade. */
+.turn-text.streaming > :last-child:not(.code-block-wrapper)::after,
+.turn-text.streaming > .code-block-wrapper:last-child pre > code::after { content: '▋'; }
 
 /* Process messages (tool calls) collapsible; enters with the same fade-up
    as a message (see msg-in below). */
@@ -497,7 +498,16 @@
 }
 .process-heading,
 .process-pending { flex-wrap: wrap; }
-.process-pending { color: var(--fgColor-default); }
+.process-pending { color: var(--fgColor-attention); }
+.process-active, .process-completed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  min-width: 0;
+}
+.process-active { color: var(--fgColor-accent); }
+.process-completed svg { color: var(--fgColor-success); }
+.process-group-toggle { flex-wrap: wrap; color: var(--fgColor-default); }
 .process-working:not(:first-child) { margin-top: var(--base-size-8); }
 .process-time, .tool-elapsed, .lens-row-duration {
   font-variant-numeric: tabular-nums;
@@ -538,6 +548,10 @@
   outline: 2px solid var(--focus-outlineColor);
   outline-offset: -2px;
 }
+.process-thinking-toggle {
+  margin-inline-start: auto;
+  color: var(--fgColor-muted);
+}
 .process-icon {
   flex-shrink: 0;
   transition: transform var(--base-duration-200) var(--base-easing-ease);
@@ -552,12 +566,12 @@
 .process-timeline {
   display: flex;
   flex-direction: column;
-  gap: var(--base-size-8);
-  margin: var(--base-size-4) 0 0 var(--base-size-6);
-  padding-inline-start: var(--base-size-12);
-  border-inline-start: var(--borderWidth-thin) solid var(--borderColor-muted);
+  margin-top: var(--base-size-4);
 }
 .pt-entry {
+  margin: var(--base-size-4) 0 var(--base-size-4) 11px;
+  padding-inline-start: var(--base-size-12);
+  border-inline-start: var(--borderWidth-thin) solid var(--borderColor-muted);
   display: flex;
   gap: var(--base-size-6);
   align-items: flex-start;
@@ -585,16 +599,23 @@
   overflow-wrap: anywhere;
 }
 .pt-handoff .pt-handoff-agents { flex-wrap: wrap; }
-.process-timeline .ToolCallCard { margin: 0; }
-@container (max-width: 500px) {
-  .process-timeline {
-    margin-inline-start: 0;
-    padding-inline-start: var(--base-size-8);
-  }
+.process-timeline .ToolCallCard:not(.ToolCallCard--pending) { margin: 0; position: relative; }
+.process-timeline .ToolCallCard:not(.ToolCallCard--pending, :last-child)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 11px;
+  top: 26px;
+  bottom: -6px;
+  width: var(--borderWidth-thin);
+  background: var(--borderColor-muted);
+  pointer-events: none;
 }
+.process-timeline .ToolCallCard:has(+ .ToolCallCard--pending)::before { bottom: 0; }
 @media (max-width: 767px) {
   .process-group:not(:has(.process-timeline)) + .turn-text { margin-top: var(--base-size-2); }
   .ToolCallCard > .disclosure-header { min-height: var(--touch-target); }
+  .process-timeline .ToolCallCard:not(.ToolCallCard--pending, :last-child)::before { top: 32px; }
+  .process-timeline .ToolCallCard:has(+ .ToolCallCard:not(.ToolCallCard--pending))::before { bottom: -12px; }
   .process-timeline .ToolCallCard-approval { row-gap: 0; }
 }
 
@@ -723,6 +744,17 @@
   line-height: var(--base-size-16);
   color: var(--fgColor-muted);
 }
+.chat-input-hint[data-warning] {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-6);
+  color: var(--fgColor-attention);
+  background: var(--bgColor-attention-muted);
+  border-radius: var(--borderRadius-medium);
+  margin: var(--base-size-8) var(--base-size-8) 0;
+  padding: var(--base-size-6) var(--base-size-8);
+}
+.chat-input-hint svg { flex: none; }
 .chat-input-box textarea {
   grid-area: text;
   width: 100%;
@@ -785,6 +817,17 @@
   gap: var(--base-size-4);
   padding: var(--base-size-4) var(--base-size-6) var(--base-size-6) 0;
 }
+.chat-input-toolbar-send .composer-stop { color: var(--fgColor-danger); }
+.chat-input-toolbar-send [role="group"] { display: flex; flex-wrap: nowrap; gap: 0; }
+.chat-input-toolbar-send [role="group"] .composer-run-menu { width: 25px; min-width: 25px; }
+@media (max-width: 767px) {
+  .chat-input-toolbar-send [data-component="ButtonGroup"] button[data-component="IconButton"] {
+    margin-inline: 0;
+    width: var(--touch-target);
+    min-width: var(--touch-target);
+  }
+  .chat-input-toolbar-send [data-component="ButtonGroup"] > div { margin-inline: 0; }
+}
 .chat-input-toolbar-warn {
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-danger);
@@ -804,11 +847,55 @@
 .ToolCallCard {
   margin: var(--base-size-4) 0;
   container: tool-card / inline-size;
+  font-size: var(--base-text-size-xs);
+  line-height: 1.5;
 }
+.ToolCallCard > .disclosure-header {
+  gap: var(--base-size-8);
+  padding: var(--base-size-6) var(--base-size-4);
+  min-height: var(--base-size-32);
+  border-radius: var(--borderRadius-medium);
+}
+.disclosure.ToolCallCard[data-variant="plain"] {
+  --_headerBgHover: var(--bgColor-muted);
+}
+.ToolCallCard[data-variant="plain"] > .disclosure-header > .disclosure-icon {
+  align-self: flex-start;
+  margin-top: 3px;
+}
+@media (max-width: 767px) {
+  .ToolCallCard[data-variant="plain"] > .disclosure-header { padding-block: var(--base-size-12); }
+}
+.ToolCallCard > .disclosure-body {
+  padding: var(--base-size-4) 0 var(--base-size-12) 26px;
+}
+.disclosure.ToolCallCard--pending[data-variant="attention"] {
+  --_headerBg: transparent;
+  --_headerFg: var(--fgColor-default);
+  background: color-mix(in srgb, var(--bgColor-attention-muted) 38%, var(--bgColor-default));
+  border-radius: 10px;
+}
+.ToolCallCard--pending > .disclosure-header {
+  padding: var(--base-size-12) var(--base-size-12) 0;
+  border-bottom: 0;
+}
+.ToolCallCard--pending > .disclosure-body {
+  padding: var(--base-size-8) var(--base-size-12) var(--base-size-12);
+}
+.ToolCallCard--pending .ToolCallCard-name { font-size: var(--base-text-size-sm); }
+.ToolCallCard--pending .ToolCallCard-meta { color: var(--fgColor-muted); font-weight: normal; }
+.ToolCallCard-trust { margin-inline-start: auto; }
+.ToolCallCard-changes {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--base-text-weight-semibold);
+}
+.ToolCallCard-changes > :first-child { color: var(--fgColor-success); }
+.ToolCallCard-changes > :last-child { color: var(--fgColor-danger); }
+.ToolCallCard .disclosure-chevron { order: 1; }
 .ToolCallCard .disclosure-chevron,
 .ToolCallCard .disclosure-icon { color: var(--fgColor-muted); }
-.ToolCallCard--complete .disclosure-icon { color: var(--fgColor-success); }
-.ToolCallCard--error .disclosure-icon { color: var(--fgColor-danger); }
+.ToolCallCard--live .disclosure-icon { color: var(--fgColor-accent); }
+.ToolCallCard--error .disclosure-icon, .ToolCallCard--error .ToolCallCard-name { color: var(--fgColor-danger); }
 .ToolCallCard--pending .disclosure-icon { color: var(--fgColor-attention); }
 .ToolCallCard-title {
   display: flex;
@@ -832,7 +919,10 @@
   color: var(--fgColor-muted);
 }
 /* paths / commands render in the code font; prose titles (labels, queries) don't */
-.ToolCallCard-tasktitle--mono { font-family: var(--fontStack-monospace); }
+.ToolCallCard-tasktitle--mono {
+  font-family: var(--fontStack-monospace);
+  font-size: var(--tool-code-size, 11.5px);
+}
 .ToolCallCard-meta {
   display: flex;
   align-items: center;
@@ -843,16 +933,19 @@
 }
 .ToolCallCard-meta:empty { display: none; }
 .ToolCallCard-meta > span { white-space: normal; overflow-wrap: anywhere; }
-@container tool-card (max-width: 560px) {
+@container tool-card (max-width: 520px) {
+  .ToolCallCard > .disclosure-header, .ToolCallCard > .disclosure-body { --tool-code-size: 12px; }
+  .ToolCallCard-trust { margin-inline-start: 0; }
+}
+@container tool-card (max-width: 420px) {
   .ToolCallCard .disclosure-label {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--base-size-4);
+    flex-wrap: wrap;
+    gap: var(--base-size-2) var(--base-size-8);
   }
-  .ToolCallCard-title { flex-direction: column; gap: var(--base-size-2); }
-  .ToolCallCard-tasktitle { max-width: 100%; }
+  .ToolCallCard-title { flex-basis: 144px; }
+  .ToolCallCard-title:has(.ToolCallCard-tasktitle) { flex-basis: min(215px, 100%); }
   .ToolCallCard-meta { max-width: none; justify-content: flex-start; }
-  .ToolCallCard > .disclosure-header { padding-inline: var(--base-size-8); }
+  .ToolCallCard[data-variant="plain"] > .disclosure-body { padding-inline-start: 18px; }
 }
 .ToolCallCard-image {
   display: block;
@@ -871,11 +964,6 @@
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
 }
-
-/* apply_patch preview: highlighted as a ```diff block via the markdown pipeline
-   (same hljs theme + dark mode as every other code block) */
-.ToolCallCard-diff { margin: 0; }
-.ToolCallCard-diff pre { margin: 0; }
 
 .ToolCallCard-approval, .error-card-actions {
   display: flex;
@@ -1082,11 +1170,18 @@
   z-index: var(--zIndex-overlay);
   display: flex;
   overflow: auto;
+  animation: svg-overlay-in var(--base-duration-200) var(--base-easing-easeOut);
+  cursor: zoom-out;
+}
+/* A filter on the scroller would make the fixed close button scroll with the diagram. */
+.svg-overlay::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
   background: color-mix(in srgb, var(--bgColor-default) 70%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  animation: svg-overlay-in var(--base-duration-200) var(--base-easing-easeOut);
-  cursor: zoom-out;
 }
 @keyframes svg-overlay-in {
   from { opacity: 0; }
@@ -1107,6 +1202,7 @@
   display: block;
   cursor: default;
 }
+.svg-overlay .mermaid-close svg { cursor: inherit; }
 /* Mobile */
 @media (max-width: 767px) {
   .chat-messages { padding: var(--base-size-8) var(--base-size-16); }
@@ -1123,6 +1219,28 @@
   }
 }
 
+.task-counts, .task-counts > span, .task-group-title > button {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+}
+.task-counts {
+  flex-wrap: wrap;
+  gap: var(--base-size-8) var(--base-size-16);
+  padding: var(--base-size-8);
+  font-size: var(--base-text-size-xs);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+.task-group-title > button {
+  background: none;
+  color: inherit;
+  font: inherit;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  min-height: var(--base-size-28);
+}
+.task-group .lens-list[hidden] { display: none; }
 .task-group-title {
   display: flex;
   align-items: center;
@@ -1170,6 +1288,24 @@
 }
 /* Extend the open target to the row padding. Actions stay independent. */
 .task-row-open::after { content: ''; position: absolute; inset: 0; }
+.task-row-meta { color: var(--fgColor-muted); }
+.task-row-failure { color: var(--fgColor-danger); }
+.task-row-result {
+  position: relative;
+  margin-inline-start: var(--task-label-inset);
+  cursor: auto;
+  font-size: var(--base-text-size-xs);
+  --tool-code-size: 12px;
+}
+.task-row-result > .disclosure-header {
+  color: var(--fgColor-accent);
+  min-height: var(--base-size-28);
+  width: fit-content;
+}
+.task-row-result .ToolCallCard-output { margin-top: var(--base-size-8); }
+@media (max-width: 767px) {
+  .task-group-title > button, .task-row-result > .disclosure-header { min-height: var(--touch-target); }
+}
 .task-row:has(.task-row-open:focus-visible) .task-row-open { outline: none; }
 .task-row-head { display: flex; align-items: center; gap: var(--base-size-8); }
 .task-row-status { flex: none; color: var(--fgColor-muted); }

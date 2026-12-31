@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ClipboardEvent, type ReactNode } from 'react';
-import { ActionList, ActionMenu, Button, IconButton, Spinner } from '@primer/react';
-import { ImageIcon, PaperAirplaneIcon, PlusIcon, SquareCircleIcon, TriangleDownIcon, XIcon, SyncIcon, WorkflowIcon, ClockIcon } from '@primer/octicons-react';
+import { Button, IconButton, Spinner } from '@primer/react';
+import { AlertIcon, XIcon, SyncIcon, WorkflowIcon } from '@primer/octicons-react';
+import { ComposerToolbar, QUEUE_PROMPT } from './ComposerToolbar';
 import { isComposing } from '@/lib/keyboard';
 import type { Drafts, WorkflowPick } from '@/lib/drafts';
 import { consumeDraft, registerComposer } from '@/lib/composer';
@@ -25,6 +26,7 @@ interface MessageInputProps {
   blocked?: string;
   // Keep send consequences visible even while editing a nonempty draft.
   hint?: string;
+  warnOnSend?: boolean;
   running: boolean;
   // onQueue, while a run is live, takes the typed text instead of onSend (a
   // steer or a follow-up; text only) and answers false when nothing took it, so
@@ -51,11 +53,17 @@ interface AttachmentDraft {
 
 let draftKey = 0;
 
-export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems }: MessageInputProps) {
+export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, warnOnSend, running, onQueue, allowAttachments, toolbar, plusItems }: MessageInputProps) {
   const { loadDraft, saveDraft, clearDraft, loadAttachmentDraft, saveAttachmentDraft } = drafts;
-  const sending = useSyncExternalStore(drafts.subscribeSending, () => drafts.isSending(sessionId));
+  const pending = useSyncExternalStore(drafts.subscribeSending, () => drafts.pendingSend(sessionId));
+  const sending = !!pending;
   const [{ text, workflow }, setDraft] = useState(() => ({ text: loadDraft(sessionId), workflow: drafts.loadWorkflow(sessionId) }));
   const [atts, setAtts] = useState<AttachmentDraft[]>([]);
+  // Clear the submitted content visually while keeping the draft until acknowledgement.
+  // A local send can still be waiting at a confirmation dialog.
+  const awaitingStart = !onLocalSend && pending?.text === text;
+  const visibleText = awaitingStart ? '' : text;
+  const visibleAtts = pending?.images.size ? atts.filter(a => !a.meta || !pending.images.has(a.meta.id)) : atts;
   const [attCfg, setAttCfg] = useState<AttachmentConfig | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -99,7 +107,7 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
   // would carry waits for one.
   const queueing = running && !!onQueue && !joinSlack;
   const workflowHint = workflow && `Workflow · ${workflow.name} · ${workflow.id.slice(0, 8)}`;
-  const queuePrompt = queueing ? 'Queue after this step' : undefined;
+  const queuePrompt = queueing ? QUEUE_PROMPT : undefined;
   const inputHint = blocked || (queueing ? undefined : hint || workflowHint);
 
   const addFiles = useCallback((files: File[]) => {
@@ -170,10 +178,10 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
     // Keep the full draft height even if the current dock only fits a few
     // lines. CSS can then grow it again without waiting for the next edit.
     el.style.removeProperty('--draft-height');
-    el.style.setProperty('--draft-height', el.scrollHeight + 'px');
+    if (el.value) el.style.setProperty('--draft-height', el.scrollHeight + 'px');
   }, []);
 
-  useLayoutEffect(autoResize, [text, autoResize]);
+  useLayoutEffect(autoResize, [visibleText, autoResize]);
 
   // Opening a panel can rewrap an untouched draft. Ignore height changes
   // from typing and measure outside the observer's own delivery cycle.
@@ -216,7 +224,7 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
   // dismisses until the text changes.
   const [draftSkill, setDraftSkill] = useState<SkillDraft | null>(null);
   useEffect(() => () => draftSkill?.controller.abort(), [draftSkill]);
-  const query = slashQuery(text);
+  const query = slashQuery(visibleText);
   const commands = useSlashCommands(!running && !onLocalSend && query !== null ? agentId : undefined);
   const offered = useMemo(() => (query === null ? [] : matchCommands(commands, query)), [commands, query]);
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
@@ -241,7 +249,6 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
     ? !text.trim()
     : disabled || uploading || (!text.trim() && readyAtts.length === 0));
   const image = imageAffordance(attCfg, Boolean(allowAttachments));
-  const showPlus = image.enabled || plusItems != null;
 
   // queueAs hands the typed text to the live run and empties the box; the
   // images in the strip stay for the next new message.
@@ -274,12 +281,12 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
     }
     // Only a regular turn carries images. A workflow starts with its brief.
     const images = !onLocalSend && !WORKFLOW_COMMAND.test(trimmed) && readyAtts.length ? readyAtts : undefined;
-    if (drafts.isSending(sessionId)) return;
-    drafts.setSending(sessionId, true);
+    if (drafts.pendingSend(sessionId)) return;
+    const sent = new Set(images?.map(a => a.id));
+    drafts.setSending(sessionId, { text, images: sent });
     try {
       const accepted = onLocalSend ? await onLocalSend(trimmed) : await onSend(trimmed, images, workflow);
       if (!accepted) return;
-      const sent = new Set(images?.map(a => a.id));
       consumeDraft(drafts, sessionId, text, sent, workflow?.id);
       for (const a of atts) {
         if (a.meta && sent.has(a.meta.id) && a.localUrl.startsWith('blob:')) URL.revokeObjectURL(a.localUrl);
@@ -287,7 +294,7 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
     } catch {
       toast.error('Could not send the message. Check the conversation before trying again.');
     } finally {
-      drafts.setSending(sessionId, false);
+      drafts.setSending(sessionId, undefined);
     }
   };
 
@@ -331,12 +338,13 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
       />}
       <form onSubmit={handleSubmit} className="chat-input-box">
         <SlashCommandPopup open={popupOpen} commands={offered} activeIndex={activeIndex} onPick={pick} />
-        {inputHint && (!blocked || text) && <div className="chat-input-hint" role="status">
+        {inputHint && (!blocked || text) && <div className="chat-input-hint" role="status" data-warning={warnOnSend && !blocked || undefined}>
+          {warnOnSend && !blocked && <AlertIcon size={14} />}
           {inputHint === workflowHint ? <span className="list-clip" title={inputHint}>{inputHint}</span> : inputHint}
         </div>}
-        {atts.length > 0 && (
+        {visibleAtts.length > 0 && (
           <div className="chat-attachment-strip">
-            {atts.map(a => (
+            {visibleAtts.map(a => (
               <div key={a.key} className={a.status === 'error' ? 'chat-attachment-error' : 'chat-attachment-chip'}>
                 <img src={a.status === 'ready' && a.meta ? a.meta.url : a.localUrl} alt="" />
                 {a.status === 'uploading' && <span className="chat-attachment-busy"><Spinner size="small" /></span>}
@@ -361,16 +369,17 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
         )}
         <textarea
           ref={textareaRef}
-          value={text}
+          value={visibleText}
           onChange={(e) => updateText(e.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           onBlur={() => { if (popupOpen) setDismissedFor(text); }}
           readOnly={sending}
+          aria-busy={sending || undefined}
           disabled={!!blocked}
           aria-label="Message"
           aria-description={inputHint || queuePrompt}
-          placeholder={blocked || queuePrompt || (running ? 'Type a message' : 'Ask a question or type / for commands')}
+          placeholder={awaitingStart ? 'Sending…' : blocked || queuePrompt || (running ? 'Type a message' : 'Ask a question or type / for commands')}
           rows={2}
           aria-autocomplete="list"
           aria-controls={popupOpen ? 'slash-commands' : undefined}
@@ -384,26 +393,9 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
           hidden
           onChange={(e) => { addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }}
         />
-        <div className="chat-input-toolbar">
-          {showPlus && (
-            <ActionMenu>
-              <ActionMenu.Anchor>
-                <IconButton icon={PlusIcon} variant="invisible" aria-label="Add" />
-              </ActionMenu.Anchor>
-              <ActionMenu.Overlay>
-                <ActionList>
-                  <ActionList.Item disabled={!image.enabled || queueing} onSelect={() => fileInputRef.current?.click()}>
-                    <ActionList.LeadingVisual><ImageIcon /></ActionList.LeadingVisual>
-                    Image…
-                    {queueing
-                      ? <ActionList.Description variant="block">Images go with a new message.</ActionList.Description>
-                      : image.hint && <ActionList.Description variant="block">{image.hint}</ActionList.Description>}
-                  </ActionList.Item>
-                  {plusItems}
-                </ActionList>
-              </ActionMenu.Overlay>
-            </ActionMenu>
-          )}
+        <ComposerToolbar image={image} plusItems={plusItems} onImage={() => fileInputRef.current?.click()}
+          running={running} slack={!!joinSlack} sendDisabled={sendDisabled} onCancel={onCancel}
+          onFollowUp={queueing ? () => queueAs('follow_up') : undefined}>
           {joinSlack ? (
             <Button key={joinSlack.runId} type="button" disabled={!text.trim() || sending || !!blocked}
               aria-label={'Join Slack reply · ' + joinSlack.place} title={'Send guidance for the reply to ' + joinSlack.place}
@@ -414,57 +406,7 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
                 }
               }}>Join Slack reply</Button>
           ) : toolbar}
-        </div>
-        <div className="chat-input-toolbar-send">
-          {(!running || queueing) && (
-            <IconButton
-              icon={PaperAirplaneIcon}
-              variant={sendDisabled ? 'invisible' : 'primary'}
-              aria-label={queuePrompt || 'Send'}
-              type="submit"
-              disabled={sendDisabled}
-            />
-          )}
-          {running && (
-            <>
-              <IconButton
-                icon={SquareCircleIcon}
-                variant="invisible"
-                aria-label={joinSlack ? 'Stop this run and its Slack relays' : 'Stop now'}
-                onClick={(e) => { e.preventDefault(); onCancel(e.shiftKey); }}
-                style={{ color: 'var(--fgColor-danger)' }}
-              />
-              {/* The graceful stop and the follow-up, reachable without a
-                  modifier key: a touch or keyboard user opens this menu. */}
-              <ActionMenu>
-                <ActionMenu.Anchor>
-                  <IconButton icon={TriangleDownIcon} variant="invisible" aria-label="More actions for this run" />
-                </ActionMenu.Anchor>
-                <ActionMenu.Overlay>
-                  <ActionList>
-                    <ActionList.Item variant="danger" onSelect={() => onCancel(false)}>
-                      <ActionList.LeadingVisual><SquareCircleIcon /></ActionList.LeadingVisual>
-                      {joinSlack ? 'Stop run and Slack relays' : 'Stop now'}
-                    </ActionList.Item>
-                    <ActionList.Item onSelect={() => onCancel(true)}>
-                      <ActionList.LeadingVisual><ClockIcon /></ActionList.LeadingVisual>
-                      Stop after turn
-                    </ActionList.Item>
-                    {queueing && (
-                      <>
-                        <ActionList.Divider />
-                        <ActionList.Item disabled={sendDisabled} onSelect={() => queueAs('follow_up')}>
-                          <ActionList.LeadingVisual><PaperAirplaneIcon /></ActionList.LeadingVisual>
-                          Send after run
-                        </ActionList.Item>
-                      </>
-                    )}
-                  </ActionList>
-                </ActionMenu.Overlay>
-              </ActionMenu>
-            </>
-          )}
-        </div>
+        </ComposerToolbar>
       </form>
       {shortcuts && <div className="composer-shortcuts">
         {showShortcuts && <>

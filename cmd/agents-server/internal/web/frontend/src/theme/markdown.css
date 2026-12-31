@@ -7,13 +7,106 @@
 .markdown-body h1, .markdown-body h2 { border-bottom: none; padding-bottom: 0; }
 .markdown-body h1 { font-size: 1.2em; }
 .markdown-body h2 { font-size: 1.1em; }
-/* A wide table scrolls inside its .md-table wrapper, never the chat column;
-   short cells (.md-nowrap, set by the renderer) keep to one line. */
-.markdown-body .md-table { overflow-x: auto; margin-bottom: var(--base-size-16); }
+/* Keep long columns readable and the controls outside the horizontal scroll. */
+.markdown-body .md-table { container-type: inline-size; margin-bottom: var(--base-size-16); }
+.md-table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .md-table-scroll { scroll-behavior: smooth; }
+}
 .markdown-body table { display: table; width: 100%; max-width: none; overflow: visible; margin-bottom: 0; }
 .markdown-body thead th { background: var(--bgColor-muted); }
-.markdown-body .md-nowrap,
-.markdown-body .md-nowrap code { white-space: nowrap; }
+.markdown-body .md-table-scroll td { vertical-align: top; }
+.markdown-body .md-nowrap { white-space: nowrap; }
+.markdown-body .md-nowrap code { white-space: pre; }
+.md-table-scroll :is(th, td):not(.md-nowrap) {
+  min-width: 17em;
+  overflow-wrap: anywhere;
+}
+.md-table-scroll .md-cell code { white-space: break-spaces; overflow-wrap: anywhere; }
+@container (max-width: 520px) {
+  .markdown-body .md-table-scroll :is(th, td) { padding-inline: 10px; }
+  /* Let a short pair of labels and a description fit on a phone. */
+  .md-table-scroll tr:where(:not(:has(> :nth-child(4)))) > :is(th, td):not(.md-nowrap) {
+    min-width: clamp(9em, 100cqi - 136px, 16em);
+  }
+  /* Keep a long pinned label from covering the other columns. */
+  .md-table-expanded .md-table-scroll tr > :first-child {
+    min-width: min(7em, 38cqi);
+    max-width: 38cqi;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .md-table-expanded .md-table-scroll tr > :first-child code { white-space: break-spaces; }
+}
+.md-cell:has(+ .md-cell-toggle[aria-expanded="false"]) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.md-cell-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--fgColor-accent);
+  border-radius: var(--borderRadius-medium);
+  margin: 2px 0 -2px -4px;
+  padding: 2px 4px;
+  min-height: 26px;
+  font-size: var(--base-text-size-xs);
+  font-weight: var(--base-text-weight-medium);
+}
+.md-cell-toggle:hover { background: var(--bgColor-neutral-muted); }
+.md-table-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--base-size-4);
+  margin-block-start: var(--base-size-4);
+  font-size: var(--base-text-size-xs);
+  color: var(--fgColor-muted);
+  font-variant-numeric: tabular-nums;
+}
+.md-table-actions > button[aria-haspopup="dialog"] { margin-inline-start: auto; }
+.md-table-scroll:has(+ .md-table-actions[data-more="true"]) {
+  mask-image: linear-gradient(to right, black calc(100% - 36px), transparent);
+}
+@container (max-width: 360px) {
+  .md-table-actions > span { display: none; }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .md-cell-toggle { min-height: var(--touch-target); }
+}
+
+/* Only the table itself should scroll so the header and controls stay put. */
+.md-table-dialog > :has(> [data-component="Dialog.Body"]),
+.md-table-dialog [data-component="Dialog.Body"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.md-table-expanded { display: flex; flex-direction: column; min-height: 0; container-type: inline-size; }
+.md-table-expanded .md-table-scroll { overflow: auto; overscroll-behavior: contain; }
+.md-table-expanded .md-table-actions { justify-content: flex-end; }
+.md-table-expanded table { border-collapse: separate; border-spacing: 0; }
+.md-table-expanded table :is(td, th) { border-width: 0 1px 1px 0; }
+.md-table-expanded table tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: inherit;
+  border-left-width: 1px;
+}
+.md-table-expanded table thead th { position: sticky; top: 0; z-index: 2; border-top-width: 1px; }
+.md-table-expanded table thead th:first-child { z-index: 3; background: var(--bgColor-muted); }
 .markdown-body hr { height: 1px; border: none; background: var(--borderColor-muted); }
 
 /* Code scrolls in the first column. Keep Copy in its own column, clear of
@@ -30,7 +123,7 @@
   border-radius: var(--borderRadius-medium);
 }
 .code-block-wrapper .btn-copy { grid-area: 1 / 2; }
-/* Mermaid has two controls. Give them a row above the diagram or source. */
+/* Keep Mermaid controls above the diagram or source. */
 .code-block-actions {
   display: flex;
   justify-content: flex-end;
@@ -58,7 +151,8 @@
 .streaming .btn-copy { display: none; }
 .code-block-wrapper .hljs-code-block {
   grid-column: 1;
-  margin: 0;
+  align-self: center;
+  margin-block: 0;
   padding: var(--base-size-12);
   font-size: var(--base-text-size-xs);
   line-height: 1.5;
@@ -127,11 +221,31 @@
 .mermaid-preview {
   display: flex;
   justify-content: center;
-  padding: var(--base-size-16);
+  padding: 0 var(--base-size-12) var(--base-size-16);
   overflow: hidden;
   cursor: zoom-in;
 }
-.mermaid-preview svg { max-width: 100%; max-height: 400px; height: auto; }
+.mermaid-preview svg {
+  max-width: 100%;
+  /* Reserve space for the toolbar and resting composer without resizing as the user types. */
+  max-height: clamp(576px, 100cqh - 212px, 960px);
+  height: auto;
+}
+.mermaid-close {
+  position: fixed;
+  top: max(var(--base-size-12), env(safe-area-inset-top));
+  right: max(var(--base-size-12), env(safe-area-inset-right));
+  display: grid;
+  place-items: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  color: var(--fgColor-default);
+  background: var(--bgColor-default);
+  border: 1px solid var(--borderColor-default);
+  border-radius: var(--borderRadius-full);
+  cursor: pointer;
+}
+.mermaid-close:hover { background: var(--bgColor-muted); }
 
 /* KaTeX math */
 .markdown-body .katex { font-size: 1em; }

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState, useMemo, memo } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, useMemo } from 'react';
 import { ActionList, Button, CounterLabel, IconButton, Tooltip, useConfirm } from '@primer/react';
 import {
   CheckIcon, ChevronRightIcon, CopyIcon, StackIcon, SyncIcon, TerminalIcon, WorkflowIcon,
@@ -10,12 +10,14 @@ import { Loading } from '@/components/Loading';
 import { LoadError } from '@/components/LoadError';
 import { RowMenu } from '@/components/ListTable';
 import { StopButton } from '@/components/StopButton';
+import { Disclosure } from '@/components/Disclosure';
+import { ToolDetails } from './ToolDetails';
 import { ToolCallCard } from '@/features/chat/ToolCallCard';
 import { CHECKLIST_KEY, CHECKLIST_TOOL, latestChecklist } from '@/lib/checklist';
 import { queuedInputMarkers } from '@/lib/queuedInputs';
 import { StreamingMarkdown } from '@/features/chat/StreamingMarkdown';
 import { TraceDetail, type TraceEventData } from '@/features/chat/TracePanel';
-import { useAsyncMarkdown } from '@/lib/markdown';
+import { MarkdownContent } from './MarkdownContent';
 import { fmtDuration, formatTime } from '@/lib/time';
 import { approvalExpiry } from '@/lib/approvalBatch';
 import { itemDuration, reportedWorkflowFailure, stepRows, workflowStepGate, type BackgroundItem } from '@/lib/background';
@@ -36,11 +38,11 @@ import { diagnosticTooltip } from './errorSummary';
 // executions in one list, under the one word "Tasks" — invariant 36.
 
 // The list's group order: live work first, then terminal states by kind.
-const GROUPS: Array<{ title: string; match: (s: BackgroundItem['status']) => boolean }> = [
-  { title: 'Active', match: isLive },
-  { title: 'Failed', match: s => s === 'failed' },
-  { title: 'Completed', match: s => s === 'completed' },
-  { title: 'Cancelled', match: s => s === 'cancelled' },
+const GROUPS: Array<{ title: string; status: BackgroundItem['status'] }> = [
+  { title: 'Active', status: 'working' },
+  { title: 'Failed', status: 'failed' },
+  { title: 'Completed', status: 'completed' },
+  { title: 'Cancelled', status: 'cancelled' },
 ];
 
 function TaskErrorNotice({ message }: { message: string }) {
@@ -67,26 +69,45 @@ export function BackgroundListPanel({ onClose, loading }: { onClose: () => void;
   const { tasksError, agentNames } = useChatSession();
   const { inspectTask: onOpen, stopTask, retryTask, retryTasks } = useChatActions();
   const now = useNowTicker(items.some(it => isLive(it.status)));
+  const [hideCompleted, setHideCompleted] = useState(false);
   const groups = useMemo(() => GROUPS
-    .map(g => ({ title: g.title, items: items.filter(it => g.match(it.status)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)) }))
+    .map(g => ({
+      ...g,
+      items: items.filter(it => g.status === 'working' ? isLive(it.status) : it.status === g.status)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    }))
     .filter(g => g.items.length > 0), [items]);
 
   return (
     <SidePanel icon={StackIcon} title="Tasks" count={items.length} onClose={onClose}>
       {tasksError && <LoadError what="background tasks" error={tasksError} onRetry={retryTasks} />}
       {items.length === 0 && !tasksError && (loading ? <Loading kind="list" /> : <CompactEmpty icon={StackIcon} title="No background work">Tasks and workflows for this session will appear here.</CompactEmpty>)}
+      {groups.length > 0 && (
+        <div className="task-counts">
+          {groups.map(g => (
+            <span key={g.status}><StatusIcon status={g.status} decorative />{g.items.length} {g.title.toLowerCase()}</span>
+          ))}
+        </div>
+      )}
       {groups.map(g => (
         <section key={g.title} className="task-group">
-          <h3 className="task-group-title">{g.title} <CounterLabel>{g.items.length}</CounterLabel></h3>
-          <div className="lens-list">
+          <h3 className="task-group-title">
+            {g.status === 'completed' ? (
+              <button type="button" aria-expanded={!hideCompleted} onClick={() => setHideCompleted(hidden => !hidden)}>
+                <ChevronRightIcon size={14} className="process-icon" />{g.title} <CounterLabel>{g.items.length}</CounterLabel>
+              </button>
+            ) : <>{g.title} <CounterLabel>{g.items.length}</CounterLabel></>}
+          </h3>
+          <div className="lens-list" hidden={g.status === 'completed' && hideCompleted}>
             {g.items.map(it => {
               const agent = it.requestedBy && (agentNames?.[it.requestedBy] || it.requestedBy.slice(0, 8));
               const pending = it.status === 'input_required';
               const elapsed = itemDuration(it, now);
               const attempt = attemptText(it);
+              const failure = diagnosticTooltip(it.error);
               return (
                 <div key={it.id} className="lens-row task-row">
-                  <Tooltip {...diagnosticTooltip(it.error)}>
+                  <Tooltip {...failure}>
                     <button type="button" data-lens-item={it.id} className="task-row-open" onClick={() => onOpen(it.id)}
                       data-workflow-failure={reportedWorkflowFailure(it) || undefined}>
                       <span className="task-row-head">
@@ -95,17 +116,24 @@ export function BackgroundListPanel({ onClose, loading }: { onClose: () => void;
                           <span className="lens-row-name" title={it.label}>{it.label}</span>
                           {it.kind === 'workflow' && <WorkflowIcon size={14} className="task-row-kind" aria-label="Workflow" />}
                           {it.kind === 'command' && <TerminalIcon size={14} className="task-row-kind" aria-label="Command" />}
-                          {attempt && <span className={it.attempt === 1 ? 'sr-only' : 'task-attempt'} title={attempt} aria-label={attempt}>
-                            {it.attempt === 1 ? attempt : '#' + it.attempt}
-                          </span>}
                         </span>
-                        {elapsed && <span className="lens-row-duration">{elapsed}</span>}
                         {!it.retryable && <ChevronRightIcon className="lens-row-chevron" />}
                       </span>
+                      <span className="task-row-meta">
+                        {it.kind === 'task' ? 'Subagent' : it.kind === 'workflow' ? 'Workflow' : 'Command'}
+                        {elapsed && <span className="lens-row-duration"> · {elapsed}</span>}
+                        {attempt && <> · <span className="task-attempt" title={attempt}>{attempt}</span></>}
+                      </span>
+                      {failure.text && <span className="task-row-failure">{failure.text}</span>}
                       {pending && it.activity && <span className="task-row-activity">{it.activity}</span>}
                       {pending && <span className="task-row-approval">Approval requested{agent && <> by <bdi>{agent}</bdi></>}</span>}
                     </button>
                   </Tooltip>
+                  {it.summary && !it.error && !isLive(it.status) && (
+                    <Disclosure variant="plain" label="View result" className="task-row-result">
+                      <ToolDetails task={it} onInspect={() => onOpen(it.id)} />
+                    </Disclosure>
+                  )}
                   {it.retryable && (
                     <IconButton icon={SyncIcon} size="small" variant="invisible" className="task-row-retry"
                       aria-label="Retry task" tooltipDirection="sw" onClick={() => retryTask(it.id)} />
@@ -143,11 +171,9 @@ function TaskViewHandoff({ part }: { part: Extract<TurnPart, { type: 'handoff' }
   );
 }
 
-// MdBlock renders one settled markdown text part (worker pipeline, same as chat).
-const MdBlock = memo(function MdBlock({ text }: { text: string }) {
-  const html = useAsyncMarkdown(text);
-  return <div className="markdown-body task-view-text" dangerouslySetInnerHTML={{ __html: html }} />;
-});
+function MdBlock({ text }: { text: string }) {
+  return <MarkdownContent className="markdown-body task-view-text" text={text} />;
+}
 
 interface BackgroundDetailPanelProps {
   item: BackgroundItem;

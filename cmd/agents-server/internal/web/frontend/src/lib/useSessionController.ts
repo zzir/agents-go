@@ -132,7 +132,7 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
     setActivePanel(panel);
   }, [setActiveSession, setActivePanel]);
 
-  // First send creates the session. Keep New and its draft visible until acceptance (invariant 69).
+  // First send creates the session. Stay on New until acceptance (invariant 69).
   const withSession = useCallback(async (agentId: string, workspace: string | undefined, send: (sid: string) => Promise<boolean>) => {
     if (activeSession) return send(activeSession);
     let id: string;

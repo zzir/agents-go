@@ -26,7 +26,8 @@ describe('taskItem for a workflow', () => {
 
   // A finished execution has no "current step" to report on.
   it('drops the step readout once it ended', () => {
-    const it_ = taskItem(workflow({ status: 'completed' }));
+    const it_ = taskItem(workflow({ status: 'completed', summary: 'Checks passed' }));
+    expect(it_.summary).toBe('Checks passed');
     expect(it_.activity).toBeUndefined();
     expect(it_.progress).toBeUndefined();
   });

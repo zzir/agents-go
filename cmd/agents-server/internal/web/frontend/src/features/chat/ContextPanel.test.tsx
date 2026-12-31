@@ -46,6 +46,7 @@ vi.mock('@primer/react/experimental', () => {
   return { Blankslate };
 });
 vi.mock('@primer/octicons-react', () => ({
+  AlertIcon: () => null, InfoIcon: () => null,
   MeterIcon: () => null, SyncIcon: () => null, FileDirectoryIcon: () => null, FileIcon: () => null,
   TrashIcon: () => null, ChevronRightIcon: () => null, UndoIcon: () => null, FoldIcon: () => null,
   NoteIcon: () => null, PersonIcon: () => null, SparkleIcon: () => null,
@@ -168,11 +169,25 @@ describe('ContextPanel', () => {
     const { host, unmount } = await mount();
     expect(host.querySelector('.ctx-meter')?.getAttribute('aria-label')).toContain('20% of the context window used');
     expect(host.querySelector<HTMLElement>('.ctx-tick')?.style.left).toBe('80%');
-    expect([...host.querySelectorAll('.ctx-stats dd')].map(cell => cell.textContent)).toEqual(['40', '60', '400']);
+    expect(host.querySelector('.ctx-num')?.textContent).toBe('20%');
+    expect(host.querySelector('.ctx-free')?.textContent).toBe('400 free');
+    expect([...host.querySelectorAll('.ctx-stats dd')].map(cell => cell.textContent)).toEqual(['40', '60', '100']);
+    expect(host.querySelector('.ctx-session')?.hasAttribute('open')).toBe(false);
+    act(() => host.querySelector<HTMLElement>('.ctx-session summary')!.click());
+    expect(host.querySelector('.ctx-session')?.hasAttribute('open')).toBe(true);
     expect(host.textContent).toContain('125 / 400');
     expect(host.textContent).toContain('~760');
     expect(host.textContent).toContain('-200');
     expect(host.querySelector('.ctx-spark')?.getAttribute('aria-label')).toContain('from 300 to 100');
+    unmount();
+  });
+
+  it('warns on the compaction estimate independently of the last measured window', async () => {
+    context.mockResolvedValueOnce({ ...report, context_window: 500, compaction_enabled: true,
+      compaction_threshold: 400, compaction_tokens: 360 });
+    const { host, unmount } = await mount();
+    expect(host.querySelector('.ctx-threshold')?.textContent).toContain('Near auto-compaction');
+    expect(host.querySelector('.ctx-num')?.textContent).toBe('20%');
     unmount();
   });
 
@@ -193,6 +208,8 @@ describe('ContextPanel', () => {
     expect(host.querySelector('.ctx-row-name .inline-meta-stack span')?.textContent).toBe('3 tools');
     expect(rows.find(row => row.textContent?.includes('mcp:empty'))?.querySelector('.inline-meta-stack span')?.textContent).toBe('0 tools');
     expect(host.textContent).toContain('Only known sources');
+    expect(host.textContent).toContain('Estimate incomplete');
+    expect(host.querySelector('.ctx-composition [data-source="Tools"]')?.getAttribute('title')).toBe('Tools · 40%');
     unmount();
   });
 

@@ -30,7 +30,7 @@ vi.mock('@/features/chat/ToolCallCard', () => ({ ToolCallCard: () => null }));
 vi.mock('@/features/chat/StreamingMarkdown', () => ({ StreamingMarkdown: ({ text }: { text: string }) => <div>{text}</div> }));
 vi.mock('@/features/chat/TracePanel', () => ({ TraceDetail: () => <div>Waterfall</div> }));
 vi.mock('@/features/chat/RejectButton', () => ({ RejectButton: () => null }));
-vi.mock('@/lib/markdown', () => ({ useAsyncMarkdown: (text: string) => text }));
+vi.mock('@/lib/markdown', () => ({ useHighlightedCode: () => '', useAsyncMarkdown: (text: string) => text }));
 vi.mock('@/lib/toast', () => ({ toast: { success: () => {}, error: () => {} } }));
 vi.mock('@/lib/api', () => ({ api: { sessions: { memoryKey }, workflows: { run } } }));
 import { ChatSessionProvider, deriveChatTasks, type ChatActions, type ChatSessionState } from '@/features/chat/ChatSessionContext';
@@ -99,6 +99,33 @@ describe('BackgroundListPanel', () => {
     m.unmount();
   });
 
+  it('previews a reported result without opening the inspector and folds completed tasks', async () => {
+    const inspectTask = vi.fn();
+    const m = await renderPanel(<BackgroundListPanel loading={false} onClose={noop} />, { ...actions, inspectTask }, [
+      { ...item, status: 'completed', summary: 'Checks passed' },
+    ]);
+    expect(m.host.querySelector('.task-counts')?.textContent).toContain('1 completed');
+    expect(m.host.textContent).not.toContain('Checks passed');
+    act(() => m.host.querySelector<HTMLButtonElement>('.task-row-result button')!.click());
+    const result = m.host.querySelector('.task-row-result .ToolCallCard-output')!;
+    expect(result.querySelector('[role="img"][aria-label="Task result"]')).not.toBeNull();
+    expect(result.textContent).toContain('Checks passed');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    try {
+      await act(async () => result.querySelector<HTMLButtonElement>('button[aria-label="Copy task result"]')!.click());
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('Checks passed');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(inspectTask).not.toHaveBeenCalled();
+    act(() => [...m.host.querySelectorAll('button')].find(b => b.textContent === 'Inspect task')!.click());
+    expect(inspectTask).toHaveBeenCalledExactlyOnceWith(item.id);
+    act(() => m.host.querySelector<HTMLButtonElement>('.task-group-title button')!.click());
+    expect(m.host.querySelector('.lens-list')?.hasAttribute('hidden')).toBe(true);
+    m.unmount();
+  });
+
   it('previews a failure on the row and opens its details without retrying', async () => {
     const inspectTask = vi.fn(), retryTask = vi.fn();
     const error = 'Request failed\nProvider returned <invalid>\n' + 'x'.repeat(240);
@@ -109,6 +136,7 @@ describe('BackgroundListPanel', () => {
     const rows = m.host.querySelectorAll<HTMLButtonElement>('[data-workflow-failure]');
     expect(rows).toHaveLength(1);
     expect(rows[0].parentElement?.dataset.tooltip).toBe('Request failed…');
+    expect(rows[0].textContent).toContain('Request failed…');
     expect(m.host.textContent).not.toContain('Error details');
     expect(m.host.textContent).not.toContain('Provider returned');
     act(() => rows[0].click());

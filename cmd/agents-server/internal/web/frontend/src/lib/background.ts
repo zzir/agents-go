@@ -18,7 +18,7 @@ export interface BackgroundItem {
   // current step for a workflow.
   activity?: string;
   error?: string;
-  // A command's verdict and output, or the reason a task was cancelled.
+  // The reported result, a command's verdict or a cancellation reason.
   summary?: string;
   // How far a countable sequence has got, 0..1; absent for a task.
   progress?: number;
@@ -86,7 +86,7 @@ export function taskItem(t: TaskState): BackgroundItem {
       ? (live ? stepProgress(t.state) : {})
       : { activity: t.status === 'working' ? t.lastTool : undefined }),
     error: t.status === 'failed' ? t.summary : undefined,
-    summary: command || t.status === 'cancelled' ? t.summary : undefined,
+    summary: command || t.status === 'completed' || t.status === 'cancelled' ? t.summary : undefined,
     attempt: t.attempt,
     maxAttempts: t.maxAttempts,
     pendingCallId: t.pendingCallId,

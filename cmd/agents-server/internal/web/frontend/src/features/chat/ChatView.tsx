@@ -850,6 +850,7 @@ export function ChatView({
               onCancel={handleCancel}
               disabled={running || (!im && !agentConfigId)}
               blocked={branchPending ? (loadError ? 'Retry loading this attempt before sending' : 'Loading the selected attempt…') : im ? undefined : gate.blocked}
+              warnOnSend={!!ownPending}
               hint={ownPending ? PENDING_HINT : target?.intent === 'slack' ? 'Wait to send locally, or join the Slack reply' : undefined}
               running={running}
               onLocalSend={im ? handleLocalSend : undefined}

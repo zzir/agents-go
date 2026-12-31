@@ -89,21 +89,29 @@ function ensureWorker(): Worker | null {
   return worker;
 }
 
-// Standalone JSON uses the same highlighter without chat controls or truncation.
 export function useHighlightedJSON(text?: string): string {
-  const [result, setResult] = useState<{ text: string; html: string }>();
+  return useHighlightedCode(text, 'json');
+}
+
+export function useHighlightedCode(text?: string, language?: string): string {
+  const [result, setResult] = useState<{ text: string; language: string; html: string }>();
   useEffect(() => {
-    if (!text) return;
+    if (!text || !language) return;
     const w = ensureWorker();
     if (!w) return;
     const id = ++seq;
     inflight.set(id, raw => {
-      if (raw) setResult({ text, html: DOMPurify.sanitize(raw, { ALLOWED_TAGS: ['span'], ALLOWED_ATTR: ['class'] }) });
+      if (!raw) return;
+      const clean = DOMPurify.sanitize(raw, {
+        ALLOWED_TAGS: ['span'], ALLOWED_ATTR: ['class'], RETURN_DOM: true,
+      });
+      // Especially at approval time, highlighting must never change the command.
+      if (clean?.textContent === text) setResult({ text, language, html: clean.innerHTML });
     });
-    w.postMessage({ id, text, language: 'json' });
+    w.postMessage({ id, text, language });
     return () => { inflight.delete(id); };
-  }, [text]);
-  return result && result.text === text ? result.html : '';
+  }, [text, language]);
+  return result && result.text === text && result.language === language ? result.html : '';
 }
 
 let katexCssLoaded = false;
