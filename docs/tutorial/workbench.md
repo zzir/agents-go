@@ -98,7 +98,8 @@ selected agent at the bottom left. Open the picker to read a shortened name in f
 Use **+** beside it to add [images](../howto/attachments.md) or choose a
 workspace when available. Type a message and press Enter or select **Send**
 on the right. The first message creates the session in the
-[sidebar](#find-a-conversation).
+[sidebar](#find-a-conversation). Automatic chat titles use
+letters, numbers and spaces. You can still rename a chat yourself.
 
 Long messages you send show a preview. Choose **Show more** to read the
 full message or **Show less** to collapse it. **Copy** includes hidden lines.
