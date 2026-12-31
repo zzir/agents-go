@@ -254,12 +254,12 @@ export const TurnBlock = memo(function TurnBlock({ parts, imOutcome, spans, disp
 
   const { segments, notices } = useMemo(() => buildSegments(withToolTimings(parts, spans)), [parts, spans]);
 
-  // While live, the trailing process group is the executing one (live reasoning
-  // and status attach there); if the tail is text or empty, a tail group holds
-  // streaming reasoning.
+  // A provisional group for streaming reasoning keeps its key when a tool arrives.
   const lastSeg = segments[segments.length - 1];
-  const activeIdx = isLive && lastSeg?.kind === 'process' ? segments.length - 1 : -1;
-  const liveTail = isLive && activeIdx === -1 && !!reasoning;
+  const visibleSegments: TurnSegment[] = isLive && reasoning && lastSeg?.kind !== 'process'
+    ? [...segments, { kind: 'process', parts: [] }] : segments;
+  const lastIndex = visibleSegments.length - 1;
+  const activeIdx = isLive && visibleSegments[lastIndex]?.kind === 'process' ? lastIndex : -1;
 
   const reply = !isLive && imOutcome?.reply?.text;
   const turnText = useMemo(
@@ -282,7 +282,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, imOutcome, spans, disp
 
   return (
     <div className="message message-turn">
-      {segments.map((seg, i) =>
+      {visibleSegments.map((seg, i) =>
         seg.kind === 'text'
           ? <TextContent key={'seg-' + i} content={seg.content} displayText={displayText} />
           : <ProcessTimeline
@@ -293,9 +293,6 @@ export const TurnBlock = memo(function TurnBlock({ parts, imOutcome, spans, disp
               reasoning={i === activeIdx ? reasoning : null}
               textStreaming={i === activeIdx && !!streaming}
             />
-      )}
-      {liveTail && (
-        <ProcessTimeline parts={[]} live reasoning={reasoning} textStreaming={!!streaming} />
       )}
       {streaming && <StreamingMarkdown text={streaming} displayText={displayText} />}
       {reply && !(lastSeg?.kind === 'text' && lastSeg.content === reply) && (
@@ -314,7 +311,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, imOutcome, spans, disp
               onOpenContext={openContext}
               onCompact={!running && !compacting && !awaitingDecision ? compact : undefined} />
       ))}
-      {isLive && (compacting ? activeIdx === -1 && !liveTail : isEmpty) && (
+      {isLive && (compacting ? activeIdx === -1 : isEmpty) && (
         <WorkingStatus compacting={compacting} />
       )}
       {sessionId && batch && approveAll && (

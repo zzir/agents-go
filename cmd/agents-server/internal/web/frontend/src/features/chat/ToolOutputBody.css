@@ -1,32 +1,133 @@
+.ToolCallCard-output {
+  border: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-radius: var(--borderRadius-medium);
+  background: var(--bgColor-muted);
+  overflow: hidden;
+  min-width: 0;
+}
+.ToolCallCard-output:empty { display: none; }
 .ToolCallCard-output:not(:first-child) { margin-top: var(--base-size-8); }
-
-.ToolCallCard-output-label,
-.ToolCallCard-output-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+.ToolCallCard-output:has(> .ToolCallCard-receipt:only-child) {
+  border: none;
+  margin-top: var(--base-size-4);
+  background: transparent;
 }
-.ToolCallCard-output-label {
+.ToolCallCard-output + .ToolCallCard-inspect { margin-top: var(--base-size-4); }
+
+/* Keep the marker and copy action outside the selectable, wrapping text. */
+.ToolCallCard-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: start;
   column-gap: var(--base-size-8);
-  font-size: var(--base-text-size-xs);
+  padding: 5px var(--base-size-6) 5px 11px;
+}
+.ToolCallCard-row + .ToolCallCard-row {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+.ToolCallCard-mark {
+  display: grid;
+  place-items: center;
+  min-height: var(--base-size-28);
+  user-select: none;
+  font: var(--base-text-weight-semibold) 13px/1 var(--fontStack-monospace);
   color: var(--fgColor-muted);
-  font-variant-numeric: tabular-nums;
 }
-.ToolCallCard-output-label > span:first-child {
-  font-weight: var(--base-text-weight-semibold);
-  color: var(--fgColor-default);
+.ToolCallCard-row:is([data-row="Command"], [data-row="Arguments"], [data-row="Patch"]) .ToolCallCard-mark {
+  color: var(--fgColor-accent);
 }
-.ToolCallCard-output-actions { margin-inline-start: auto; }
+.ToolCallCard-row[data-completed] .ToolCallCard-mark { color: var(--fgColor-success); }
+.ToolCallCard-row[data-failed] {
+  background: color-mix(in srgb, var(--fgColor-danger) 4%, var(--bgColor-muted));
+  border-color: var(--borderColor-danger-muted);
+}
+.ToolCallCard-row[data-failed] .ToolCallCard-mark { color: var(--fgColor-danger); }
+.ToolCallCard-receipt { padding: 1px 5px 1px 0; }
+.ToolCallCard-receipt .ToolCallCard-content pre { color: var(--fgColor-muted); }
 
-.ToolCallCard-content {
+.ToolCallCard-body { min-width: 0; overflow-wrap: anywhere; }
+.ToolCallCard-content:not([hidden]) {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--base-size-4);
+  padding: 5px 0;
+}
+.ToolCallCard-content pre,
+.ToolCallCard .ToolCallCard-code {
+  font: var(--tool-code-size, 11.5px)/1.6 var(--fontStack-monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--fgColor-default);
 }
 .ToolCallCard-output .ToolCallCard-content pre {
   align-self: stretch;
+  background: transparent;
+  padding: 0;
   margin: 0;
-  color: var(--fgColor-default);
+}
+.ToolCallCard .disclosure-body > .ToolCallCard-code {
+  background: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-muted);
+  padding: var(--base-size-8) var(--base-size-12);
 }
 .ToolCallCard-content > button { align-self: center; }
+
+.ToolCallCard-fold {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-6);
+  max-width: 100%;
+  min-height: var(--base-size-28);
+  padding: 0 var(--base-size-4);
+  margin-inline-start: calc(-1 * var(--base-size-4));
+  border: 0;
+  border-radius: var(--borderRadius-small);
+  color: var(--fgColor-muted);
+  background: transparent;
+  font: inherit;
+  font-size: var(--base-text-size-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ToolCallCard-fold:hover { background: var(--control-transparent-bgColor-hover); }
+.ToolCallCard-fold > svg { flex-shrink: 0; }
+.ToolCallCard-fold > span:first-of-type {
+  color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-medium);
+}
+.ToolCallCard-fold bdi { max-width: 50ch; overflow: hidden; text-overflow: ellipsis; }
+.ToolCallCard-info { font-size: var(--tool-code-size, 11.5px); }
+
+.ToolCallCard-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--base-size-6);
+  min-height: var(--base-size-28);
+  color: var(--fgColor-muted);
+}
+.ToolCallCard-bar > button { margin-inline-start: auto; }
+.ToolCallCard-bar:last-child { border-top: var(--borderWidth-thin) solid var(--borderColor-muted); }
+.ToolCallCard-bar > span::before {
+  content: '';
+  display: inline-block;
+  vertical-align: middle;
+  width: var(--base-size-6);
+  height: var(--base-size-6);
+  margin-inline-end: var(--base-size-6);
+  border-radius: 50%;
+  background: currentColor;
+}
+.ToolCallCard-bar:last-child > span::before { background: var(--fgColor-success); }
+@container tool-card (max-width: 420px) {
+  .ToolCallCard-row:not(.ToolCallCard-receipt) { column-gap: 5px; padding-inline-start: 7px; }
+  .ToolCallCard-info { display: none; }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .ToolCallCard-row { padding-block: 0; }
+  .ToolCallCard-mark, .ToolCallCard-fold { min-height: var(--touch-target); }
+  .ToolCallCard-content:not([hidden]) { padding-block: var(--base-size-12); }
+  .ToolCallCard-fold + .ToolCallCard-content:not([hidden]) { padding-top: 0; }
+}

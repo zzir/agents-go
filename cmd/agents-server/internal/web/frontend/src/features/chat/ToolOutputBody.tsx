@@ -1,7 +1,11 @@
 import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton } from '@primer/react';
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon, FileIcon } from '@primer/octicons-react';
+import {
+  CheckCircleIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, CopyIcon,
+  DiffIcon, FileIcon, NoteIcon, XCircleIcon,
+} from '@primer/octicons-react';
 import { useCopy } from '@/lib/hooks';
+import { useHighlightedCode } from '@/lib/markdown';
 import { parseToolContent, type ToolContentPart } from '@/lib/toolContent';
 import { ZoomOverlay } from '@/features/chat/ZoomOverlay';
 import './ToolOutputBody.css';
@@ -10,6 +14,32 @@ const PREVIEW_LINES = 40;
 const PREVIEW_CHARS = 8192;
 const PAGE_LINES = 1024;
 const PAGE_CHARS = 65536;
+
+const languageNames = {
+  bash: 'Bash', json: 'JSON', diff: 'Diff', go: 'Go', python: 'Python', rust: 'Rust',
+  javascript: 'JavaScript', typescript: 'TypeScript', yaml: 'YAML', sql: 'SQL', css: 'CSS', html: 'HTML',
+};
+type Language = keyof typeof languageNames;
+const fileLanguages: Record<string, Language> = {
+  sh: 'bash', bash: 'bash', go: 'go', py: 'python', rs: 'rust', js: 'javascript', jsx: 'javascript', json: 'json',
+  ts: 'typescript', tsx: 'typescript', yaml: 'yaml', yml: 'yaml', sql: 'sql', css: 'css', html: 'html',
+  diff: 'diff', patch: 'diff',
+};
+
+function outputLanguage(text: string, file?: string): Language | undefined {
+  if (file && (text.startsWith('error: read ') || text === '(empty file)')) return;
+  const extension = file?.match(/\.([a-z]+)$/i)?.[1].toLowerCase();
+  if (extension && Object.prototype.hasOwnProperty.call(fileLanguages, extension)) return fileLanguages[extension];
+  if (/^\s*[[{]/.test(text)) {
+    try { JSON.parse(text); return 'json'; } catch { /* A log may also start with a bracket. */ }
+  }
+}
+
+// Approval text is always shown in full, even when too long to highlight.
+export function ToolCode({ text, language }: { text: string; language?: Language }) {
+  const html = useHighlightedCode(text.length <= PREVIEW_CHARS ? text : undefined, language);
+  return <pre className="ToolCallCard-code">{html ? <span className="hljs" dangerouslySetInnerHTML={{ __html: html }} /> : text}</pre>;
+}
 
 // The omitted range is [head, tail). Long unbroken lines need a character
 // budget too. Never cut between surrogate halves or inside a CRLF.
@@ -76,17 +106,37 @@ function content(parts: ToolContentPart[], head: number, tail: number, more: Rea
   });
 }
 
+type Receipt = 'confirmation' | 'launch';
 type TextBlockProps = {
   text: string;
-  label: string;
+  label: 'Command' | 'Arguments' | 'Patch' | 'Output' | 'Task result';
+  hint?: string;
+  pendingApproval?: boolean;
+  receipt?: Receipt;
+  failed?: boolean;
+  completed?: boolean;
+  language?: Language;
   live?: boolean;
   parts?: ToolContentPart[];
   onRead?: () => void;
 };
 
-export function ToolTextBlock({ text, label, live = false, parts, onRead }: TextBlockProps) {
+function marker({ label, failed, completed }: TextBlockProps) {
+  if (failed) return <XCircleIcon size={14} />;
+  switch (label) {
+    case 'Command': return '$';
+    case 'Arguments': return '{}';
+    case 'Patch': return <DiffIcon size={14} />;
+    case 'Output': return '↳';
+    case 'Task result': return completed ? <CheckCircleIcon size={14} /> : <NoteIcon size={14} />;
+  }
+}
+
+export function ToolTextBlock(props: TextBlockProps) {
+  const { text, label, language, receipt, live = false, parts, onRead } = props;
   const { copy, copied } = useCopy();
   const id = useId();
+  const [open, setOpen] = useState(false);
   const moreRef = useRef<HTMLButtonElement>(null);
   const lessRef = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState<{ text: string; head: number; tail: number; snapshot: boolean } | null>(null);
@@ -96,8 +146,10 @@ export function ToolTextBlock({ text, label, live = false, parts, onRead }: Text
   const progress = live || !!view?.snapshot;
   const source = view?.text ?? text;
   const count = useMemo(() => progress ? 0 : lineCount(source), [progress, source]);
-  if (!source && !parts) return null;
-  const { head, tail } = view ?? preview(source, progress, count);
+  const hasMedia = parts?.some(part => part.type !== 'input_text');
+  if (!source && !hasMedia) return null;
+  const { head, tail } = props.pendingApproval ? { head: 0, tail: 0 } : view ?? preview(source, progress, count);
+  const syntax = !progress && !parts && source.length <= PREVIEW_CHARS && count <= PREVIEW_LINES ? language : undefined;
   const expand = () => {
     onRead?.();
     setExpanded(progress
@@ -108,6 +160,7 @@ export function ToolTextBlock({ text, label, live = false, parts, onRead }: Text
     }
   };
   const collapse = () => {
+    if (view?.snapshot && !live) setOpen(true);
     setExpanded(null);
     requestAnimationFrame(() => (moreRef.current ?? document.getElementById(id))?.focus());
   };
@@ -124,35 +177,66 @@ export function ToolTextBlock({ text, label, live = false, parts, onRead }: Text
         ? 'Show more' : count === 1 ? 'Show full line' : 'Show all ' + count.toLocaleString('en-US') + ' lines'}
     </Button>
   );
-  const progressLabel = view ? (live ? 'Paused' : 'Snapshot') : (tail ? 'Latest' : 'Live');
+  const liveTail = progress && !view && head < tail;
+  // A workflow launch includes both the start message and a task record.
+  const plainReceipt = !progress && !hasMedia && !props.failed;
+  const quiet = plainReceipt && receipt === 'confirmation' && !syntax && count === 1 && source.length <= 160;
+  const launch = plainReceipt && receipt === 'launch';
+  const foldable = !props.pendingApproval && (launch || (label === 'Arguments' && (count > 5 || source.length > 240)));
+  const visible = !foldable || open;
+  const hint = launch ? source.slice(0, 100).split(/\r?\n| as background task /, 1)[0] : props.hint?.slice(0, 100);
+  const meta = [syntax && languageNames[syntax], count > 1 && count.toLocaleString('en-US') + ' lines'].filter(Boolean).join(' · ');
+  const title = launch ? 'Launch receipt' : label;
+  const description = [props.failed && 'Error', title, meta].filter(Boolean).join(' · ');
+  const copyLabel = label === 'Patch' ? 'Copy code' : 'Copy ' + label.toLowerCase();
   return (
-    <div className="ToolCallCard-output">
-      <div className="ToolCallCard-output-label">
-        <span>{label}</span>
-        {progress ? <span>{progressLabel}</span>
-          : count > 1 && <span>{count.toLocaleString('en-US')} lines</span>}
-        <div className="ToolCallCard-output-actions">
-          {collapseButton(true)}
-          {source && (
-            <IconButton icon={copied ? CheckIcon : CopyIcon} size="small" variant="invisible"
-              aria-label={copied ? 'Copied!' : 'Copy ' + label.toLowerCase()}
-              onClick={() => void copy(source)} />
-          )}
+    <div className={'ToolCallCard-row' + (quiet ? ' ToolCallCard-receipt' : '')} data-row={label}
+      data-failed={props.failed || undefined} data-completed={props.completed || undefined}>
+      {view && visible && <div className="ToolCallCard-bar">
+        {progress && <span>{live ? 'Paused' : 'Snapshot'}</span>}
+        {collapseButton(true)}
+      </div>}
+      <span className="ToolCallCard-mark" role="img" aria-label={label} title={description}>
+        {marker(props)}
+      </span>
+      <div className="ToolCallCard-body">
+        {foldable && (
+          <button type="button" className="ToolCallCard-fold" aria-controls={id} aria-expanded={open}
+            title={description} onClick={() => { if (!open) onRead?.(); setOpen(!open); }}>
+            {open ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+            <span>{title}</span>
+            {hint && <bdi>{hint}</bdi>}
+            {meta && <span className="ToolCallCard-info">· {meta}</span>}
+          </button>
+        )}
+        <div className="ToolCallCard-content" id={id} tabIndex={-1} hidden={!visible}>
+          {visible && <>
+            {syntax ? <ToolCode text={source} language={syntax} />
+              : content(!progress && parts ? parts : [{ type: 'input_text', text: source }], head, tail, liveTail ? null : more)}
+            {collapseButton(false)}
+          </>}
         </div>
       </div>
-      <div className="ToolCallCard-content" id={id} tabIndex={-1}>
-        {content(!progress && parts ? parts : [{ type: 'input_text', text: source }], head, tail, more)}
-        {collapseButton(false)}
-      </div>
+      {source && <IconButton icon={copied ? CheckIcon : CopyIcon} size="small" variant="invisible"
+        aria-label={copied ? 'Copied!' : copyLabel} onClick={() => void copy(source)} />}
+      {liveTail && <div className="ToolCallCard-bar">
+        <span>Latest</span>
+        {more}
+      </div>}
     </div>
   );
 }
 
-export function ToolOutputBody({ output, live, onRead }: { output: string; live?: boolean; onRead?: () => void }) {
+export function ToolOutputBody({ output, live, file, receipt, failed, onRead }: {
+  output: string; live?: boolean; file?: string; receipt?: Receipt; failed?: boolean; onRead?: () => void;
+}) {
   const parts = useMemo(() => live ? null : parseToolContent(output), [live, output]);
   const text = useMemo(() => parts ? parts.flatMap(p => p.type === 'input_text' && p.text ? [p.text] : []).join('\n') : output,
     [parts, output]);
-  return <ToolTextBlock label="Output" text={text} parts={parts ?? undefined} live={live} onRead={onRead} />;
+  const language = useMemo(() => !live && !parts && text.length <= PREVIEW_CHARS ? outputLanguage(text, file) : undefined,
+    [file, live, parts, text]);
+  return <ToolTextBlock label="Output" text={text} receipt={receipt} failed={failed}
+    language={language} parts={parts ?? undefined} live={live} onRead={onRead} />;
 }
 
 function ContentPart({ part }: { part: Exclude<ToolContentPart, { type: 'input_text' }> }) {

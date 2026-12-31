@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 
 // Isolate the turn controls from the markdown worker and replay editor.
 vi.mock('@primer/react', () => ({
+  Spinner: () => null,
   Label: ({ children }: { children: ReactNode }) => <span>{children}</span>,
   ActionList: {
     Item: ({ children, onSelect, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) =>
@@ -33,7 +34,7 @@ vi.mock('@/features/chat/ReplayDialog', () => ({
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 const copy = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/hooks', () => ({ useCopy: () => ({ copied: false, copy }) }));
-vi.mock('@/lib/markdown', () => ({ useAsyncMarkdown: () => '' }));
+vi.mock('@/lib/markdown', () => ({ useHighlightedCode: () => '', useAsyncMarkdown: () => '' }));
 vi.mock('@/features/chat/StreamingMarkdown', () => ({ StreamingMarkdown: () => null }));
 vi.mock('@/features/chat/TextContent', () => ({ TextContent: ({ content }: { content: string }) => <div className="turn-text">{content}</div> }));
 vi.mock('@/features/chat/ToolCallCard', () => ({ ToolCallCard: ({ toolCall }: { toolCall: ToolCall }) => <div>{toolCall.tool_name} {toolCall.output}</div> }));
@@ -134,6 +135,23 @@ describe('TurnBlock controls', () => {
   );
   const turn = (...args: Parameters<typeof view>) => mount(view(...args));
   const labels = (host: HTMLElement) => Array.from(host.querySelectorAll('button[aria-label]')).map(b => b.getAttribute('aria-label'));
+
+  it('keeps the thinking choice as the first tool joins the live turn', () => {
+    const session = { sessionId: 's1', running: true, compacting: false, agentAvatars: {} };
+    const { host, rerender, unmount } = turn(session, actions, { parts: [], isLive: true, reasoning: 'First' });
+    expect(host.textContent).toContain('Thinking…');
+    expect(host.textContent).not.toContain('First');
+    act(() => host.querySelector<HTMLButtonElement>('.process-group-toggle')!.click());
+    expect(host.textContent).toContain('First');
+    rerender(view(session, actions, { isLive: true, reasoning: 'Second', parts: [
+      { type: 'thinking', content: 'First' },
+      { type: 'tools', toolCalls: [{ tool_name: 'fetch', tool_call_id: 'a', arguments: '{}', status: 'completed', output: 'ok' }] },
+    ] }));
+    expect(host.querySelector('.process-timeline')?.textContent).toBe('Firstfetch okSecond');
+    act(() => host.querySelector<HTMLButtonElement>('.process-thinking-toggle')!.click());
+    expect(host.querySelector('.process-timeline')?.textContent).toBe('fetch ok');
+    unmount();
+  });
 
   it('restores a checked Slack answer outside collapsed steps and updates its independent receipts', () => {
     const session = { sessionId: 's1', running: false, compacting: false, im: true, agentAvatars: {} };

@@ -2,6 +2,7 @@ import { remember } from './recent';
 import type { AttachmentMeta } from './attachments';
 
 export type WorkflowPick = { id: string; name: string };
+type PendingSend = { text: string; images: Set<string> };
 export type Drafts = ReturnType<typeof draftsFor>;
 
 // Bind even late upload and queue callbacks to their original account.
@@ -10,7 +11,7 @@ export function draftsFor(userId: string) {
   if (!userId) throw new Error('Drafts need a signed-in account');
   const prefix = 'chat.user.' + userId + '.';
   // A send outlives the mounted composer, but never a page reload.
-  const sending = new Set<string>();
+  const sending = new Map<string, PendingSend>();
   const listeners = new Set<() => void>();
 
   function loadKey(kind: string, sessionId: string): string {
@@ -46,13 +47,13 @@ export function draftsFor(userId: string) {
   }
 
   return {
-    isSending: (sessionId: string) => sending.has(sessionId),
+    pendingSend: (sessionId: string) => sending.get(sessionId),
     subscribeSending(fn: () => void) {
       listeners.add(fn);
       return () => { listeners.delete(fn); };
     },
-    setSending(sessionId: string, pending: boolean) {
-      if (pending) sending.add(sessionId);
+    setSending(sessionId: string, pending: PendingSend | undefined) {
+      if (pending) sending.set(sessionId, pending);
       else sending.delete(sessionId);
       for (const notify of listeners) notify();
     },

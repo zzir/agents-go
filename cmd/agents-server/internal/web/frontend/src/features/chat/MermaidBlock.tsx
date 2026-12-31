@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { CopyIcon, CheckIcon, CodeIcon, EyeIcon } from '@primer/octicons-react';
+import { CopyIcon, CheckIcon, CodeIcon, EyeIcon, ScreenFullIcon, XIcon } from '@primer/octicons-react';
 import { sanitizeSVG } from '@/lib/markdown';
 import { useCopy } from '@/lib/hooks';
 import { ZoomOverlay } from '@/features/chat/ZoomOverlay';
@@ -103,6 +103,9 @@ function mermaidCacheSet(key: string, value: string) {
 function SvgOverlay({ svg, onClose }: { svg: string; onClose: () => void }) {
   return (
     <ZoomOverlay onClose={onClose}>
+      <button type="button" className="mermaid-close" aria-label="Close diagram" onClick={onClose}>
+        <XIcon size={16} />
+      </button>
       <div dangerouslySetInnerHTML={{ __html: svg }} />
     </ZoomOverlay>
   );
@@ -158,6 +161,8 @@ export function useMermaidSvg(source: string): { svg: string | null; failed: boo
 export function MermaidBlock({ source }: { source: string }) {
   const { svg, failed } = useMermaidSvg(source);
   const [viewerOpen, setViewerOpen] = useState(false);
+  const openViewer = () => setViewerOpen(true);
+  const closeViewer = useCallback(() => setViewerOpen(false), []);
   const [mode, setMode] = useState<'code' | 'svg'>('svg');
   const { copied, copy } = useCopy();
   const handleCopy = useCallback(() => copy(source), [source, copy]);
@@ -167,6 +172,12 @@ export function MermaidBlock({ source }: { source: string }) {
   return (
     <div className="code-block-wrapper">
       <div className="code-block-actions">
+        {showSvg && (
+          <button type="button" className="btn-octicon tooltipped tooltipped-nw"
+            aria-label="View full-size diagram" aria-haspopup="dialog" onClick={openViewer}>
+            <ScreenFullIcon size={16} />
+          </button>
+        )}
         {svg && !failed && (
           <button
             type="button"
@@ -188,8 +199,8 @@ export function MermaidBlock({ source }: { source: string }) {
       </div>
       {showSvg ? (
         <>
-          <div className="mermaid-preview" onClick={() => setViewerOpen(true)} dangerouslySetInnerHTML={{ __html: svg }} />
-          {viewerOpen && <SvgOverlay svg={svg} onClose={() => setViewerOpen(false)} />}
+          <div className="mermaid-preview" onClick={openViewer} dangerouslySetInnerHTML={{ __html: svg }} />
+          {viewerOpen && <SvgOverlay svg={svg} onClose={closeViewer} />}
         </>
       ) : (
         <pre className="hljs-code-block"><code className="hljs">{source}</code></pre>

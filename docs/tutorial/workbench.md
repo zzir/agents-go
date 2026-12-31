@@ -97,26 +97,54 @@ Use the composer after setup or choose **New** in the sidebar. Check the
 selected agent at the bottom left. Open the picker to read a shortened name in full.
 Use **+** beside it to add [images](../howto/attachments.md) or choose a
 workspace when available. Type a message and press Enter or select **Send**
-on the right. The first message creates the session in the
-[sidebar](#find-a-conversation).
+on the right. The composer shows **Sending…** while it waits for confirmation.
+If the send fails, the text and images reappear. The first message creates the
+session in the [sidebar](#find-a-conversation). Automatic chat titles use
+letters, numbers and spaces. You can still rename a chat yourself.
 
 Long messages you send show a preview. Choose **Show more** to read the
 full message or **Show less** to collapse it. **Copy** includes hidden lines.
 
 The transcript shows what the agent is doing while it works. Expand a
-step count to review tool calls and handoffs. A tool error can appear here
-even if the agent recovered and answered.
+step count to review tool calls and handoffs. You can collapse earlier
+steps while a tool runs or waits for approval. A tool error can appear
+here even if the agent recovered and answered.
 
-Expand a tool to see its inputs and output. A running tool shows its
-latest lines. Choose **Show earlier output** to read a snapshot while the
-tool continues. **Resume live** returns to the latest lines. Once the tool
-finishes, **View result** switches from the snapshot to its final result.
+Thinking starts hidden. In an expanded group, **Show thinking** reveals
+all its thinking in order between the steps. **Hide thinking** leaves
+the tools open. If only thinking can be expanded, use the heading itself.
+Successful calls under 100 ms omit the duration. Short failures show milliseconds.
+
+Expand a tool to see its inputs and output together. Each text row has its
+own copy button. Expand **Arguments** to read long inputs, or choose
+**Copy arguments** to copy them while folded. Commands awaiting approval
+stay visible in full. Short commands, JSON and recognized source files use
+syntax highlighting. Short confirmations appear below the checklist,
+memory change or workflow definition.
+
+For a delegated task or background command, the launch response is visible
+until a task result arrives. Then expand **Launch receipt** to review the
+original response. **Inspect task** opens the task details when available.
+
+A running tool shows its latest lines. Choose **Show earlier output** to
+read a snapshot while the tool continues. **Resume live** returns to the
+latest lines. Once the tool finishes, **View result** switches from the
+snapshot to its final result.
 Long results show the beginning and end. Expand the middle in place or
 use **Copy output** to copy all the text in the current result or snapshot,
 including hidden lines. The tool itself may have omitted some output.
 
 Use **Copy** below a reply to copy the answer or **Copy code** beside a
-code block for just that block. **Regenerate** answers the same message
+code block for just that block. For a Mermaid diagram, choose **Show code**
+to see the source. Select the preview or **View full-size diagram** to
+read it at its original size. Press Escape or choose **Close diagram** to return.
+
+In a finished reply, plain text cells longer than five lines show the first
+three. Choose **Show more** to read the whole cell or **Show less** to fold it.
+Scroll wide tables sideways or choose **Expand table** for a larger view
+with the header and first column pinned. Escape returns to the original table.
+
+**Regenerate** answers the same message
 again on a new branch. The ◀ 1 / 2 ▶ switcher moves between attempts.
 Other windows follow the selected attempt when you view the chat there.
 If the attempt fails to load, choose **Retry**. Your draft stays in the
@@ -147,7 +175,8 @@ You can also use the Inspector buttons in the session header. On a phone, open t
 button includes tasks waiting for input and undismissed workflow failures.
 
 - **Tasks** shows active work first, followed by failed, completed and
-  cancelled work. Hover over a failed row or focus it for a short preview.
+  cancelled work. Choose **View result** to read a reported summary in
+  the list. A failed row shows a short preview.
   Open the row to read the full error and choose **Copy error**. The
   circular arrows retry the task separately. Open a task to review
   its transcript and trace or
@@ -175,6 +204,7 @@ button includes tasks waiting for input and undismissed workflow failures.
   Percentages cover known sources only. An unavailable tool source makes
   the next estimate unknown. The tick is an approximate compaction point.
   Without a declared window, the bar tracks progress toward the threshold.
+  Expand **Session usage** to see totals and changes across calls.
   Use the icon beside **Last request** or **Context usage** to
   [compact or reset context](../reference/protocol.md#session-compaction).
 
@@ -253,7 +283,7 @@ from the server module with 194 cases or 254 including command intent tests.
 
 Press Shift+Enter for a new line. After scrolling up, use **Jump to latest**
 to return to the live reply. **Stop now** cancels the run immediately.
-Shift-click it or choose **Stop after turn** in the adjacent menu to
+Shift-click it or choose **Stop after turn** in the run menu to
 finish the current turn first.
 
 Type `/` at the start of a personal chat message to list commands and
@@ -273,8 +303,8 @@ skill selection, enable the new skill in its settings.
 While the agent is working, the empty composer shows **Queue after this
 step**. Press Enter or use the send button to let the agent
 read your message after its current step and change course.
-**Send after run**, in the menu beside **Stop now**, queues
-it for when the run finishes instead. A queued message waits above the box
+Use the arrow on the send button and choose **Send after run** to queue
+just this message for the end of the run. A queued message waits above the box
 until it is read, and comes back into the box if the run ends first. It joins
 the run that read it rather than starting one, so **Traces** keeps one row
 for the exchange, with a *Queued input* row where the run picked it up.

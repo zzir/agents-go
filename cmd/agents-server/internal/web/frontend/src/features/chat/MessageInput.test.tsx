@@ -22,6 +22,7 @@ vi.mock('@primer/react', () => {
   ActionMenu.Anchor = ({ children }: { children?: ReactNode }) => <>{children}</>;
   ActionMenu.Overlay = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    ButtonGroup: ({ children }: { children: ReactNode }) => <div role="group">{children}</div>,
     ActionList, ActionMenu, Button: ({ leadingVisual: _icon, ...props }: React.ComponentProps<'button'> & { leadingVisual?: unknown }) => <button {...props} />, Flash: 'div',
     Dialog: ({ children, footerButtons }: { children: ReactNode; footerButtons: { content: string; onClick: () => void; disabled?: boolean }[] }) => (
       <div role="dialog">{children}{footerButtons.map(b => <button key={b.content} disabled={b.disabled} onClick={b.onClick}>{b.content}</button>)}</div>
@@ -34,7 +35,7 @@ vi.mock('@primer/react', () => {
   };
 });
 vi.mock('@primer/octicons-react', () => Object.fromEntries(
-  ['ImageIcon', 'PaperAirplaneIcon', 'PlusIcon', 'SquareCircleIcon', 'TriangleDownIcon', 'XIcon', 'SyncIcon', 'SparkleIcon', 'WorkflowIcon', 'ClockIcon']
+  ['AlertIcon', 'ImageIcon', 'PaperAirplaneIcon', 'PlusIcon', 'SquareCircleIcon', 'TriangleDownIcon', 'XIcon', 'SyncIcon', 'SparkleIcon', 'WorkflowIcon', 'ClockIcon']
     .map(n => [n, () => null]),
 ));
 const toastMock = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), success: vi.fn() }));
@@ -249,12 +250,16 @@ describe('MessageInput ordinary sends', () => {
     const first = mount({ drafts, sessionId: '', onSend });
     first.type('pending');
     first.key('Enter');
+    expect(first.textarea().value).toBe('');
+    expect(first.textarea().placeholder).toBe('Sending…');
+    expect(drafts.loadDraft('')).toBe('pending');
     first.unmount();
     const other = mount({ drafts });
     expect(other.textarea().readOnly).toBe(false);
     other.unmount();
     const back = mount({ drafts, sessionId: '', onSend });
     expect(back.textarea().readOnly).toBe(true);
+    expect(back.textarea().value).toBe('');
     back.key('Enter');
     expect(onSend).toHaveBeenCalledTimes(1);
     await act(async () => rejectSend(false));
@@ -263,7 +268,7 @@ describe('MessageInput ordinary sends', () => {
     back.unmount();
   });
 
-  it.each([true, false])('clears first-turn text and images only on acceptance (accepted=%s)', async accepted => {
+  it.each([true, false])('hides first-turn text and images immediately but consumes only on acceptance (accepted=%s)', async accepted => {
     const drafts = draftsFor('u1');
     drafts.saveAttachmentDraft('s1', [image]);
     let accept!: (ok: boolean) => void;
@@ -271,14 +276,41 @@ describe('MessageInput ordinary sends', () => {
     const empty = mount({ drafts, onSend: () => pending });
     empty.type('first');
     empty.key('Enter');
+    expect(empty.textarea().value).toBe('');
+    expect(empty.host.querySelector('img')).toBeNull();
+    expect(drafts.loadDraft('s1')).toBe('first');
+    expect(drafts.loadAttachmentDraft('s1')).toEqual([image]);
     empty.unmount();
     const dock = mount({ drafts });
-    expect(dock.textarea().value).toBe('first');
-    expect(dock.host.querySelector('img')).not.toBeNull();
+    expect(dock.textarea().value).toBe('');
+    expect(dock.host.querySelector('img')).toBeNull();
     await act(async () => accept(accepted));
     expect(dock.textarea().value).toBe(accepted ? '' : 'first');
     expect(dock.host.querySelector('img') !== null).toBe(!accepted);
+    expect(drafts.loadDraft('s1')).toBe(accepted ? '' : 'first');
+    expect(drafts.loadAttachmentDraft('s1')).toEqual(accepted ? [] : [image]);
     dock.unmount();
+  });
+
+  it('collapses on Enter without a forced layout and restores a failed multiline send', async () => {
+    const m = mount({ onSend: vi.fn().mockRejectedValue(new Error('offline')) });
+    const draft = m.textarea();
+    const measure = vi.fn(() => 120);
+    Object.defineProperty(draft, 'scrollHeight', { get: measure });
+    draft.focus();
+    m.type('one\ntwo\nthree\nfour');
+    measure.mockClear();
+    m.key('Enter');
+    expect(draft.value).toBe('');
+    expect(draft.style.getPropertyValue('--draft-height')).toBe('');
+    expect(measure).not.toHaveBeenCalled();
+    expect(draft.getAttribute('aria-busy')).toBe('true');
+    await act(async () => {});
+    expect(draft.value).toBe('one\ntwo\nthree\nfour');
+    expect(draft.style.getPropertyValue('--draft-height')).toBe('120px');
+    expect(draft.hasAttribute('aria-busy')).toBe(false);
+    expect(document.activeElement).toBe(draft);
+    m.unmount();
   });
 
   it('does not consume identical text in another session after a late acceptance', async () => {
@@ -415,10 +447,14 @@ describe('MessageInput keys', () => {
     m.type('hello');
     m.key('Enter', { shiftKey: true });
     expect(m.onSend).not.toHaveBeenCalled();
+    const measure = vi.fn(() => 60);
+    Object.defineProperty(m.textarea(), 'scrollHeight', { get: measure });
     m.key('Enter');
     expect(m.onSend).toHaveBeenCalledWith('hello', undefined, undefined);
+    expect(m.textarea().value).toBe('');
     await act(async () => {});
     expect(m.textarea().value).toBe('');
+    expect(measure).not.toHaveBeenCalled();
     m.unmount();
   });
 
@@ -463,8 +499,9 @@ describe('MessageInput keys', () => {
 
   it('keeps the approval hint visible while typing and gives a blocked reason precedence', () => {
     const hint = 'Sending skips the pending call';
-    const m = mount({ hint });
+    const m = mount({ hint, warnOnSend: true });
     m.type('continue');
+    expect(m.host.querySelector('.chat-input-hint')?.getAttribute('data-warning')).toBe('true');
     expect(m.host.querySelector('.chat-input-hint')?.textContent).toBe(hint);
     expect(m.textarea().getAttribute('aria-description')).toBe(hint);
     expect(m.textarea().disabled).toBe(false);
@@ -548,7 +585,7 @@ describe('MessageInput layout', () => {
     m.type('one\ntwo\nthree');
     expect(draft.style.getPropertyValue('--draft-height')).toBe('79px');
     m.type('');
-    expect(draft.style.getPropertyValue('--draft-height')).toBe('60px');
+    expect(draft.style.getPropertyValue('--draft-height')).toBe('');
     m.unmount();
   });
 
@@ -667,7 +704,7 @@ describe('MessageInput while a run is live', () => {
     const m = live();
     const send = () => m.host.querySelector('button[aria-label="Queue after this step"]') as HTMLButtonElement;
     expect(send().disabled).toBe(true);
-    expect(send().dataset.variant).toBe('invisible');
+    expect(send().dataset.variant).toBe('default');
     m.type('check the logs first');
     expect(send().disabled).toBe(false);
     expect(send().dataset.variant).toBe('primary');
@@ -685,6 +722,13 @@ describe('MessageInput while a run is live', () => {
     act(() => item().click());
     expect(m.onQueue.mock.calls).toEqual([['then write the changelog', 'follow_up']]);
     expect(m.textarea().value).toBe('');
+    m.type('one more thing');
+    act(() => m.host.querySelector<HTMLButtonElement>('[role="group"] button[type="submit"]')!.click());
+    expect(m.onQueue).toHaveBeenLastCalledWith('one more thing', 'steer');
+    act(() => m.host.querySelector<HTMLButtonElement>('button[aria-label="Stop now"]')!.click());
+    expect(m.onCancel).toHaveBeenCalledWith(false);
+    act(() => [...m.host.querySelectorAll('li')].find(li => li.textContent === 'Stop after turn')!.click());
+    expect(m.onCancel).toHaveBeenLastCalledWith(true);
     m.unmount();
   });
 

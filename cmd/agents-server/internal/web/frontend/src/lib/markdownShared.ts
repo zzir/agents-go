@@ -86,18 +86,21 @@ export function createMarked(hooks: RenderHooks): Marked {
         return `<div class="${wrapCls}">${copyBtn}<pre class="hljs-code-block"><code class="hljs">${highlighted}</code></pre>${expandBtn}</div>`;
       },
       codespan({ text }: { text: string }) {
-        return `<code class="inline-code">${text}</code>`;
+        return `<code class="inline-code">${escapeHTML(text)}</code>`;
       },
       html({ text }: { text: string }) {
         return escapeHTML(text);
       },
       table(token: Tokens.Table) {
-        return `<div class="md-table">${Renderer.prototype.table.call(this, token)}</div>`;
+        return `<div class="md-table"><div class="md-table-scroll">${Renderer.prototype.table.call(this, token)}</div></div>`;
       },
       tablecell(token: Tokens.TableCell) {
-        const cell = Renderer.prototype.tablecell.call(this, token);
-        if (cellDisplayWidth(cell) > TABLE_NOWRAP_WIDTH) return cell;
-        return cell.replace(/^<(t[dh])/, '<$1 class="md-nowrap"');
+        const content = this.parser.parseInline(token.tokens);
+        const tag = token.header ? 'th' : 'td';
+        const align = token.align ? ` align="${token.align}"` : '';
+        const short = cellDisplayWidth(content) <= TABLE_NOWRAP_WIDTH;
+        const body = short || token.header ? content : `<div class="md-cell">${content}</div>`;
+        return `<${tag}${short ? ' class="md-nowrap"' : ''}${align}>${body}</${tag}>\n`;
       },
     },
     breaks: true,

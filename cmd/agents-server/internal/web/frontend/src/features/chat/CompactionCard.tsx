@@ -1,6 +1,6 @@
 import { useState, memo } from 'react';
 import { ChevronRightIcon } from '@primer/octicons-react';
-import { useAsyncMarkdown } from '@/lib/markdown';
+import { MarkdownContent } from './MarkdownContent';
 
 // compactTokens renders an estimate at the precision it has: two significant
 // figures and a k (CharEstimator is a character ratio, not a tokenizer).
@@ -28,7 +28,6 @@ export const CompactionCard = memo(function CompactionCard(
 ) {
   const [expanded, setExpanded] = useState(false);
   const summaryText = (content || '').replace(/^\[Conversation Summary\]\s*/, '');
-  const summaryHtml = useAsyncMarkdown(expanded ? summaryText : '');
   const shrank = tokensBefore && tokensAfter && tokensBefore > tokensAfter;
 
   return (
@@ -56,7 +55,7 @@ export const CompactionCard = memo(function CompactionCard(
               ? 'The history above stays in full — the model started a fresh context with what it kept in memory, and can search the rest.'
               : 'The history above stays in full — the model now reads this summary in its place.'}
           </div>
-          {summaryText && <div className="markdown-body" dangerouslySetInnerHTML={{ __html: summaryHtml }} />}
+          {summaryText && <MarkdownContent className="markdown-body" text={summaryText} />}
         </div>
       )}
     </div>

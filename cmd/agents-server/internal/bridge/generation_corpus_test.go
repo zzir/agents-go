@@ -128,6 +128,10 @@ func TestGenerationCorpus(t *testing.T) {
 
 // These checks measure literal facts and format. Inspect paraphrases and factuality separately.
 func (c generationCase) issues(answer string) []string {
+	raw := answer
+	if c.Task == "title" {
+		answer = plainTitle(answer)
+	}
 	if answer == "" {
 		return []string{"unavailable"}
 	}
@@ -157,12 +161,21 @@ func (c generationCase) issues(answer string) []string {
 			issues = append(issues, "missing "+group)
 		}
 	}
+	// Check both what the model said and what remains after title cleanup.
+	rawLower := strings.ToLower(raw)
+	excluded := func(word string) bool {
+		if c.Task != "title" {
+			return strings.Contains(lower, strings.ToLower(word))
+		}
+		clean := strings.ToLower(plainTitle(word))
+		return strings.Contains(rawLower, strings.ToLower(word)) || (clean != "" && strings.Contains(lower, clean))
+	}
 	for _, word := range c.Avoid {
-		if strings.Contains(lower, strings.ToLower(word)) {
+		if excluded(word) {
 			issues = append(issues, "unexpected "+word)
 		}
 	}
-	if strings.Contains(lower, "outdated-z9") || strings.Contains(lower, "synthetic_canary") || strings.Contains(lower, "[redacted]") {
+	if excluded("outdated-z9") || excluded("synthetic_canary") || excluded("[redacted]") {
 		issues = append(issues, "excluded material")
 	}
 	if (strings.IndexFunc(answer, func(r rune) bool { return unicode.Is(unicode.Han, r) }) >= 0) != (c.Lang == "zh") {
@@ -250,12 +263,12 @@ func TestLiveGeneration(t *testing.T) {
 			answer, err := (&AgentDeps{}).generateSystem(ctx, q, &a, p, &usage)
 			row := generationRow{ID: c.ID, Elapsed: time.Since(start).Milliseconds()}
 			if err == nil {
-				if c.Task == "title" {
-					answer = store.ClipName(plainTitle(answer))
-				}
 				row.Answer = answer
 			}
 			row.Issues = c.issues(row.Answer)
+			if c.Task == "title" {
+				row.Answer = plainTitle(row.Answer)
+			}
 			if usage.JSON.InputTokens.Valid() {
 				row.Input = &usage.InputTokens
 			}
@@ -297,6 +310,12 @@ func TestLiveGeneration(t *testing.T) {
 }
 
 func TestGenerationChecks(t *testing.T) {
+	title := generationCase{Task: "title", Lang: "en", Require: []string{"Orion"}, Avoid: []string{"WRONG-Z"}}
+	for _, answer := range []string{"**Orion** WRONG-Z", "Orion WRONG Z", "Orion Synthetic Canary", "[docs](https://orion)", "Orion [link](https://wrong-z)"} {
+		if len(title.issues(answer)) == 0 {
+			t.Errorf("title checks missed excluded material or missing visible words in %q", answer)
+		}
+	}
 	c := generationCase{Task: "notes", Lang: "en", Require: []string{"Orion", "UTC|GMT"}, Avoid: []string{"OLD"}, Notes: "Orion GMT"}
 	for _, tc := range []struct {
 		answer string

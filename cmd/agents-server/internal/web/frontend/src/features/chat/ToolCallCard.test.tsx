@@ -24,7 +24,7 @@ vi.mock('@primer/react', () => {
     Textarea: ({ block: _block, resize: _resize, ...rest }: { block?: boolean; resize?: string } & TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) => <textarea {...rest} />,
   };
 });
-vi.mock('@/lib/markdown', () => ({ useAsyncMarkdown: () => '' }));
+vi.mock('@/lib/markdown', () => ({ useHighlightedCode: () => '', useAsyncMarkdown: () => '' }));
 vi.mock('@/features/chat/WorkflowSpecBody', () => ({ WorkflowSpecBody: () => null }));
 import { ProcessTimeline } from './ProcessTimeline';
 import { ChatSessionProvider, deriveChatTasks, type ChatActions, type ChatSessionState } from '@/features/chat/ChatSessionContext';
@@ -66,6 +66,11 @@ const pending = (tool_name: string, args: Record<string, unknown>): ToolCall => 
   approvalRunId: identity.run_id, approval_id: identity.approval_id,
 } as ToolCall);
 
+function rowToggle(host: HTMLElement, name: string) {
+  return [...host.querySelectorAll<HTMLButtonElement>('.disclosure-body button[aria-expanded]')]
+    .find(b => (b.getAttribute('aria-label') || b.textContent).trim().startsWith(name));
+}
+
 it('blocks stale decisions from both buttons and keyboard shortcuts', () => {
   const blocked = mount(pending('exec_command', { cmd: 'ls' }), false, undefined, false, true);
   expect(blocked.buttons()).toHaveLength(0);
@@ -74,6 +79,121 @@ it('blocks stale decisions from both buttons and keyboard shortcuts', () => {
   expect(blocked.approve).not.toHaveBeenCalled();
   expect(blocked.reject).not.toHaveBeenCalled();
   blocked.unmount();
+});
+
+it('combines command and output in one block with two independent copy targets', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const cmd = 'export ENV="test"\necho "$ENV"';
+  const card = mount({ ...pending('exec_command', { cmd }), status: 'completed', output: 'test\n' });
+  try {
+    const header = card.host.querySelector<HTMLButtonElement>('.disclosure-header')!;
+    act(() => header.click());
+    const block = card.host.querySelector('.ToolCallCard-output')!;
+    expect(card.host.querySelectorAll('.ToolCallCard-output')).toHaveLength(1);
+    expect(block.querySelectorAll('.ToolCallCard-row')).toHaveLength(2);
+    expect(block.querySelector('.ToolCallCard-output-label')).toBeNull();
+    expect(block.querySelector('[role="img"][aria-label="Command"]')?.textContent).toBe('$');
+    expect(block.querySelector('[role="img"][aria-label="Output"]')?.textContent).toBe('↳');
+    expect([...block.querySelectorAll('pre')].map(pre => pre.textContent)).toEqual([cmd, 'test\n']);
+    await act(async () => block.querySelector<HTMLButtonElement>('[aria-label="Copy command"]')!.click());
+    await act(async () => block.querySelector<HTMLButtonElement>('[aria-label="Copy output"]')!.click());
+    expect(writeText.mock.calls).toEqual([[cmd], ['test\n']]);
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+  } finally {
+    card.unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps tool titles and output languages separate from the summary', () => {
+  const card = mount({ ...pending('read_file', { path: 'main.go' }), status: 'completed',
+    title: 'Inspected source', summary: 'Read 12 lines', output: 'package main' });
+  const header = card.host.querySelector<HTMLButtonElement>('.disclosure-header')!;
+  expect(header.textContent).toContain('Inspected source');
+  expect(header.textContent).toContain('Read 12 lines');
+  expect(card.host.querySelector('pre')).toBeNull();
+  act(() => header.click());
+  const block = card.host.querySelector('.ToolCallCard-output')!;
+  expect(block.querySelector('[role="img"][aria-label="Arguments"]')?.getAttribute('title')).toContain('JSON');
+  expect(block.querySelector('[role="img"][aria-label="Output"]')?.getAttribute('title')).toContain('Go');
+  expect([...block.querySelectorAll('pre')].map(pre => pre.textContent)).toEqual([JSON.stringify({ path: 'main.go' }, null, 2), 'package main']);
+  expect(rowToggle(card.host, 'Arguments')).toBeUndefined();
+  card.unmount();
+});
+
+it.each([
+  { limit: 'five lines', args: { query: 'test', path: 'src', offset: 50, count: 10 } },
+  { limit: '240 characters', args: { query: 'x'.repeat(241) } },
+])('folds arguments exceeding $limit while keeping the output visible and the full input copyable', async ({ args }) => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const input = JSON.stringify(args, null, 2);
+  const card = mount({ tool_name: 'search', tool_call_id: 's', arguments: JSON.stringify(args), status: 'completed', output: '2 matches' });
+  try {
+    act(() => card.host.querySelector<HTMLButtonElement>('.disclosure-header')!.click());
+    const toggle = rowToggle(card.host, 'Arguments')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(card.host.textContent).not.toContain(input);
+    expect(card.host.textContent).toContain('2 matches');
+    await act(async () => card.host.querySelector<HTMLButtonElement>('button[aria-label="Copy arguments"]')!.click());
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(input);
+    act(() => toggle.click());
+    expect(rowToggle(card.host, 'Arguments')?.getAttribute('aria-expanded')).toBe('true');
+    expect(card.host.textContent).toContain(input);
+    expect(card.host.textContent).toContain('2 matches');
+  } finally {
+    card.unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('shows the full arguments while a tool awaits approval', () => {
+  const args = { path: 'main.go', content: 'long text'.repeat(1000) };
+  const card = mount(pending('write_file', args));
+  expect(rowToggle(card.host, 'Arguments')).toBeUndefined();
+  expect(card.host.querySelector('pre')?.textContent).toBe(JSON.stringify(args, null, 2));
+  card.click('Approve');
+  expect(card.approve).toHaveBeenCalledWith('c1', 'once', identity);
+  card.unmount();
+});
+
+it.each(['*** Delete File: gone.txt', '*** Update File: a.go\n*** Move to: b.go'])(
+  'keeps the operation visible for a patch without a text hunk (%s)', operation => {
+    const card = mount(pending('apply_patch', { patch: '*** Begin Patch\n' + operation + '\n*** End Patch' }));
+    expect(card.host.querySelector('pre')?.textContent).toBe(operation);
+    expect(card.host.querySelector('button[aria-label="Copy code"]')).not.toBeNull();
+    card.unmount();
+  });
+
+it('keeps the middle of a large patch visible during approval', () => {
+  const diff = Array.from({ length: 60 }, (_, i) => '+' + i + 'x'.repeat(140)).join('\n');
+  const card = mount(pending('apply_patch', { patch: '*** Begin Patch\n*** Add File: a.txt\n' + diff + '\n*** End Patch' }));
+  expect(card.host.querySelector('pre')?.textContent).toBe(diff);
+  expect(card.host.querySelector('button[aria-label="Copy code"]')).not.toBeNull();
+  card.unmount();
+});
+
+it('shows the target and explicit changed lines for a patch', () => {
+  const card = mount(pending('apply_patch', { patch: '*** Begin Patch\n*** Update File: a.go\n@@\n-old\n+new\n+line\n*** End Patch' }));
+  expect(card.host.querySelector('.ToolCallCard-tasktitle')?.textContent).toBe('a.go');
+  expect(card.host.querySelector('.ToolCallCard-changes')?.textContent).toBe('+2 −1');
+  expect(card.host.querySelector('[role="img"][aria-label="Patch"]')).not.toBeNull();
+  expect(card.host.querySelector('button[aria-label="Copy code"]')).not.toBeNull();
+  expect(card.host.querySelector('pre')?.textContent).toBe('@@\n-old\n+new\n+line');
+  card.unmount();
+});
+
+it.each([
+  [6, false, undefined],
+  [99, false, undefined],
+  [100, false, '0.1s'],
+  [12, true, '12ms'],
+] as const)('renders the appropriate tool duration for %ims (error %s)', (ms, failed, expected) => {
+  const m = mount({ tool_call_id: 'fast', tool_name: 'memory_view', arguments: '{}', status: 'completed',
+    output: 'result', is_error: failed, timing: { start: 50, end: 50 + ms } });
+  expect(m.host.querySelector('.tool-elapsed')?.textContent).toBe(expected);
+  m.unmount();
 });
 
 it('reveals the failed output and individual elapsed time when the group opens', () => {
@@ -367,7 +487,7 @@ describe('ToolCallCard approval', () => {
 
 describe('ToolCallCard checklist', () => {
   const done = (): ToolCall => ({
-    tool_call_id: 'c1', tool_name: 'todo_write', status: 'completed', output: 'ok',
+    tool_call_id: 'c1', tool_name: 'todo_write', status: 'completed', output: 'Checklist updated: 2 items (1 completed, 1 in progress, 0 pending).',
     arguments: JSON.stringify({ todos: [{ content: 'read it', status: 'completed' }, { content: 'fix it', status: 'in_progress' }] }),
   } as ToolCall);
 
@@ -377,12 +497,48 @@ describe('ToolCallCard checklist', () => {
     const fresh = mount(done());
     expect(fresh.host.querySelector('.disclosure-header')?.getAttribute('aria-expanded')).toBe('true');
     expect(fresh.host.querySelectorAll('.ToolCallCard-todo').length).toBe(2);
+    expect(fresh.host.querySelector('.ToolCallCard-receipt')?.textContent).toContain('Checklist updated');
     fresh.unmount();
     const old = mount(done(), true);
     expect(old.host.querySelector('.disclosure-header')?.getAttribute('aria-expanded')).toBe('false');
     expect(old.host.textContent).toContain('1/2 done');
     old.unmount();
   });
+
+  it.each([
+    { output: 'Failed to update', is_error: true },
+    { output: 'Checklist updated\nProgress saved', is_error: false },
+  ])('keeps the full output for a failure or multi-line result ($output)', ({ output, is_error }) => {
+    const card = mount({ ...done(), output, is_error });
+    expect(card.host.querySelector('.ToolCallCard-receipt')).toBeNull();
+    expect(card.host.querySelector('pre')?.textContent).toBe(output);
+    card.unmount();
+  });
+});
+
+it.each([
+  { tool: 'memory_write', args: { path: 'session/plan.md', text: 'Check tests' }, output: 'Wrote session/plan.md' },
+  { tool: 'save_workflow', args: { name: 'build', steps: [{ name: 'Check', agent: 'Tester' }] },
+    output: 'Created workflow "build" (1 step).', extra: { workflow_id: 'workflow-1' } },
+])('keeps a short $tool confirmation visible and copyable in one row', ({ tool, args, output, extra }) => {
+  const card = mount({ ...pending(tool, args), status: 'completed', output, extra });
+  act(() => card.host.querySelector<HTMLButtonElement>('.disclosure-header')!.click());
+  const receipt = card.host.querySelector('.ToolCallCard-receipt')!;
+  expect(receipt.textContent).toContain(output);
+  expect(receipt.querySelector('button[aria-label="Copy output"]')).not.toBeNull();
+  card.unmount();
+});
+
+it.each([
+  { tool: 'save_workflow', args: { name: 'build' }, output: 'Nothing was saved: no agent named Tester.' },
+  { tool: 'memory_write', args: { path: 'session/plan.md', text: 'Check tests' },
+    output: 'Memory proposal is stale. Inspect the files and propose the change again.' },
+])('keeps an unconfirmed $tool result out of the confirmation row', ({ tool, args, output }) => {
+  const card = mount({ ...pending(tool, args), status: 'completed', output });
+  act(() => card.host.querySelector<HTMLButtonElement>('.disclosure-header')!.click());
+  expect(card.host.querySelector('.ToolCallCard-receipt')).toBeNull();
+  expect(card.host.textContent).toContain(output);
+  card.unmount();
 });
 
 describe('ToolCallCard background command', () => {
@@ -390,6 +546,8 @@ describe('ToolCallCard background command', () => {
   it('tags a background exec_command and leaves a foreground one plain', () => {
     const bg = mount(pending('exec_command', { cmd: 'make test', background: true }));
     expect(bg.host.querySelector('.disclosure-header')?.textContent).toContain('background');
+    expect(bg.host.querySelector('pre')?.textContent).toBe('make test');
+    expect(rowToggle(bg.host, 'Launch receipt')).toBeUndefined();
     bg.unmount();
     const fg = mount(pending('exec_command', { cmd: 'make test' }));
     expect(fg.host.querySelector('.disclosure-header')?.textContent).not.toContain('background');
@@ -405,13 +563,51 @@ describe('ToolCallCard background command', () => {
       arguments: JSON.stringify({ cmd: 'make test', background: true }), extra: { task_id: 't9' },
     } as ToolCall;
     const m = mount(card, undefined, inspect);
-    const header = m.host.querySelector('.disclosure-header')!;
+    const header = m.host.querySelector<HTMLButtonElement>('.disclosure-header')!;
     expect(header.tagName).toBe('BUTTON');
     expect(header.querySelector('button')).toBeNull();
     act(() => m.host.querySelector<HTMLButtonElement>('button[aria-label="Inspect task"]')!.click());
     expect(inspect).toHaveBeenCalledWith('t9');
     expect(header.getAttribute('aria-expanded')).toBe('false');
+    act(() => header.click());
+    expect(m.host.textContent).toContain('task_id: t9');
+    expect(rowToggle(m.host, 'Launch receipt')).toBeUndefined();
     m.unmount();
+  });
+});
+
+describe('ToolCallCard task results', () => {
+  const task = { id: 't1', attempt: 1, status: 'completed', summary: 'Checks passed' };
+  const output = 'task_id: t1\nstatus: working';
+
+  it.each([
+    { tool: 'spawn_task', args: { agent_name: 'Tester', workflow: '', label: 'Verify', input: 'Run the checks' } },
+    { tool: 'exec_command', args: { cmd: 'make test', background: true } },
+  ])('shows the task result and lets the reader expand the original $tool receipt', ({ tool, args }) => {
+    const card = mount({ tool_name: tool, tool_call_id: 'c1', arguments: JSON.stringify(args), status: 'completed', output, task });
+    act(() => card.host.querySelector<HTMLButtonElement>('.disclosure-header')!.click());
+    const toggle = rowToggle(card.host, 'Launch receipt')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    const block = card.host.querySelector('.ToolCallCard-output')!;
+    expect(block.querySelector('[role="img"][aria-label="Task result"]')).not.toBeNull();
+    expect(block.textContent).toContain(task.summary);
+    expect(block.textContent).not.toContain(output);
+    expect(block.querySelector('button[aria-label="Copy output"]')).not.toBeNull();
+    act(() => toggle.click());
+    expect(rowToggle(card.host, 'Launch receipt')?.getAttribute('aria-expanded')).toBe('true');
+    expect(block.textContent).toContain(output);
+    expect(block.textContent).toContain(task.summary);
+    if (tool === 'spawn_task') expect(rowToggle(card.host, 'Arguments')?.getAttribute('aria-expanded')).toBe('false');
+    card.unmount();
+  });
+
+  it('keeps a failed launch visible even when the call also has a task summary', () => {
+    const failed = 'Unable to start worker';
+    const card = mount({ tool_name: 'spawn_task', tool_call_id: 'c1', arguments: '{}', status: 'completed',
+      is_error: true, output: failed, task: { ...task, status: 'failed', summary: 'No worker available' } });
+    expect(card.host.textContent).toContain(failed);
+    expect(rowToggle(card.host, 'Launch receipt')).toBeUndefined();
+    card.unmount();
   });
 });
 
@@ -421,13 +617,13 @@ describe('tool output in a process group', () => {
     output: null, status: null, progress: 'working\n'.repeat(100),
   };
   const done = { ...running, progress: '', output: 'all tests passed', status: 'completed' };
-  function timeline() {
+  function timeline(prior: ToolCall[] = []) {
     const host = document.createElement('div');
     const root = createRoot(host);
     const actions: ChatActions = { openTrace: noop, inspectTask: noop, retryTask: resolve, stopTask: resolve, dismissTask: resolve };
     const render = (tc: ToolCall, reading = false, live = true) => act(() => root.render(
       <ChatSessionProvider session={SESSION} actions={actions} tasks={deriveChatTasks({})}>
-        <ProcessTimeline parts={[{ type: 'tools', toolCalls: [tc] }]} live={live} reasoning={null} reading={reading} />
+        <ProcessTimeline parts={[{ type: 'tools', toolCalls: [...prior, tc] }]} live={live} reasoning={null} reading={reading} />
       </ChatSessionProvider>,
     ));
     return { host, render, unmount: () => act(() => root.unmount()) };
@@ -440,6 +636,28 @@ describe('tool output in a process group', () => {
     expect(t.host.textContent).not.toMatch(/running/i);
     t.render(running);
     expect(t.host.textContent).toContain('Running exec_command…');
+    t.unmount();
+  });
+
+  it.each([
+    { ...done, output: 'Declined with a custom reason', name: 'Command' },
+    { ...done, tool_name: 'apply_patch', output: 'apply_patch failed: missing file', timing: { start: 0, end: 20 }, name: 'apply_patch' },
+    { ...done, tool_name: 'spawn_task', output: 'No workflow available', name: 'spawn_task' },
+    { ...done, tool_name: 'spawn_task', task: { id: 't', status: 'failed', attempt: 1 }, name: 'Delegated' },
+    { ...done, extra: { exit_code: 1 }, name: 'Ran' },
+  ])('does not claim success for $tool_name with an ambiguous or unsuccessful result', ({ name, ...call }) => {
+    const t = timeline();
+    t.render(call, false, false);
+    expect(t.host.querySelector('.process-completed')).toBeNull();
+    act(() => t.host.querySelector<HTMLButtonElement>('.process-group-toggle')!.click());
+    expect(t.host.querySelector('.ToolCallCard-name')?.textContent).toBe(name);
+    t.unmount();
+  });
+
+  it('recognizes a confirmed command result on replay', () => {
+    const t = timeline();
+    t.render({ ...done, extra: { exit_code: 0 } }, false, false);
+    expect(t.host.querySelector('.process-completed')).not.toBeNull();
     t.unmount();
   });
 
@@ -465,6 +683,27 @@ describe('tool output in a process group', () => {
     t.render({ ...done, output: '' }, false, false);
     expect(t.host.textContent).toContain('View result');
     expect(t.host.textContent).toContain('working');
+    t.unmount();
+  });
+
+  it.each([true, false])('preserves a snapshot across completion with prior steps hidden (fold first %s)', foldFirst => {
+    const t = timeline([{ ...done, tool_call_id: 'old', tool_name: 'prior_tool' }]);
+    t.render(running);
+    const fold = () => act(() => t.host.querySelector<HTMLButtonElement>('.process-group-toggle')!.click());
+    const click = (name: string) => act(() => [...t.host.querySelectorAll('button')].find(b => b.textContent === name)!.click());
+    if (foldFirst) fold();
+    click('Show earlier output');
+    if (!foldFirst) fold();
+    expect(t.host.textContent).not.toContain('prior_tool');
+    t.render(done, false, false);
+    expect(t.host.textContent).not.toContain('prior_tool');
+    expect(t.host.textContent).toContain('working');
+    click('View result');
+    expect(t.host.textContent).toContain(done.output);
+    fold();
+    expect(t.host.textContent).toContain('prior_tool');
+    fold();
+    expect(t.host.querySelector('.process-timeline')).toBeNull();
     t.unmount();
   });
 

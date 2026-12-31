@@ -12,12 +12,19 @@ function cells(html: string): { tag: string; nowrap: boolean; text: string }[] {
 }
 
 describe('markdown tables', () => {
+  it('keeps table markup and entities inside inline code as literal text', () => {
+    const sample = '<div class="md-table-scroll"><table></table></div>  &amp;';
+    const doc = new DOMParser().parseFromString(renderLiteCore('| example |\n|---|\n| `' + sample + '` |'), 'text/html');
+    expect(doc.querySelectorAll('table')).toHaveLength(1);
+    expect(doc.querySelector('td code')?.textContent).toBe(sample);
+  });
+
   it('wraps the table in a scroll container', () => {
     const html = renderLiteCore('| a | b |\n|---|---|\n| 1 | 2 |');
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const wrapper = doc.body.firstElementChild;
     expect(wrapper?.className).toBe('md-table');
-    expect(wrapper?.firstElementChild?.tagName).toBe('TABLE');
+    expect(wrapper?.querySelector(':scope > .md-table-scroll > table')).not.toBeNull();
   });
 
   it('keeps short cells on one line and lets long ones wrap', () => {
@@ -41,5 +48,14 @@ describe('markdown tables', () => {
   it('keeps alignment on a nowrap cell', () => {
     const html = renderLiteCore('| n |\n|--:|\n| 3 |');
     expect(html).toContain('<td class="md-nowrap" align="right">3</td>');
+  });
+
+  it('preserves alignment and inline formatting in the long cell body', () => {
+    const html = renderLiteCore('| details |\n|--:|\n| Read **the full log** and review `result.txt` |');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const cell = doc.querySelector('td[align="right"] > .md-cell');
+    expect(cell?.querySelector('strong')?.textContent).toBe('the full log');
+    expect(cell?.querySelector('code')?.textContent).toBe('result.txt');
+    expect(doc.querySelector('button')).toBeNull();
   });
 });

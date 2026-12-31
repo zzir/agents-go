@@ -178,7 +178,7 @@ func TestSystemContentProtectsMessagesAndNotes(t *testing.T) {
 	const prompt = "Orchid token=SYNTHETIC_CANARY"
 	addSessionText(t, r, s.ID, prompt)
 	r.maybeGenerateTitle(ctx, s, a.ID, prompt, func(string, any) {})
-	if got, err := r.Deps.Sessions.Get(ctx, s.ID); err != nil || got.Name != "Orchid [redacted]" {
+	if got, err := r.Deps.Sessions.Get(ctx, s.ID); err != nil || got.Name != "Orchid" {
 		t.Fatal("unsafe fallback title", err)
 	}
 	if _, err := r.SessionSummary(ctx, s.ID, s.OwnerID, true); !errors.Is(err, ErrSystemUnavailable) {

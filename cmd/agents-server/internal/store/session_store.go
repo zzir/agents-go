@@ -227,7 +227,7 @@ func (s *SessionStore) Get(ctx context.Context, id string) (*Session, error) {
 const DefaultSessionName = "New Session"
 
 // AutoNameMax is how long a name the workbench makes for a session may be,
-// in runes, the ellipsis included (invariant 78).
+// in runes, including any ellipsis (invariant 78).
 const AutoNameMax = 40
 
 // ClipName shortens a machine-made session name to AutoNameMax runes.
