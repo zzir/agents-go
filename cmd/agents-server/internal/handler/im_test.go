@@ -230,12 +230,18 @@ func TestIMMemberInstallation(t *testing.T) {
 	}
 	svc := &imTestService{}
 	member := imEngine(st, svc, protocol.UserInfo{ID: u.ID, Role: store.RoleMember})
-	admin := imEngine(st, svc, adminUser)
+	administrator, err := st.Users.ResolveOAuthLogin(ctx, store.OAuthIdentity{Provider: "google", Subject: "admin", Email: "admin@example.test"}, "admin@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := imEngine(st, svc, protocol.UserInfo{ID: administrator.ID, Role: administrator.Role})
 	row := imDraft(t, st, member, u.ID, "Private bot", "Answers", "")
 	path := "/accounts/" + row.ID
 	imCall(t, member, http.MethodGet, path, "", 200)
 	request := imJSON(t, IMIntervention{ID: row.ID, Version: 1, Action: "suspend", Reason: "offboarding"})
 	imCall(t, member, http.MethodPost, "/intervention", request, 403)
+	stale := imEngine(st, svc, protocol.UserInfo{ID: u.ID, Role: store.RoleAdmin})
+	imCall(t, stale, http.MethodPost, "/intervention", request, 403)
 	imCall(t, admin, http.MethodPost, "/intervention", request, 204)
 	imCall(t, admin, http.MethodPost, "/intervention", request, 409)
 	imCall(t, admin, http.MethodGet, path, "", 404)

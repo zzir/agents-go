@@ -129,8 +129,13 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, wo
 	if revisions := built.mcpRevisions(res.State); len(revisions) > 0 {
 		res.State.Extra[mcpRevisionsKey], _ = json.Marshal(revisions)
 	}
-	if err := built.saveManagement(res.State, res.Interruptions, approvalID); err != nil {
-		return err
+	var created time.Time
+	if built.management != nil {
+		created = time.Now().UTC()
+		ttl := time.Duration(r.Deps.SettingReader.Int(context.Background(), settings.KeyApprovalTTLMinutes)) * time.Minute
+		if err := built.saveManagement(res.State, res.Interruptions, approvalID, &created, ttl); err != nil {
+			return err
+		}
 	}
 	stateJSON, err := res.State.MarshalJSONWithAgentKeys(built.AgentIDs)
 	if err != nil {
@@ -150,6 +155,7 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, wo
 	}
 	callsJSON, _ := json.Marshal(calls)
 	approval := &store.PendingApproval{
+		CreatedAt:     created,
 		RunID:         runID,
 		SessionID:     sessionID,
 		AgentConfigID: built.Config.ID,
@@ -536,6 +542,14 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		}
 		if err := rev.choose(im.run, d.im.MemoryScope); err != nil {
 			return "", err
+		}
+	}
+	if !d.batch {
+		call := d.im.Call
+		for _, item := range state.Interruptions {
+			if item.CallID == call.ToolCallID && (management.Writer(item.ToolName) || decision != nil) && (decision == nil || item.Agent != rebuilt.Agent || item.ToolName != call.ToolName || item.Arguments != call.Arguments) {
+				return "", store.ErrManagementAccess
+			}
 		}
 	}
 	if err := d.apply(state); err != nil {

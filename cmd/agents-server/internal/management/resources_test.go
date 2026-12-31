@@ -64,6 +64,11 @@ func TestResources(t *testing.T) {
 	blocked("guardrail", `{"operation":"create","config":{"name":"content_filter","stages":["input"],"mode":"regex","config":{"pattern":"."}}}`)
 	blocked("memory", `{"operation":"create","config":{"path":"user/private","content":"no"}}`)
 	blocked("memory", `{"operation":"create","config":{"path":"global/../private","content":"no"}}`)
+	blocked("provider", `{"operation":"delete","operation":"create","config":{"name":"test","type":"chat_completions","base_url":"https://example.invalid/v1"}}`)
+	blocked("provider", `{"operation":"create","config":{"name":"test","name":"other","type":"chat_completions","base_url":"https://example.invalid/v1"}}`)
+	if _, err := s.Preview(ctx, b, "providers", "configure_skill", `{"operation":"create","config":{"name":"test","type":"chat_completions","base_url":"https://example.invalid/v1"}}`); err == nil {
+		t.Fatal("mismatched tool")
+	}
 	pv := create("provider", `{"name":"test-model","type":"chat_completions","base_url":"https://example.invalid/v1"}`)
 	update("provider", pv, `{"name":"provider"}`)
 	m := create("mcp", `{"name":"test-remote","endpoint":"https://example.invalid/mcp","enabled_tools":[]}`)
@@ -84,6 +89,8 @@ func TestResources(t *testing.T) {
 	blocked("agent", fmt.Sprintf(`{"operation":"update","id":"%s","changes":{"behavior":{"management":{"enabled":true}}}}`, ag))
 	def := create("im_definition", fmt.Sprintf(`{"name":"team","agent_config_id":"%s","response_mode":"passive"}`, ag))
 	conn := create("im_connection", fmt.Sprintf(`{"name":"installation","definition_id":"%s","definition_version":1}`, def))
+	blocked("agent", fmt.Sprintf(`{"operation":"delete","id":"%s"}`, ag))
+	blocked("agent", fmt.Sprintf(`{"operation":"update","id":"%s","changes":{"memory":{"memory_tools":false}}}`, ag))
 	task := create("agent", fmt.Sprintf(`{"name":"task","provider_id":"%s","model":"local","memory":{"memory_tools":true}}`, pv))
 	proposal, err := s.Preview(ctx, b, "im_connections", "configure_im_connection", fmt.Sprintf(`{"operation":"update","id":"%s","changes":{"task_agents":["%s"]}}`, conn, task))
 	if err != nil {
@@ -93,6 +100,10 @@ func TestResources(t *testing.T) {
 	if _, err := s.Commit(ctx, b, approve(t, s, b, proposal), "call", proposal); err == nil {
 		t.Fatal("granted a changed task agent")
 	}
+	update("im_connection", conn, fmt.Sprintf(`{"task_agents":["%s"]}`, task))
+	blocked("agent", fmt.Sprintf(`{"operation":"delete","id":"%s"}`, task))
+	blocked("agent", fmt.Sprintf(`{"operation":"update","id":"%s","changes":{"memory":{"memory_tools":false}}}`, task))
+	update("im_connection", conn, `{"task_agents":[]}`)
 	del("agent", task)
 	update("im_connection", conn, `{"access":"listed","members":["U111111"],"concurrency":2}`)
 	update("im_definition", def, `{"name":"renamed"}`)
@@ -104,6 +115,8 @@ func TestResources(t *testing.T) {
 	del("im_definition", def)
 	del("im_connection", conn)
 	path := create("memory", `{"path":"global/team/note.md","content":"initial"}`)
+	blocked("memory", `{"operation":"update","id":"global/team/note.md","changes":{"path":""}}`)
+	blocked("memory", `{"operation":"create","config":{"path":"global/empty.md"}}`)
 	update("memory", path, `{"content":"updated"}`)
 	deleteDir := `{"operation":"delete","id":"global/team/"}`
 	stale, err := s.Preview(ctx, b, "memory", "configure_memory", deleteDir)
@@ -120,6 +133,141 @@ func TestResources(t *testing.T) {
 	del("guardrail", g)
 	del("mcp", m)
 	del("provider", pv)
+}
+
+func TestMemberResources(t *testing.T) {
+	ctx := t.Context()
+	s, admin, other := fixture(t, everyGrant())
+	st := store.NewStores(s.DB)
+	u := &store.User{Role: store.RoleMember, Email: "member@example.test"}
+	if _, err := s.DB.NewInsert().Model(u).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pv := &store.Provider{OwnerID: u.ID, Scope: store.ScopePrivate, Name: "own"}
+	if err := st.Providers.Create(ctx, pv); err != nil {
+		t.Fatal(err)
+	}
+	grants := everyGrant()
+	a := &store.AgentConfig{OwnerID: u.ID, Scope: store.ScopePrivate, Name: "assistant", Model: "local", ProviderID: pv.ID, Skills: store.StringList{}, Behavior: store.BehaviorGroup{Management: &grants}}
+	if err := st.AgentConfigs.Create(ctx, a); err == nil {
+		t.Fatal("site grants accepted for a member")
+	}
+	grants.Demote()
+	if err := st.AgentConfigs.Create(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	chat := &store.Session{ID: store.NewID(), OwnerID: u.ID, AgentConfigID: a.ID, Name: "member"}
+	if err := st.Sessions.Create(ctx, chat); err != nil {
+		t.Fatal(err)
+	}
+	b, err := store.BindManagement(ctx, s.DB, chat.ID, u.ID, a, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, res := range []string{"memory", "guardrails", "sandboxes"} {
+		data, err := s.Query(ctx, b, "workbench_list", fmt.Sprintf(`{"resource":"%s"}`, res))
+		if res == "guardrails" {
+			if err != nil || !strings.Contains(data, "content_filter") || strings.Contains(data, "pattern") {
+				t.Fatal("guardrail names", err)
+			}
+		} else if err == nil {
+			t.Fatal("listed admin resources", res)
+		}
+	}
+	for _, pair := range []struct {
+		actor   *store.ManagementBinding
+		foreign *store.AgentConfig
+	}{{b, other}, {admin, a}} {
+		rows, err := s.Query(ctx, pair.actor, "workbench_list", `{"resource":"providers"}`)
+		if err != nil || strings.Contains(rows, pair.foreign.ProviderID) {
+			t.Fatal("foreign provider in list", err)
+		}
+		if _, err := s.Query(ctx, pair.actor, "workbench_get", fmt.Sprintf(`{"resource":"providers","id":"%s"}`, pair.foreign.ProviderID)); err == nil {
+			t.Fatal("foreign provider read")
+		}
+	}
+	worker := apply(t, s, b, "configure_agent", fmt.Sprintf(`{"operation":"create","config":{"name":"worker","model":"local","provider_id":"%s","guardrails":{"guardrails":["content_filter"]},"memory":{"memory_tools":true}}}`, pv.ID))
+	def := apply(t, s, b, "configure_im_definition", fmt.Sprintf(`{"operation":"create","config":{"name":"bot","agent_config_id":"%s"}}`, worker))
+	conn := apply(t, s, b, "configure_im_connection", fmt.Sprintf(`{"operation":"create","config":{"name":"my bot","definition_id":"%s","definition_version":1}}`, def))
+	account, err := st.IM.GetAccount(ctx, conn)
+	if err != nil || account.Enabled || account.OwnerID != u.ID {
+		t.Fatal("wrong installation", err)
+	}
+	if _, err := s.Query(ctx, admin, "workbench_get", fmt.Sprintf(`{"resource":"im_connections","id":"%s"}`, conn)); err == nil {
+		t.Fatal("admin read another owner's installation")
+	}
+	update := fmt.Sprintf(`{"operation":"update","id":"%s","changes":{"concurrency":2}}`, conn)
+	rev, err := s.Preview(ctx, b, "im_connections", "configure_im_connection", update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Preview(ctx, admin, "im_connections", "configure_im_connection", update); err == nil {
+		t.Fatal("admin proposed a foreign edit")
+	}
+	account.Enabled, account.AppToken, account.BotToken = true, "sample-app", "sample-bot"
+	if err := st.IM.SaveAccount(ctx, account, "mask"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Commit(ctx, b, approve(t, s, b, rev), "call", rev); err == nil {
+		t.Fatal("edited a reactivated connection")
+	}
+}
+
+func TestTransitiveManagementDependencies(t *testing.T) {
+	ctx := t.Context()
+	s, b, m := fixture(t, everyGrant())
+	st := store.NewStores(s.DB)
+	sk := &store.Skill{Name: "guide", OwnerID: b.Owner, Scope: store.ScopePrivate, SourceRepo: "https://github.com/example/skills", SourcePath: "guide/SKILL.md", SourceSHA: "abc", Description: "Instructions", Content: "---\nname: guide\ndescription: Instructions\n---\nOriginal"}
+	if err := st.Skills.Create(ctx, sk); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Query(ctx, b, "workbench_list", `{"resource":"skills","search":"example/skills:guide"}`)
+	if err != nil || !strings.Contains(list, sk.ID) || strings.Contains(list, "Original") {
+		t.Fatal("imported skill projection", list, err)
+	}
+	update := fmt.Sprintf(`{"operation":"update","id":"%s","changes":{"content":"---\nname: guide\ndescription: Instructions\n---\nEdited"}}`, sk.ID)
+	apply(t, s, b, "configure_skill", update)
+	edited, err := st.Skills.Get(ctx, sk.ID)
+	if err != nil || !edited.Detached || edited.SourceRepo != sk.SourceRepo || edited.SourcePath != sk.SourcePath || edited.SourceSHA != sk.SourceSHA {
+		t.Fatal("lost source", err)
+	}
+	agent := func(name string) *store.AgentConfig {
+		return &store.AgentConfig{Name: name, OwnerID: b.Owner, Scope: store.ScopePrivate, ProviderID: m.ProviderID, Model: "local", Skills: store.StringList{}}
+	}
+	worker := agent("worker")
+	worker.Skills = store.StringList{sk.ID}
+	if err := st.AgentConfigs.Create(ctx, worker); err != nil {
+		t.Fatal(err)
+	}
+	relay := agent("relay")
+	relay.Handoffs = store.StringList{worker.ID}
+	if err := st.AgentConfigs.Create(ctx, relay); err != nil {
+		t.Fatal(err)
+	}
+	worker.Handoffs = store.StringList{relay.ID}
+	if err := st.AgentConfigs.Update(ctx, worker.ID, worker, nil); err != nil {
+		t.Fatal(err)
+	}
+	update = strings.Replace(update, "Edited", "Changed", 1)
+	review, err := s.Preview(ctx, b, "skills", "configure_skill", update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := agent("manager-two")
+	manager.Behavior.Management = m.Behavior.Management
+	manager.Handoffs = store.StringList{relay.ID}
+	if err := st.AgentConfigs.Create(ctx, manager); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Commit(ctx, b, approve(t, s, b, review), "call", review); err == nil {
+		t.Fatal("new indirect manager missed during review")
+	}
+	if _, err := s.Preview(ctx, b, "skills", "configure_skill", update); err == nil {
+		t.Fatal("changed a manager through a skill")
+	}
+	if _, err := s.Preview(ctx, b, "agents", "configure_agent", fmt.Sprintf(`{"operation":"update","id":"%s","changes":{"instructions":"new"}}`, worker.ID)); err == nil {
+		t.Fatal("indirect handoff changed")
+	}
 }
 
 func TestProjection(t *testing.T) {

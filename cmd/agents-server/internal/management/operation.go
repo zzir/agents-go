@@ -48,7 +48,17 @@ type Review struct {
 	Credential                                   string `json:"-"`
 	Preview                                      store.ManagementPreview
 	Digest, Args, Dependencies, Tool, ApprovalID string
-	Deadline                                     time.Time
+	PausedAt, Deadline                           time.Time
+}
+
+// LimitDeadline retains the first pause and the strictest observed expiry across siblings.
+func (r *Review) LimitDeadline(created time.Time, ttl time.Duration) {
+	if r.PausedAt.IsZero() || created.Before(r.PausedAt) {
+		r.PausedAt = created
+	}
+	if end := r.PausedAt.Add(ttl); ttl > 0 && (r.Deadline.IsZero() || end.Before(r.Deadline)) {
+		r.Deadline = end
+	}
 }
 
 // Services holds local validation and post-commit services.
@@ -94,6 +104,37 @@ func digest(v any) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
+// Reject duplicate keys before decoding a patch into existing fields.
+func uniqueFields(d *json.Decoder, depth int) bool {
+	token, err := d.Token()
+	if err != nil || depth > 64 {
+		return false
+	}
+	switch token {
+	case json.Delim('{'):
+		seen := map[string]bool{}
+		for d.More() {
+			key, err := d.Token()
+			name, ok := key.(string)
+			name = strings.ToLower(name)
+			if err != nil || !ok || seen[name] || !uniqueFields(d, depth+1) {
+				return false
+			}
+			seen[name] = true
+		}
+	case json.Delim('['):
+		for d.More() {
+			if !uniqueFields(d, depth+1) {
+				return false
+			}
+		}
+	default:
+		return true
+	}
+	_, err = d.Token()
+	return err == nil
+}
+
 func decode(data []byte, out any) error {
 	if len(data) > 512<<10 || !json.Valid(data) || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
 		return ErrInvalid
@@ -108,6 +149,9 @@ func decode(data []byte, out any) error {
 
 func parse(raw string) (command, json.RawMessage, error) {
 	var in command
+	if len(raw) > 512<<10 || !uniqueFields(json.NewDecoder(strings.NewReader(raw)), 0) {
+		return in, nil, ErrInvalid
+	}
 	if err := decode([]byte(raw), &in); err != nil {
 		return in, nil, err
 	}
@@ -135,6 +179,9 @@ func parse(raw string) (command, json.RawMessage, error) {
 }
 
 func (s Services) evaluate(ctx context.Context, tx bun.Tx, b *store.ManagementBinding, resource, tool, args, id, credential string) (*Review, *change, error) {
+	if resource == "" || writers[tool] != resource {
+		return nil, nil, ErrInvalid
+	}
 	actor, err := b.Verify(ctx, tx)
 	if err != nil {
 		return nil, nil, err
@@ -183,7 +230,7 @@ func (s Services) evaluate(ctx context.Context, tx bun.Tx, b *store.ManagementBi
 	}
 	deps := digest(c.dependencies)
 	review := &Review{Preview: c.preview, Tool: tool, Dependencies: deps, Args: args}
-	review.Digest = digest([]any{b, tool, args, c.preview, deps})
+	review.Digest = review.checksum(b)
 	if review.Digest == "" || deps == "" {
 		return nil, nil, ErrInvalid
 	}
@@ -207,6 +254,15 @@ func (s Services) Preview(ctx context.Context, b *store.ManagementBinding, resou
 	return review, nil
 }
 
+func (r *Review) checksum(b *store.ManagementBinding) string {
+	return digest([]any{b, r.Tool, r.Args, r.Preview, r.Dependencies})
+}
+
+// Valid checks the exact frozen proposal before a claim or a replay.
+func (r *Review) Valid(b *store.ManagementBinding) bool {
+	return r != nil && r.Digest != "" && r.ApprovalID != "" && r.Preview.Resource != "" && writers[r.Tool] == r.Preview.Resource && r.Digest == r.checksum(b)
+}
+
 // Operation binds a review to one exact decision.
 func (r *Review) Operation(b *store.ManagementBinding, run, call string, approved bool) *store.ManagementOperation {
 	status := "rejected"
@@ -225,6 +281,9 @@ type Receipt struct {
 // Commit verifies the claimed decision and reruns the exact operation under lock.
 // PostgreSQL also needs phantom protection for dependency sets without foreign keys.
 func (s Services) Commit(ctx context.Context, b *store.ManagementBinding, run, call string, r *Review) (Receipt, error) {
+	if !r.Valid(b) || run == "" || call == "" {
+		return Receipt{}, ErrStale
+	}
 	op := store.ManagementOperation{ID: r.Preview.ID}
 	matched := false
 	err := s.DB.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
@@ -232,16 +291,23 @@ func (s Services) Commit(ctx context.Context, b *store.ManagementBinding, run, c
 			return err
 		}
 		want := r.Operation(b, run, call, true)
-		if op.Owner != want.Owner || op.Agent != want.Agent || op.RunID != run || op.SessionID != want.SessionID || op.Gen != want.Gen || op.Digest != want.Digest || op.ApprovalID != want.ApprovalID || op.CallID != call || op.Resource != want.Resource || op.Action != want.Action {
+		if op.Owner != want.Owner || op.Agent != want.Agent || op.RunID != run || op.SessionID != want.SessionID || op.Gen != want.Gen || op.Digest != want.Digest || op.ApprovalID != want.ApprovalID || op.CallID != call || op.Resource != want.Resource || op.Action != want.Action || op.Status != "committed" && op.Target != want.Target {
 			return ErrInvalid
 		}
 		if op.Status == "committed" {
-			_, err := b.Verify(ctx, tx)
-			return err
+			actor, err := b.Verify(ctx, tx)
+			if err != nil {
+				return err
+			}
+			action := authz.Action(op.Action)
+			if action != authz.Delete && !store.AccessStillValid(ctx, tx, actor, op.Resource, action, op.Target) {
+				return ErrInvalid
+			}
+			return nil
 		}
 		matched = true
 		if tx.Dialect().Name() == dialect.PG {
-			if _, err := tx.ExecContext(ctx, "LOCK TABLE users, settings, providers, agent_configs, skills, mcp_servers, guardrails, workflows, triggers, im_definitions, im_accounts, im_schedules, memories, sandboxes, workspaces IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+			if _, err := tx.ExecContext(ctx, "LOCK TABLE users, settings, providers, agent_configs, skills, mcp_servers, guardrails, workflows, triggers, im_definitions, im_accounts, im_schedules, memories, sandboxes, workspaces, session_orders IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 				return err
 			}
 		}

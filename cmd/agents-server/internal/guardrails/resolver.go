@@ -247,10 +247,10 @@ type Def struct {
 // builtins are the definitions a name resolves to when no stored row has it.
 var builtins = []store.Guardrail{
 	{
-		Name: "content_filter", Description: "Block prompt-injection phrasing in input and tool arguments",
+		Name: store.BuiltinContentFilter, Description: "Block prompt-injection phrasing in input and tool arguments",
 		Stages: []string{"input", "tool_input"}, Mode: "regex",
 		Config: json.RawMessage(`{"pattern":"(?i)(ignore previous instructions|system prompt|jailbreak)"}`),
 	},
-	{Name: "max_input_length", Description: "Reject input exceeding UTF-8 byte limit (default 50000)", Stages: []string{"input"}, Mode: "max_length"},
-	{Name: "max_output_length", Description: "Trip if output exceeds UTF-8 byte limit (default 50000)", Stages: []string{"output"}, Mode: "max_length"},
+	{Name: store.BuiltinMaxInput, Description: "Reject input exceeding UTF-8 byte limit (default 50000)", Stages: []string{"input"}, Mode: "max_length"},
+	{Name: store.BuiltinMaxOutput, Description: "Trip if output exceeds UTF-8 byte limit (default 50000)", Stages: []string{"output"}, Mode: "max_length"},
 }

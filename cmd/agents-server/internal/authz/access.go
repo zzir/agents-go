@@ -210,7 +210,11 @@ func (g *Grants) Validate(a Actor) error {
 func (g *Grants) Demote() {
 	g.Memory = nil
 	g.Sandboxes = nil
-	g.Guardrails = slices.DeleteFunc(g.Guardrails, func(a Action) bool { return a != List })
+	canList := slices.Contains(g.Guardrails, List)
+	g.Guardrails = nil
+	if canList {
+		g.Guardrails = []Action{List}
+	}
 }
 
 // CanDecide accepts only login sessions and the shared local identity.

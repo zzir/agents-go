@@ -815,8 +815,13 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 	return s.removeConnection(ctx, id, owner, version, false)
 }
 
-func (s *IMStore) removeConnection(ctx context.Context, id, owner string, version int, release bool) error {
+func (s *IMStore) removeConnection(ctx context.Context, id, actor string, version int, release bool) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if release {
+			if err := requireIMAdmin(ctx, tx, actor); err != nil {
+				return err
+			}
+		}
 		var a IMAccount
 		if err := lockRow(ctx, tx, &a, "id=?", id); err != nil {
 			return err
@@ -829,7 +834,7 @@ func (s *IMStore) removeConnection(ctx context.Context, id, owner string, versio
 			if u.DisabledAt.IsZero() {
 				return ErrIMConflict
 			}
-		} else if a.OwnerID != owner {
+		} else if a.OwnerID != actor {
 			return ErrNotFound
 		}
 		if a.Enabled || a.Version != version {

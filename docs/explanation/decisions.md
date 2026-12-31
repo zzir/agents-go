@@ -949,6 +949,21 @@ commit so retries cannot replay the configuration write.
 
 [Rule 39](workbench-invariants.md#tasks-and-workflows) · [Contract](../reference/protocol.md#workbench-management)
 
+### 5.210 Keep reviews bound to the configuration the owner saw
+
+A tool name or a resource ID can survive changes to ownership, routing
+and dependencies. Match the saved preview and the resumed call, retain
+the first pause deadline across sibling decisions, and recheck the
+affected callers and selections inside the write transaction. A change
+that would stop a bot requires the owner to resolve its bindings first.
+Require a fresh site grant after a shared provider changes hands or moves.
+
+This adds row locks to human edits and can require a second review. It
+avoids accepting stale requests after a handoff, silently redirecting
+member traffic or persisting a key while waiting for another decision.
+
+[Rule 39](workbench-invariants.md#tasks-and-workflows) · [Rule 102](workbench-invariants.md#storage-and-concurrency)
+
 ### 5.58 Saving a model-authored workflow requires approval
 
 Retired the name-based authoring pair in favor of explicit, ID-bound

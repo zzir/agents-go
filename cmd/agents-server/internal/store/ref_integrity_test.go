@@ -96,7 +96,7 @@ func TestDemoteToPrivateGuardsReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	refs, err := providers.DemoteToPrivate(ctx, pv.ID)
+	refs, err := providers.DemoteToPrivate(ctx, pv.ID, pv.OwnerID)
 	if err != nil || refs != 1 {
 		t.Fatalf("demote with a global ref = (%d, %v), want (1, nil)", refs, err)
 	}
@@ -108,7 +108,7 @@ func TestDemoteToPrivateGuardsReferences(t *testing.T) {
 	if err := agents.DeleteOwnedBy(ctx, ref.ID, ref.OwnerID); err != nil {
 		t.Fatal(err)
 	}
-	refs, err = providers.DemoteToPrivate(ctx, pv.ID)
+	refs, err = providers.DemoteToPrivate(ctx, pv.ID, pv.OwnerID)
 	if err != nil || refs != 0 {
 		t.Fatalf("unblocked demote = (%d, %v), want (0, nil)", refs, err)
 	}

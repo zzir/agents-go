@@ -162,7 +162,7 @@ func (c *change) connection() error {
 		if !store.IsID(a.WorkspaceID) || c.tx.NewSelect().Model(&ws).Column("id", "owner_id", "sandbox_id", "name", "revision", "runtime_gen").Where("id=? AND owner_id=?", a.WorkspaceID, c.actor.ID).Scan(c.ctx) != nil {
 			return ErrInvalid
 		}
-		c.pin(ws)
+		c.pin([]any{ws, ws.RuntimeGen})
 		c.effect("Workspace " + ws.Name + " supplies files and command access when activated.")
 	}
 	for _, id := range a.TaskAgents {

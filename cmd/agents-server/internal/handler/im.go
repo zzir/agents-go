@@ -538,7 +538,8 @@ func (h *IMHandler) Policy(c *gin.Context) error {
 	if !decodeIMSettings(c, &p) {
 		return badRequest("invalid site policy")
 	}
-	ids, err := h.st.IM.SetPolicy(c.Request.Context(), p)
+	u, _ := server.CurrentUser(c)
+	ids, err := h.st.IM.SetPolicy(c.Request.Context(), u.ID, p)
 	if err != nil {
 		return err
 	}
@@ -576,10 +577,13 @@ func (h *IMHandler) Intervene(c *gin.Context) error {
 		return badRequest("include a reason of up to 240 bytes")
 	}
 	ctx := c.Request.Context()
-	if err := h.st.IM.Intervene(ctx, d.ID, d.Version, d.Action); err != nil {
+	u, _ := server.CurrentUser(c)
+	if store.IsID(d.ID) && (d.Action == "suspend" || d.Action == "release" || d.Action == "lift") {
+		server.SetAuditDetail(c, d.Action+" "+d.ID+" "+strings.TrimSpace(d.Reason))
+	}
+	if err := h.st.IM.Intervene(ctx, u.ID, d.ID, d.Version, d.Action); err != nil {
 		return err
 	}
-	server.SetAuditDetail(c, d.Action+" "+d.ID+" "+strings.TrimSpace(d.Reason))
 	if d.Action != "lift" {
 		if err := h.svc.Sync(context.WithoutCancel(ctx), d.ID); err != nil {
 			return err

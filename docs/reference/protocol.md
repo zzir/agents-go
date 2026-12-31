@@ -109,10 +109,13 @@ triggers follow session access. Other users get `404`. Events reach only
 the owner's connections. Workflow and trigger starts require an owned session.
 
 Admins can list (`GET /sessions?all=true`), delete and reassign other users'
-non-IM sessions while their contents remain private. `PUT /sessions/:id/owner`
+ordinary chats while their contents remain private. Cross-owner lists, search
+and cursors exclude IM and protected management chats. An administrator
+can still delete a known non-IM session. `PUT /sessions/:id/owner`
 returns `409` for a live session or task run or if the recipient lacks
-ownership of the bound workspace. IM sessions cannot change owner. Only
-their owner can delete them after the session and its tasks stop.
+ownership of the bound workspace. Protected management and IM sessions
+cannot change owner. Only an IM session's owner can delete it after the
+session and its tasks stop.
 
 **Site configuration** includes sandboxes, [settings](#settings--apiv1settings),
 guardrails and global memory. Members can read and use it except for
@@ -150,6 +153,7 @@ In-run compaction retains the original provider restrictions.
 
 `workbench_list` takes `resource` and optional `search`, `offset` and `limit`
 (default 20, maximum 50). It searches visible summary names only.
+Imported skills use their repository-qualified names.
 `workbench_get` takes `resource` and `id` and requires `read`.
 `workbench_inspect` uses the same inputs and checks `list` for each
 collection it expands. The queries never contact external services.
@@ -158,11 +162,18 @@ Each proposal takes `operation=create` with `config`, `update` with `id`
 and a partial `changes` object, or `delete` with `id`. Arrays replace
 the selected list. Use the IDs returned by the query tools. A name
 collision never authorizes replacement. Shared rows remain read-only
-for delegated changes, including for owners and administrators.
+for delegated changes, including for owners and administrators. Duplicate
+JSON keys are invalid. The server checks affected agents through handoff
+chains and refuses indirect changes to a management agent.
+
+Agent and workflow saves, transfers and publication recheck referenced
+rows under lock. A removed or newly inaccessible selection can return
+`409`. Remove stale IDs before saving. Withdrawing a shared agent or
+provider also checks that the owner has not changed.
 
 | Resource | Tool | Scope and constraints |
 | --- | --- | --- |
-| `workflows` | `configure_workflow` | Private graph. Preserve stable step IDs and reference agents by ID. |
+| `workflows` | `configure_workflow` | Private graph. Keep step IDs on rename and reorder. An unnamed replacement cannot silently take over a removed step. Reference agents by ID. |
 | `agents` | `configure_agent` | Private runnable agents. Excludes management grants, managing agents, decision agents and publication. |
 | `skills` | `configure_skill` | Complete private `SKILL.md`. An edit to an imported body detaches it from sync. |
 | `providers` | `configure_provider` | Private routing metadata. Authenticate separately. |
@@ -170,14 +181,15 @@ for delegated changes, including for owners and administrators.
 | `im_definitions` | `configure_im_definition` | Private definitions. Installed copies retain their pinned revision. |
 | `im_connections` | `configure_im_connection` | Own disabled Slack installations. Supply `definition_id` and `definition_version` on creation. |
 | `guardrails` | `configure_guardrail` | Admin only. Members may list names for references. Built-ins are immutable. |
-| `memory` | `configure_memory` | Admin only. Use `global/path` or `agent/<private-agent-id>/path` as `config.path` on create and as `id` thereafter. A directory deletion checks every descendant and version. |
-| `sandboxes` | `configure_sandbox` | Admin only. Docker or E2B. The review pins revision and workspace bindings. Identity changes and removal require an unbound configuration. |
+| `memory` | `configure_memory` | Admin only. Use `global/path` or `agent/<private-agent-id>/path` as `config.path` on create and as `id` thereafter. Include `content` explicitly on create and update. A directory deletion checks every descendant and version. |
+| `sandboxes` | `configure_sandbox` | Admin only. Docker or E2B. The review pins the sandbox revision and each workspace ID, owner, revision and runtime generation. Identity changes and removal require an unbound configuration. |
 
 A destination with saved credentials cannot be redirected through a
 provider or MCP proposal. Clear or replace credentials manually. Keep
 secrets out of every tool argument. For E2B, when `management_preview.credential`
 requests a fresh key, include `management_credential` only in the individual
-REST or WebSocket approval. The review contains the field label. The key
+REST or WebSocket approval. Resolve the other calls in that pause first
+(`409` if another call is pending). The review contains the field label. The key
 is excluded from model input, pause state and operation records. A rejected
 or stale change cannot update the saved key. See the
 [operator guide](../howto/workbench-management.md) for manual steps.
@@ -192,8 +204,10 @@ decisions. In static-token mode all clients share a single identity.
 Tool output contains only the outcome and ID of a successful write.
 
 The server claims the exact pause and records the decision together.
-Approval binds the actor, conversation, agent, run, call, input and
-dependency versions. The transaction repeats the checks and stores
+Approval binds the actor, conversation, agent, run, call, full preview,
+input and dependency versions. A repeated pause for a sibling preserves the
+original review time. A shorter approval lifetime applies at decision time.
+Increasing or disabling the limit cannot extend a saved deadline. The transaction repeats the checks and stores
 a unique receipt and audit entry. Expiry and cancellation end outstanding
 operations without overwriting any committed sibling. A conflict requires
 a fresh proposal.
@@ -1450,6 +1464,12 @@ private with an empty `agent_config_id` and a new version. Affected
 connections lose their agent binding and are disabled. Removing admin
 access from the connection owner or disabling that user also disables
 their connections. Restoring eligibility never automatically enables them.
+A rejected first verification due to team policy or suspension disables
+that version too. Every reconnect checks the installation before contacting
+Slack. Changes to shared provider ownership, destination, type, authentication
+mode or withdrawal revoke its member IM grant and advance the site policy
+version if the provider was selected. Model guardrail requests, including
+native decisions, use the member's shared provider budget.
 
 `POST /manifest` and `GET /accounts/{id}/manifest` return credential-free
 manifests. A manifest requires a description. The preview accepts only

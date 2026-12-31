@@ -110,8 +110,34 @@ func installationAccess(ctx context.Context, db bun.IDB, a *IMAccount) error {
 	return nil
 }
 
+func requireIMAdmin(ctx context.Context, tx bun.Tx, id string) error {
+	var u User
+	if !IsID(id) || shareRow(ctx, tx, &u, "id=?", id) != nil || !activeOwner(&u) || u.Role != RoleAdmin {
+		return ErrIMAccess
+	}
+	return nil
+}
+
+// A shared provider grant belongs to the owner and route that the admin reviewed.
+func revokeIMProvider(ctx context.Context, tx bun.Tx, id string) error {
+	var p IMSitePolicy
+	if err := lockRow(ctx, tx, &p, "id=?", 1); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	if !slices.Contains(p.Providers, id) {
+		return nil
+	}
+	p.Providers = slices.DeleteFunc(p.Providers, func(v string) bool { return v == id })
+	p.Version++
+	_, err := tx.NewUpdate().Model(&p).Column("providers", "version").WherePK().Exec(ctx)
+	return err
+}
+
 // SetPolicy fences already verified installations that no longer qualify.
-func (s *IMStore) SetPolicy(ctx context.Context, p IMSitePolicy) ([]string, error) {
+func (s *IMStore) SetPolicy(ctx context.Context, admin string, p IMSitePolicy) ([]string, error) {
 	if p.Hours < 1 || p.Hours > 8760 || p.Limit < 0 || p.Limit > 100000000 || len(p.Providers) > 0 && p.Limit == 0 {
 		return nil, ErrIMAccess
 	}
@@ -122,6 +148,9 @@ func (s *IMStore) SetPolicy(ctx context.Context, p IMSitePolicy) ([]string, erro
 	}
 	var stopped []string
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := requireIMAdmin(ctx, tx, admin); err != nil {
+			return err
+		}
 		for _, id := range p.Providers {
 			var pv Provider
 			if !IsID(id) || shareRow(ctx, tx, &pv, "id=?", id) != nil || pv.Scope != ScopeGlobal {
@@ -147,10 +176,14 @@ func (s *IMStore) SetPolicy(ctx context.Context, p IMSitePolicy) ([]string, erro
 			return ErrIMConflict
 		}
 		var accounts []IMAccount
-		if err := rowLock(tx.NewSelect().Model(&accounts).Where("enabled"), "UPDATE").Scan(ctx); err != nil {
+		// An owner can be enabling a disabled row against the previous policy.
+		if err := rowLock(tx.NewSelect().Model(&accounts).Column("id", "owner_id", "enabled", "team_id", "app_id").Order("id"), "UPDATE").Scan(ctx); err != nil {
 			return err
 		}
 		for _, a := range accounts {
+			if !a.Enabled {
+				continue
+			}
 			err := installationAccess(ctx, tx, &a)
 			if errors.Is(err, ErrIMAccess) {
 				if err := disableConnection(ctx, tx, a.ID); err != nil {
@@ -176,9 +209,6 @@ func (s *IMStore) ReserveProvider(ctx context.Context, owner string, pv Provider
 		if !activeOwner(&u) {
 			return ErrIMAccess
 		}
-		if u.Role == RoleAdmin {
-			return nil
-		}
 		var current Provider
 		if err := shareRow(ctx, tx, &current, "id=?", pv.ID); err != nil {
 			return err
@@ -189,11 +219,17 @@ func (s *IMStore) ReserveProvider(ctx context.Context, owner string, pv Provider
 		if current.Scope == ScopePrivate && current.OwnerID == owner {
 			return nil
 		}
-		p, err := imPolicy(ctx, tx)
-		if err != nil {
+		if current.Scope != ScopeGlobal {
+			return ErrIMAccess
+		}
+		if u.Role == RoleAdmin {
+			return nil
+		}
+		var p IMSitePolicy
+		if err := shareRow(ctx, tx, &p, "id=?", 1); err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		}
-		if current.Scope != ScopeGlobal || !slices.Contains(p.Providers, pv.ID) || p.Limit <= 0 {
+		if !slices.Contains(p.Providers, pv.ID) || p.Limit <= 0 {
 			return fmt.Errorf("%w: shared provider is not enabled for member bots", ErrIMAccess)
 		}
 		b := imBudget{OwnerID: owner, Started: time.Now().Unix(), Used: 1}
@@ -213,14 +249,17 @@ func (s *IMStore) ReserveProvider(ctx context.Context, owner string, pv Provider
 }
 
 // Intervene pins an administrator's decision to the reviewed record.
-func (s *IMStore) Intervene(ctx context.Context, id string, version int, action string) error {
+func (s *IMStore) Intervene(ctx context.Context, admin, id string, version int, action string) error {
 	if !IsID(id) || version < 1 {
 		return ErrIMConflict
 	}
 	if action == "release" {
-		return s.removeConnection(ctx, id, "", version, true)
+		return s.removeConnection(ctx, id, admin, version, true)
 	}
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := requireIMAdmin(ctx, tx, admin); err != nil {
+			return err
+		}
 		if action == "lift" {
 			res, err := tx.NewDelete().Model((*IMSuspension)(nil)).Where("account_id=? AND version=?", id, version).Exec(ctx)
 			if err != nil {

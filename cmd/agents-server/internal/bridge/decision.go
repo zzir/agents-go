@@ -126,6 +126,9 @@ func (d *AgentDeps) decide(ctx context.Context, testID string, q reviewQuestion)
 	}
 	result.Native = ac.IsDecision()
 	if result.Native {
+		if check := providerCheck(ctx, d, pv); check != nil && check(ctx) != nil {
+			return result, ErrSystemUnavailable
+		}
 		q = q.forNativeModel(pv.Type, ac.Model)
 		result.Decision, err = providers.Decide(ctx, pv, ac.Model, q.nativeInput, q.instructions, q.choices)
 		if err != nil {

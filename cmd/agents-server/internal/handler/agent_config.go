@@ -325,14 +325,13 @@ func (h *AgentConfigHandler) Delete(c *gin.Context) error {
 //	@Security	BearerAuth
 //	@Router		/agents/{id}/scope [post]
 func (h *AgentConfigHandler) SetScope(c *gin.Context) error {
-	// A promote re-runs the reference validation as the target scope; the store
-	// re-checks the provider leg inside its transaction (a racing demote).
+	// The store rechecks ownership and references after the handler's validation.
 	return setScope(c, h.store.CrudStore, "agent", agentScope,
 		func(ac *store.AgentConfig, target string) error {
 			ac.Scope = target
 			return h.validateAgentConfig(c, ac)
 		},
-		func(ctx context.Context, id, scope, _ string) error { return h.store.SetScope(ctx, id, scope) })
+		h.store.SetScope)
 }
 
 // SetOwner transfers the agent to another account (admin).

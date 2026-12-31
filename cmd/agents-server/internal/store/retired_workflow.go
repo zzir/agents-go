@@ -13,7 +13,7 @@ import (
 func retireAuthoring(ctx context.Context, db *bun.DB) error {
 	return db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		var rows []struct{ ID, Behavior string }
-		if err := rowLock(tx.NewSelect().Table("agent_configs").Column("id", "behavior").Where("behavior LIKE ?", "%workflow_authoring%"), "UPDATE").Scan(ctx, &rows); err != nil {
+		if err := rowLock(tx.NewSelect().Table("agent_configs").Column("id", "behavior").Where("LOWER(behavior) LIKE ?", "%workflow_authoring%"), "UPDATE").Scan(ctx, &rows); err != nil {
 			return err
 		}
 		for _, r := range rows {
@@ -21,7 +21,11 @@ func retireAuthoring(ctx context.Context, db *bun.DB) error {
 			if err := json.Unmarshal([]byte(r.Behavior), &raw); err != nil {
 				return err
 			}
-			delete(raw, "workflow_authoring")
+			for key := range raw {
+				if strings.EqualFold(key, "workflow_authoring") {
+					delete(raw, key)
+				}
+			}
 			clean, err := json.Marshal(raw)
 			if err != nil {
 				return err

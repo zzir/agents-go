@@ -134,7 +134,7 @@ func TestIMRunScopesAndLocalIntent(t *testing.T) {
 	m, srv := newRecordingModel(t, func(int, []byte) []any { return sayOutput("done") })
 	r, _, _, cfgs := newTaskTestRunner(t)
 	ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "a", Model: "gpt-test", ProviderID: testProvider(t, r.db, "endpoint", "k", srv.URL),
-		Handoffs: store.StringList{store.NewID()}, Behavior: store.BehaviorGroup{BackgroundCommands: true, Subagents: true},
+		Handoffs: store.StringList{mkAgent(t, cfgs, "other")}, Behavior: store.BehaviorGroup{BackgroundCommands: true, Subagents: true},
 		Memory: store.MemoryGroup{UserWrite: true}, Compaction: store.CompactionGroup{Enabled: true, Mode: store.CompactionModeReset}}
 	if err := cfgs.Create(ctx, ac); err != nil {
 		t.Fatal(err)

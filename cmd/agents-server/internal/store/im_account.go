@@ -145,6 +145,23 @@ func (a *IMAccount) openTokens() error {
 
 // Credentials opens the two tokens only for the current connection.
 func (s *IMStore) Credentials(ctx context.Context, id string, version int) (*IMAccount, error) {
+	a, err := s.connectionAccount(ctx, id, version)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.openTokens(); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// ConnectionAccess checks the current installation before each socket attempt.
+func (s *IMStore) ConnectionAccess(ctx context.Context, id string, version int) error {
+	_, err := s.connectionAccount(ctx, id, version)
+	return err
+}
+
+func (s *IMStore) connectionAccount(ctx context.Context, id string, version int) (*IMAccount, error) {
 	a, err := s.GetAccount(ctx, id)
 	if err != nil {
 		return nil, err
@@ -153,9 +170,6 @@ func (s *IMStore) Credentials(ctx context.Context, id string, version int) (*IMA
 		return nil, ErrIMAccess
 	}
 	if err := installationAccess(ctx, s.db, a); err != nil {
-		return nil, err
-	}
-	if err := a.openTokens(); err != nil {
 		return nil, err
 	}
 	return a, nil
@@ -213,7 +227,12 @@ func (s *IMStore) checkAccount(ctx context.Context, id string, version int) (*IM
 }
 
 func allowsIMAgent(owner string, agent *AgentConfig) bool {
-	return agent.Behavior.Purpose == "" && Visible(agent.Scope, agent.OwnerID, owner, false) && (agent.Memory.Tools || (agent.Compaction.Enabled && agent.Compaction.ResetMode()))
+	return agent.SupportsIM() && Visible(agent.Scope, agent.OwnerID, owner, false)
+}
+
+// SupportsIM reports whether an agent can retain Slack bindings.
+func (agent *AgentConfig) SupportsIM() bool {
+	return agent.Behavior.Purpose == "" && (agent.Memory.Tools || (agent.Compaction.Enabled && agent.Compaction.ResetMode()))
 }
 
 // ValidAccess admits only the explicit member and workspace policies.
@@ -414,21 +433,32 @@ func (s *IMStore) Verify(ctx context.Context, a *IMAccount) error {
 	if a.TeamID == "" || a.AppID == "" || a.BotID == "" || a.BotUserID == "" {
 		return ErrIMAccess
 	}
-	row, err := s.GetAccount(ctx, a.ID)
+	denied := false
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		var row IMAccount
+		if err := lockRow(ctx, tx, &row, "id=?", a.ID); err != nil {
+			return err
+		}
+		if !row.Enabled || row.Version != a.Version || row.AppID != "" && (row.TeamID != a.TeamID || row.AppID != a.AppID || row.BotID != a.BotID || row.BotUserID != a.BotUserID) {
+			return ErrIMAccess
+		}
+		row.TeamID, row.AppID = a.TeamID, a.AppID
+		if err := installationAccess(ctx, tx, &row); err != nil {
+			if !errors.Is(err, ErrIMAccess) {
+				return err
+			}
+			// Commit the fence before reporting a denied first installation.
+			denied = true
+			return disableConnection(ctx, tx, row.ID)
+		}
+		row.Verified, row.BotID, row.BotUserID = true, a.BotID, a.BotUserID
+		_, err := tx.NewUpdate().Model(&row).Column("verified", "team_id", "app_id", "bot_id", "bot_user_id").WherePK().Exec(ctx)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	row.TeamID, row.AppID = a.TeamID, a.AppID
-	if err := installationAccess(ctx, s.db, row); err != nil {
-		return err
-	}
-	res, err := s.db.NewUpdate().Model(a).Set("verified = TRUE").Set("team_id = ?", a.TeamID).Set("app_id = ?", a.AppID).Set("bot_id = ?", a.BotID).Set("bot_user_id = ?", a.BotUserID).
-		Where("id = ? AND version = ? AND enabled = TRUE", a.ID, a.Version).
-		Where("(app_id = '' OR (app_id = ? AND team_id = ? AND bot_id = ? AND bot_user_id = ?))", a.AppID, a.TeamID, a.BotID, a.BotUserID).Exec(ctx)
-	if err != nil {
-		return err
-	}
-	if err := requireRows(res); err != nil {
+	if denied {
 		return ErrIMAccess
 	}
 	a.Verified = true

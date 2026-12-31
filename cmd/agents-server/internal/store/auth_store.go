@@ -127,6 +127,12 @@ type UserPatch struct {
 // (ErrLastAdmin; the local account does not count). ErrNotFound when absent.
 func (s *UserStore) Patch(ctx context.Context, id string, p UserPatch) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		// Serialize checks on different rows before either administrator is locked.
+		if p.Disabled != nil && *p.Disabled || p.Role != nil && *p.Role != RoleAdmin {
+			if err := lockAdminCount(ctx, tx); err != nil {
+				return err
+			}
+		}
 		u := new(User)
 		if err := rowLock(tx.NewSelect().Model(u).Where("id = ?", id), "UPDATE").Scan(ctx); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -261,12 +267,8 @@ func userForIdentity(ctx context.Context, tx bun.Tx, id OAuthIdentity, email str
 	case errors.Is(err, sql.ErrNoRows):
 		u = &User{Email: email, Role: RoleMember}
 		if firstIsAdmin {
-			// The count is serialized by an advisory lock on PostgreSQL (two
-			// first logins).
-			if tx.Dialect().Name() == dialect.PG {
-				if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(?)", firstAccountLock); err != nil {
-					return nil, err
-				}
+			if err := lockAdminCount(ctx, tx); err != nil {
+				return nil, err
 			}
 			n, cerr := tx.NewSelect().Model((*User)(nil)).Where("id != ?", LocalUserID).Count(ctx)
 			if cerr != nil {
@@ -289,8 +291,14 @@ func userForIdentity(ctx context.Context, tx bun.Tx, id OAuthIdentity, email str
 	return u, nil
 }
 
-// firstAccountLock keys the advisory lock that serializes "is this the first
-// account" on PostgreSQL.
+func lockAdminCount(ctx context.Context, tx bun.Tx) error {
+	if tx.Dialect().Name() != dialect.PG {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(?)", firstAccountLock)
+	return err
+}
+
 const firstAccountLock = 0x6167656e7473 // "agents"
 
 // AuthTokenStore persists session tokens and PATs, hashed.

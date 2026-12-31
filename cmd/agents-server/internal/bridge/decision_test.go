@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/zzir/agents-go/agents"
@@ -34,7 +35,9 @@ func testAdvisoryReview(t *testing.T, providerType, model string) {
 	if _, err := r.Deps.Users.EnsureLocalUser(ctx); err != nil {
 		t.Fatal(err)
 	}
+	var requests atomic.Int32
 	reviewer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		requests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		if providerType == providers.TypeSystemOne {
 			var body struct {
@@ -104,6 +107,24 @@ func testAdvisoryReview(t *testing.T, providerType, model string) {
 	}
 	if u := totals["guardrail"]; u.Requests != 1 || u.Unavailable != 1 || u.InputTokens != 31 || u.MissingInput != 0 || u.MissingOutput != 0 {
 		t.Fatalf("guardrail totals %+v", u)
+	}
+	member := &store.User{Role: store.RoleMember, Email: "member@example.test"}
+	if _, err := r.db.NewInsert().Model(member).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	count := requests.Load()
+	payload := agents.GuardrailPayload{Stage: agents.StageOutput, Output: "text"}
+	if _, err := r.Deps.reviewGuardrail(withIMOwner(ctx, member.ID), "policy", payload); !errors.Is(err, errReviewUnavailable) || requests.Load() != count {
+		t.Fatal("unapproved reviewer contacted", err)
+	}
+	if _, err := r.Deps.IM.SetPolicy(ctx, store.LocalUserID, store.IMSitePolicy{Providers: store.StringList{pv.ID}, Hours: 1, Limit: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		_, _ = r.Deps.reviewGuardrail(withIMOwner(ctx, member.ID), "policy", payload)
+	}
+	if requests.Load() != count+1 {
+		t.Fatal("native reviews skipped the member budget")
 	}
 }
 

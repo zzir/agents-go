@@ -73,7 +73,14 @@ func (q query) list(in List) (any, error) {
 	case "mcp":
 		stmt = stmt.Model((*store.McpServerConfig)(nil))
 	case "skills":
-		stmt = stmt.Model((*store.Skill)(nil))
+		var skills []store.Skill
+		if err := q.tx.NewSelect().Model(&skills).Column("id", "name", "repo_label", "scope").Where("(owner_id=? OR scope=?)", q.actor.ID, store.ScopeGlobal).Scan(q.ctx); err != nil {
+			return nil, err
+		}
+		for _, skill := range skills {
+			rows = append(rows, summary{skill.ID, skill.QualifiedName(), skill.Scope})
+		}
+		stmt = nil
 	case "guardrails":
 		defs, err := guardrails.NewResolver(store.NewGuardrailStore(q.tx)).List(q.ctx)
 		if err != nil {
@@ -94,7 +101,7 @@ func (q query) list(in List) (any, error) {
 	default:
 		return nil, ErrInvalid
 	}
-	if !authz.Site(in.Resource) && in.Resource != "im_connections" {
+	if stmt != nil && !authz.Site(in.Resource) && in.Resource != "im_connections" {
 		stmt = stmt.Column("scope").Where("(owner_id=? OR scope=?)", q.actor.ID, store.ScopeGlobal)
 	}
 	if stmt != nil {

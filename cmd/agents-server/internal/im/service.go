@@ -348,7 +348,17 @@ func (s *Service) broadcastChanged(ctx context.Context, id, sid, tickID string) 
 func (s *Service) connect(ctx context.Context, c *connection) {
 	delay := time.Second
 	for ctx.Err() == nil {
-		socket, err := c.client.Connect(ctx)
+		var socket *slack.Socket
+		err := s.db.ConnectionAccess(ctx, c.account.ID, c.account.Version)
+		if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) {
+			if err := s.db.DisableVersion(ctx, c.account.ID, c.account.Version); err == nil {
+				s.setStatus(c, "error", "access_revoked")
+				return
+			}
+		}
+		if err == nil {
+			socket, err = c.client.Connect(ctx)
+		}
 		if err == nil {
 			a := c.account
 			i := socket.Identity

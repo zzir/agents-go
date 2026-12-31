@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
@@ -48,7 +49,10 @@ func TestPGManagementOperations(t *testing.T) {
 	t.Run("recovery", TestRecovery)
 	t.Run("workflow", TestFrozenChange)
 	t.Run("resources", TestResources)
+	t.Run("dependencies", TestTransitiveManagementDependencies)
+	t.Run("member", TestMemberResources)
 	t.Run("queries", TestProjection)
+	t.Run("discovery", TestManagementDiscoveryBoundaries)
 	t.Run("sandbox", TestSandboxReview)
 	t.Run("slack grants", TestWorkflowGrant)
 	t.Run("demotion", TestManagementDemotion)
@@ -66,9 +70,33 @@ func approve(t *testing.T, s Services, b *store.ManagementBinding, r *Review) st
 	return run
 }
 
+func TestSiblingCannotRefreshDeadline(t *testing.T) {
+	var review Review
+	first := time.Now().UTC()
+	review.LimitDeadline(first, time.Minute)
+	raw, err := json.Marshal(review)
+	var resumed Review
+	if err != nil || json.Unmarshal(raw, &resumed) != nil {
+		t.Fatal("review serialization failed")
+	}
+	resumed.LimitDeadline(first.Add(45*time.Second), time.Hour)
+	resumed.LimitDeadline(first.Add(time.Minute), 0)
+	if !resumed.Deadline.Equal(first.Add(time.Minute)) {
+		t.Fatal("extended deadline", resumed.Deadline)
+	}
+	resumed.LimitDeadline(first.Add(time.Minute), 30*time.Second)
+	if !resumed.Deadline.Equal(first.Add(30 * time.Second)) {
+		t.Fatal("shorter deadline ignored")
+	}
+}
+
 func TestRecovery(t *testing.T) {
 	ctx := t.Context()
-	s, b, a := fixture(t, authz.Grants{Workflows: []authz.Action{authz.Create}})
+	s, b, _ := fixture(t, authz.Grants{Workflows: []authz.Action{authz.Create}})
+	a := &store.AgentConfig{Name: "step", Scope: store.ScopeGlobal, OwnerID: b.Owner, Model: "local"}
+	if err := store.NewAgentConfigStore(s.DB).Create(ctx, a); err != nil {
+		t.Fatal(err)
+	}
 	args := fmt.Sprintf(`{"operation":"create","config":{"name":"w","description":"one","steps":[{"agent_config_id":"%s","prompt":"start"}]}}`, a.ID)
 	review, err := s.Preview(ctx, b, "workflows", "configure_workflow", args)
 	if err != nil {
@@ -89,6 +117,11 @@ func TestRecovery(t *testing.T) {
 	if _, err := s.Commit(ctx, b, run, "different-call", review); err == nil {
 		t.Fatal("wrong sibling accepted")
 	}
+	altered := *review
+	altered.Preview.Scope = "site"
+	if _, err := s.Commit(ctx, b, run, "call", &altered); err == nil {
+		t.Fatal("committed a different preview")
+	}
 	for range 2 {
 		got, err := s.Commit(ctx, b, run, "call", review)
 		if err != nil || got.ID == "" {
@@ -107,7 +140,53 @@ func TestRecovery(t *testing.T) {
 	if _, err := s.Query(ctx, b, "workbench_list", `{"resource":"workflows"}`); err == nil {
 		t.Fatal("write implies list")
 	}
+	if err := store.NewWorkflowStore(s.DB).SetScope(ctx, review.Preview.ID, store.ScopeGlobal, b.Owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Commit(ctx, b, run, "call", review); err == nil {
+		t.Fatal("receipt returned for a published target")
+	}
 }
+func TestManagementDiscoveryBoundaries(t *testing.T) {
+	ctx := t.Context()
+	s, b, a := fixture(t, authz.Grants{Providers: []authz.Action{authz.Read}, Agents: []authz.Action{authz.List}})
+	st := store.NewStores(s.DB)
+	if all, err := st.Sessions.List(ctx, store.EveryOwner); err != nil || len(all) > 0 {
+		t.Fatal("admin list exposed a protected session", err)
+	}
+	for _, page := range []store.SessionPage{{}, {Query: "test"}, {IDs: []string{b.SessionID}}} {
+		rows, err := st.Sessions.ListPage(ctx, store.EveryOwner, page)
+		if err != nil || len(rows) != 0 {
+			t.Fatal("protected session in cross-owner search", len(rows), err)
+		}
+		rows, err = st.Sessions.ListPage(ctx, b.Owner, page)
+		if err != nil || len(rows) != 1 {
+			t.Fatal("missing owner session", err)
+		}
+	}
+	if _, err := st.Sessions.ListPage(ctx, store.EveryOwner, store.SessionPage{Before: b.SessionID}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("protected cursor", err)
+	}
+	for _, tc := range []struct {
+		tool, args string
+		ok         bool
+	}{
+		{"workbench_list", `{"resource":"providers"}`, false},
+		{"workbench_get", fmt.Sprintf(`{"resource":"providers","id":"%s"}`, a.ProviderID), true},
+		{"workbench_list", `{"resource":"agents"}`, true},
+		{"workbench_get", fmt.Sprintf(`{"resource":"agents","id":"%s"}`, a.ID), false},
+		{"workbench_inspect", fmt.Sprintf(`{"resource":"agents","id":"%s"}`, a.ID), false},
+	} {
+		data, err := s.Query(ctx, b, tc.tool, tc.args)
+		if (err == nil) != tc.ok || strings.Contains(data, "sentinel-secret") {
+			t.Fatal(tc.tool, tc.args, err)
+		}
+	}
+	if err := st.Sessions.Delete(ctx, b.SessionID); err != nil || store.Protected(ctx, s.DB, b.SessionID) {
+		t.Fatal("orphaned marker", err)
+	}
+}
+
 func TestManagementDemotion(t *testing.T) {
 	ctx := t.Context()
 	s, b, a := fixture(t, everyGrant())
@@ -153,13 +232,26 @@ func TestConcurrentDecision(t *testing.T) {
 	}
 	rev.ApprovalID = store.NewID()
 	st := store.NewStores(s.DB)
-	p := &store.PendingApproval{SessionID: b.SessionID, AgentConfigID: b.Agent, RunID: store.NewID(), State: "{}"}
+	calls, err := json.Marshal([]store.PendingToolCall{{ToolCallID: "call", ToolName: rev.Tool, Arguments: args, ApprovalID: rev.ApprovalID, ManagementPreview: &rev.Preview}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &store.PendingApproval{SessionID: b.SessionID, AgentConfigID: b.Agent, RunID: store.NewID(), State: "{}", ToolCalls: calls}
 	if err := st.PendingApprovals.Save(ctx, p); err != nil {
 		t.Fatal(err)
 	}
 	p, err = st.PendingApprovals.Get(ctx, p.RunID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	mismatch := rev.Operation(b, p.RunID, "wrong", true)
+	if err := st.PendingApprovals.Decide(ctx, p, mismatch); !errors.Is(err, store.ErrManagementAccess) {
+		t.Fatal("decision claimed another call", err)
+	}
+	different := *p
+	different.State = `{"changed":true}`
+	if err := st.PendingApprovals.Decide(ctx, &different, rev.Operation(b, p.RunID, "call", true)); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("stale state claimed a pause", err)
 	}
 	claim := make(chan error, 2)
 	for range 2 {
@@ -297,6 +389,15 @@ func TestFrozenChange(t *testing.T) {
 	cur, err := workflows.Get(ctx, wf.ID)
 	if err != nil || cur.Name != "renamed" || cur.Description != "changed" || cur.Steps[0].ID != "entry" {
 		t.Fatal(cur, err)
+	}
+	rename := fmt.Sprintf(`{"operation":"update","id":"%s","changes":{"steps":[{"name":"new name","agent_config_id":"%s","prompt":"continue"}]}}`, wf.ID, a.ID)
+	if _, err := s.Preview(ctx, b, "workflows", "configure_workflow", rename); err == nil {
+		t.Fatal("implicit step replacement")
+	}
+	apply(t, s, b, "configure_workflow", strings.Replace(rename, `"name":"new name"`, `"name":"new name","id":"entry"`, 1))
+	cur, err = workflows.Get(ctx, wf.ID)
+	if err != nil || cur.Steps[0].ID != "entry" || cur.Steps[0].Name != "new name" {
+		t.Fatal("lost stable step", err)
 	}
 	cfg := store.NewAgentConfigStore(s.DB)
 	original := a.Behavior.Management

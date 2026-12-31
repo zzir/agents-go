@@ -478,6 +478,12 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// The session THIS run writes: a task's is its own, not the parent's the
 	// run context names (trustSessionID).
 	built.runSessionID = sessionID
+	// Secondary requests, including guardrail checks on resume, use the same authority.
+	if built.management != nil {
+		ctx = context.WithValue(ctx, managementRoute{}, built.management.Binding)
+	} else if im != nil {
+		ctx = withIMOwner(ctx, im.account.OwnerID)
+	}
 	freshChat := spec.fresh && task == nil && im == nil
 	if freshChat && spec.input.Direct {
 		built.selectSkill(spec.input.Text)

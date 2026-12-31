@@ -7871,7 +7871,8 @@ paths:
         previous page) continues after it. q matches the name, first user message,
         IM agent or place, case-insensitively. Without limit the whole list is returned.
       parameters:
-      - description: Every owner's non-IM sessions (admin only)
+      - description: Every owner's ordinary chat sessions, excluding IM and protected
+          management chats (admin only)
         in: query
         name: all
         schema:

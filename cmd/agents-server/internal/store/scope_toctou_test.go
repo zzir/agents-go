@@ -68,6 +68,34 @@ func TestFindBySourceAndRepoGroupAreOwnerExact(t *testing.T) {
 	}
 }
 
+func TestWithdrawalRechecksOwner(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	id := ids(t)
+	seedUsers(t, db, id("alice"), id("bob"))
+	st := NewStores(db)
+	ac := &AgentConfig{Name: "shared", Scope: ScopeGlobal, OwnerID: id("alice")}
+	pv := &Provider{Name: "shared", Scope: ScopeGlobal, OwnerID: id("alice")}
+	if err := st.AgentConfigs.Create(ctx, ac); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Providers.Create(ctx, pv); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AgentConfigs.TransferOwner(ctx, ac.ID, id("bob")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Providers.TransferOwner(ctx, pv.ID, id("bob")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AgentConfigs.SetScope(ctx, ac.ID, ScopePrivate, id("alice")); !errors.Is(err, ErrOwnershipChanged) {
+		t.Fatal("former owner withdrew agent", err)
+	}
+	if _, err := st.Providers.DemoteToPrivate(ctx, pv.ID, id("alice")); !errors.Is(err, ErrOwnershipChanged) {
+		t.Fatal("former owner withdrew provider", err)
+	}
+}
+
 // A transfer re-checks the leg that spends a credential AS THE NEW OWNER: an
 // agent handed to somebody who cannot see its provider would answer 204 and
 // then fail every run (decisions §5.29).

@@ -6,6 +6,13 @@ import (
 	"github.com/uptrace/bun"
 )
 
+// Built-in rules have stable names and no database row to lock.
+const (
+	BuiltinContentFilter = "content_filter"
+	BuiltinMaxInput      = "max_input_length"
+	BuiltinMaxOutput     = "max_output_length"
+)
+
 // GuardrailStore manages guardrail definitions.
 type GuardrailStore struct {
 	*CrudStore[Guardrail]

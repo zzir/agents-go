@@ -23,6 +23,9 @@ type managementRoute struct{}
 type decisionActor struct{}
 type managementCredential struct{}
 
+// ErrCredentialOrder prevents dropping an ephemeral key while another call is pending.
+var ErrCredentialOrder = errors.New("resolve other pending calls first. Request changes needing separate credentials in separate turns")
+
 // WithManagementCredential carries a one-time owner input outside model and pause state.
 func WithManagementCredential(ctx context.Context, value string) context.Context {
 	return context.WithValue(ctx, managementCredential{}, value)
@@ -114,6 +117,9 @@ func (r *Runner) attachManagement(ctx context.Context, b *BuildResult, m *manage
 func (r *Runner) managementDecision(ctx context.Context, p *store.PendingApproval, d approvalDecision, m *management.Run) (*store.ManagementOperation, error) {
 	call := d.im.Call
 	if !management.Writer(call.ToolName) {
+		if call.ManagementPreview != nil || m != nil && m.Reviews[call.ToolCallID] != nil {
+			return nil, store.ErrManagementAccess
+		}
 		return nil, nil
 	}
 	u, _ := ctx.Value(decisionActor{}).(protocol.UserInfo)
@@ -121,10 +127,13 @@ func (r *Runner) managementDecision(ctx context.Context, p *store.PendingApprova
 		return nil, store.ErrManagementAccess
 	}
 	rev := m.Reviews[call.ToolCallID]
-	if rev == nil || rev.Args != call.Arguments || rev.Tool != call.ToolName || rev.ApprovalID == "" || rev.ApprovalID != call.ApprovalID || call.ManagementPreview == nil || rev.Preview.ID != call.ManagementPreview.ID {
+	if !rev.Valid(m.Binding) || rev.Args != call.Arguments || rev.Tool != call.ToolName || rev.ApprovalID != call.ApprovalID || !reflect.DeepEqual(call.ManagementPreview, &rev.Preview) {
 		return nil, store.ErrManagementAccess
 	}
 	if d.im.Approve && rev.Preview.Credential != "" {
+		if len(p.ParsedToolCalls()) != 1 {
+			return nil, ErrCredentialOrder
+		}
 		secret, _ := ctx.Value(managementCredential{}).(string)
 		if secret == "" || len(secret) > 8192 || secret == "********" {
 			return nil, store.ErrManagementAccess
@@ -132,20 +141,25 @@ func (r *Runner) managementDecision(ctx context.Context, p *store.PendingApprova
 		rev.Credential = secret
 	}
 	if ttl := r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes); ttl > 0 {
-		rev.Deadline = p.CreatedAt.Add(time.Duration(ttl) * time.Minute)
-		if !time.Now().Before(rev.Deadline) {
-			r.abandonApproval(ctx, p, "expired")
-			return nil, store.ErrNotFound
-		}
+		rev.LimitDeadline(p.CreatedAt, time.Duration(ttl)*time.Minute)
+	}
+	if !rev.Deadline.IsZero() && !time.Now().Before(rev.Deadline) {
+		r.abandonApproval(ctx, p, "expired")
+		return nil, store.ErrNotFound
 	}
 	return rev.Operation(m.Binding, p.RunID, call.ToolCallID, d.im.Approve), nil
 }
 
-func (b *BuildResult) saveManagement(state *agents.RunState, items []*agents.ToolApprovalItem, approvalID string) error {
+func (b *BuildResult) saveManagement(state *agents.RunState, items []*agents.ToolApprovalItem, approvalID string, created *time.Time, ttl time.Duration) error {
 	if b.management == nil {
 		return nil
 	}
+	seen := map[string]bool{}
 	for _, item := range items {
+		if seen[item.CallID] {
+			return store.ErrManagementAccess
+		}
+		seen[item.CallID] = true
 		if !management.Writer(item.ToolName) {
 			continue
 		}
@@ -154,6 +168,10 @@ func (b *BuildResult) saveManagement(state *agents.RunState, items []*agents.Too
 			return store.ErrManagementAccess
 		}
 		rev.ApprovalID = approvalID
+		rev.LimitDeadline(*created, ttl)
+		if rev.PausedAt.Before(*created) {
+			*created = rev.PausedAt
+		}
 	}
 	raw, err := json.Marshal(b.management)
 	if err != nil {

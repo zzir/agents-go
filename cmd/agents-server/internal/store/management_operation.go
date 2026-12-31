@@ -46,6 +46,14 @@ func (s *PendingApprovalStore) Decide(ctx context.Context, p *PendingApproval, o
 		if err := claimPending(ctx, tx, p); err != nil {
 			return err
 		}
+		call, err := p.findCall(op.CallID)
+		if err != nil || call.ApprovalID == "" || call.ApprovalID != op.ApprovalID || op.Digest == "" || (op.Status != "approved" && op.Status != "rejected") {
+			return ErrManagementAccess
+		}
+		view := call.ManagementPreview
+		if view == nil || view.ID != op.ID || view.Action != op.Action || view.Resource != op.Resource || view.Target != op.Target {
+			return ErrManagementAccess
+		}
 		if op.SessionID != p.SessionID || op.RunID != p.RunID || op.Agent != p.AgentConfigID {
 			return ErrManagementAccess
 		}

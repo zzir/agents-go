@@ -90,7 +90,8 @@ func fileScope(id string) (store.MemoryScope, string, error) {
 func (c *change) file() error {
 	var patch File
 	if c.op != authz.Delete {
-		if decode(c.fields, &patch) != nil {
+		var values map[string]json.RawMessage
+		if decode(c.fields, &patch) != nil || json.Unmarshal(c.fields, &values) != nil || values["content"] == nil || c.op == authz.Update && values["path"] != nil {
 			return ErrInvalid
 		}
 		if c.op == authz.Create {

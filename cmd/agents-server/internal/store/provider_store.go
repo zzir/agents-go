@@ -68,6 +68,13 @@ func (s *ProviderStore) Create(ctx context.Context, p *Provider) error { return 
 // SetScope moves the provider between global and private; expectOwner is the
 // owner the caller authorized against.
 func (s *ProviderStore) SetScope(ctx context.Context, id, scope, expectOwner string) error {
+	if scope == ScopePrivate {
+		n, err := s.DemoteToPrivate(ctx, id, expectOwner)
+		if n > 0 && err == nil {
+			return ErrReferenced
+		}
+		return err
+	}
 	return setScopeOf(ctx, s.CrudStore, id, scope, expectOwner)
 }
 
@@ -83,7 +90,17 @@ func (s *ProviderStore) Update(ctx context.Context, id string, p *Provider, prep
 		p.ChatGPTToken = ""
 	}
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := s.updateFrom(ctx, tx, id, p, prepare, keep...); err != nil {
+		if err := s.updateFrom(ctx, tx, id, p, func(prev *Provider) error {
+			if prepare != nil {
+				if err := prepare(prev); err != nil {
+					return err
+				}
+			}
+			if prev.Scope == ScopeGlobal && (prev.Type != p.Type || prev.BaseURL != p.BaseURL || prev.AuthMode != p.AuthMode || prev.OwnerID != p.OwnerID || p.Scope != ScopeGlobal) {
+				return revokeIMProvider(ctx, tx, id)
+			}
+			return nil
+		}, keep...); err != nil {
 			return err
 		}
 		return revokeModelImages(ctx, tx, "provider_id", id)
@@ -127,6 +144,11 @@ func (s *ProviderStore) DeleteIfUnreferenced(ctx context.Context, id, expectOwne
 			refs = n
 			return err
 		}
+		if pv.Scope == ScopeGlobal {
+			if err := revokeIMProvider(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		_, err = tx.NewDelete().Model((*Provider)(nil)).Where("id = ?", id).Exec(ctx)
 		return err
 	})
@@ -155,12 +177,15 @@ func NormalizeProvider(p *Provider) error {
 
 // DemoteToPrivate flips the provider back to private unless agents would be
 // stranded, returning their count (non-zero = not flipped) — decisions §5.29.
-func (s *ProviderStore) DemoteToPrivate(ctx context.Context, id string) (int, error) {
+func (s *ProviderStore) DemoteToPrivate(ctx context.Context, id, expectOwner string) (int, error) {
 	var refs int
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		pv := new(Provider)
 		if err := lockRow(ctx, tx, pv, "id = ?", id); err != nil {
 			return err
+		}
+		if pv.OwnerID != expectOwner {
+			return ErrOwnershipChanged
 		}
 		if pv.Scope != ScopeGlobal {
 			return ErrSameScope // a second racing demote must not flip twice
@@ -172,6 +197,9 @@ func (s *ProviderStore) DemoteToPrivate(ctx context.Context, id string) (int, er
 		if n > 0 {
 			refs = n
 			return nil
+		}
+		if err := revokeIMProvider(ctx, tx, id); err != nil {
+			return err
 		}
 		res, err := tx.NewUpdate().Model((*Provider)(nil)).
 			Set("scope = ?", ScopePrivate).
@@ -217,6 +245,11 @@ func (s *ProviderStore) TransferOwner(ctx context.Context, id, newOwner string) 
 			if n > 0 {
 				refs = n
 				return nil
+			}
+		}
+		if pv.OwnerID != newOwner {
+			if err := revokeIMProvider(ctx, tx, id); err != nil {
+				return err
 			}
 		}
 		res, err := tx.NewUpdate().Model((*Provider)(nil)).

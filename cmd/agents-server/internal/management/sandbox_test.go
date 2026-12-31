@@ -63,6 +63,14 @@ func TestSandboxReview(t *testing.T) {
 	if err != nil || cur.RuntimeGen != ws.RuntimeGen {
 		t.Fatal("retired on prompt edit", err)
 	}
+	workspaceChanged := change(`{"docker":{"image":"alpine:3"}}`)
+	cur.Name = "different"
+	if _, err := store.NewWorkspaceStore(s.DB).Update(ctx, cur.ID, cur, cur.Revision, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Commit(ctx, b, approve(t, s, b, workspaceChanged), "call", workspaceChanged); err == nil {
+		t.Fatal("missed a changed workspace revision")
+	}
 	update := change(`{"docker":{"image":"alpine:3"}}`)
 	attempts := 0
 	s.Sync = func(context.Context, string, string) error {

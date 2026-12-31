@@ -159,6 +159,7 @@ func TestPGManagement(t *testing.T) {
 		t.Skip("PostgreSQL not configured")
 	}
 	t.Run("workflow", TestManagementWorkflow)
+	t.Run("siblings", TestManagementSiblingDecisions)
 	t.Run("discard", TestDiscardManagement)
 }
 
@@ -213,6 +214,75 @@ func TestDiscardManagement(t *testing.T) {
 	}
 }
 
+func TestManagementSiblingDecisions(t *testing.T) {
+	ctx := t.Context()
+	const key = "fake-credential-sibling"
+	model, srv := newRecordingModel(t, func(n int, _ []byte) []any {
+		if n == 1 {
+			return append(callOutput("sandbox", "configure_sandbox", `{"operation":"create","config":{"name":"external","type":"e2b","e2b":{"template_id":"workbench","auto_pause":true}}}`), callOutput("provider", "configure_provider", `{"operation":"create","config":{"name":"target","type":"chat_completions","base_url":"https://example.invalid"}}`)...)
+		}
+		return sayOutput("done")
+	})
+	r, sess, a := workflowToolsFixture(t, srv.URL)
+	if err := r.Deps.AgentConfigs.SetScope(ctx, a.ID, store.ScopePrivate, a.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	a.Scope = store.ScopePrivate
+	a.Skills = store.StringList{}
+	a.Behavior.Management = &authz.Grants{Enabled: true, Providers: []authz.Action{authz.Create}, Sandboxes: []authz.Action{authz.Create}}
+	if err := r.Deps.AgentConfigs.Update(ctx, a.ID, a, nil); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan *RunOutcome, 3)
+	finish := func(o *RunOutcome) { done <- o }
+	wait := func(pause bool) {
+		t.Helper()
+		select {
+		case o := <-done:
+			if o.Interrupted != pause || o.ErrCode != "" {
+				t.Fatal("unexpected segment", o.ErrCode, o.ErrMessage)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("no outcome")
+		}
+	}
+	run, err := r.StartRun(sess.ID, a.ID, "", RunInput{Direct: true, Text: "configure both"}, finish)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(true)
+	decide := func(id, secret string) (*store.PendingApproval, error) {
+		t.Helper()
+		p, call, err := r.Deps.PendingApprovals.FindCall(ctx, run, id)
+		if err != nil || call.ManagementPreview == nil || strings.Contains(p.State, key) {
+			t.Fatal("invalid saved pause", err)
+		}
+		owner := WithDecisionActor(ctx, protocol.UserInfo{ID: sess.OwnerID, Credential: "session"})
+		_, _, err = r.ResolveOwnedCall(WithManagementCredential(owner, secret), p, call, true, ApprovalOnce, "", finish)
+		return p, err
+	}
+	first, err := decide("sandbox", key)
+	if !errors.Is(err, ErrCredentialOrder) {
+		t.Fatal("lost a credential on a partial decision", err)
+	}
+	if _, err := decide("provider", ""); err != nil {
+		t.Fatal(err)
+	}
+	wait(true)
+	again, err := decide("sandbox", key)
+	if err != nil || !first.CreatedAt.Equal(again.CreatedAt) {
+		t.Fatal("sibling changed the expiry", err)
+	}
+	wait(false)
+	if strings.Contains(model.bodyOfCall(2), key) {
+		t.Fatal("credential reached the model")
+	}
+	n, err := r.db.NewSelect().Model((*store.ManagementOperation)(nil)).Where("run_id=? AND status='committed'", run).Count(ctx)
+	if err != nil || n != 2 {
+		t.Fatal("committed siblings", n, err)
+	}
+}
+
 func TestManagementWorkflow(t *testing.T) {
 	ctx := t.Context()
 	var actorID string
@@ -225,7 +295,7 @@ func TestManagementWorkflow(t *testing.T) {
 	defer srv.Close()
 	r, sess, a := workflowToolsFixture(t, srv.URL)
 	actorID = a.ID
-	if err := r.Deps.AgentConfigs.SetScope(ctx, a.ID, store.ScopePrivate); err != nil {
+	if err := r.Deps.AgentConfigs.SetScope(ctx, a.ID, store.ScopePrivate, a.OwnerID); err != nil {
 		t.Fatal(err)
 	}
 	a.Scope = store.ScopePrivate
@@ -259,7 +329,7 @@ func TestManagementWorkflow(t *testing.T) {
 	if rows, err := r.Deps.Workflows.List(ctx); err != nil || len(rows) != 0 {
 		t.Fatal("preview wrote a definition", err)
 	}
-	if err := r.Deps.AgentConfigs.SetScope(ctx, a.ID, store.ScopeGlobal); !errors.Is(err, store.ErrManagementAccess) {
+	if err := r.Deps.AgentConfigs.SetScope(ctx, a.ID, store.ScopeGlobal, a.OwnerID); !errors.Is(err, store.ErrManagementAccess) {
 		t.Fatal(err)
 	}
 	decide := func(kind string) error {
@@ -269,6 +339,17 @@ func TestManagementWorkflow(t *testing.T) {
 	}
 	if err := decide("pat"); !errors.Is(err, store.ErrManagementAccess) {
 		t.Fatal(err)
+	}
+	original := call.ManagementPreview
+	changed := *original
+	changed.After = json.RawMessage(`{"name":"different"}`)
+	call.ManagementPreview = &changed
+	if err := decide("static"); !errors.Is(err, store.ErrManagementAccess) {
+		t.Fatal("approved a different preview with the same ID", err)
+	}
+	call.ManagementPreview = original
+	if _, _, err := r.ResolveOwnedCall(WithDecisionActor(ctx, protocol.UserInfo{ID: store.LocalUserID, Credential: "static"}), p, call, true, ApprovalAll, "", nil); !errors.Is(err, store.ErrManagementAccess) {
+		t.Fatal("standing approval", err)
 	}
 	if err := decide("static"); err != nil {
 		t.Fatal(err)

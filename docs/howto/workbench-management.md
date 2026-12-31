@@ -27,11 +27,19 @@ agents. Check the [full resource table](../reference/protocol.md#workbench-manag
 
 Check the operation, target, before and after values and side effects.
 For example, a routing change may affect a live Slack installation.
-Remove explicit references before deleting a dependency. Deleting an
-agent can also remove its files and triggers. Editing an imported skill
-can stop future sync. A workflow used by a live bot must keep its steps
-within that bot's task permissions. A change to a shared name or automatically
-discovered skill can affect other runs.
+Remove explicit references before deleting a dependency. Follow the handoff
+chain too. If an edit would change a management agent indirectly, make it
+yourself in settings. For workflows, include the existing step ID on every
+rename or move. A workflow used by a live bot must keep its steps within
+that bot's task permissions.
+
+Before removing an agent or disabling its Slack memory support, rebind
+any IM definitions, installations and task grants. A chat proposal cannot
+disconnect a bot. Review any triggers and pending session orders that would
+be removed. Deleting an agent with memory files also requires **Delete** on
+memory. Remove those files yourself if you do not delegate that permission.
+Editing an imported skill can stop future sync. Changing a discovered skill
+can affect other ordinary runs.
 
 Choose **Approve once** or reject the change. In OAuth mode decide from
 your signed-in browser session. Every client with the static token shares
@@ -55,7 +63,9 @@ the saved configuration and audit record before asking for another write.
   and leaves the conversation history detached and read-only.
 - **Sandboxes**. Check the host, image or template, network and limits.
   Enter a fresh E2B key only in the password field for the reviewed
-  service. Never paste credentials into chat. Changing runtime settings
+  service. Resolve the other calls in that pause first. Request changes that
+  need distinct credentials in separate turns. Never paste credentials into
+  chat. Changing runtime settings
   can replace instances and close terminals after the save. A rename or
   prompt-only edit keeps them. Run live tests separately.
 

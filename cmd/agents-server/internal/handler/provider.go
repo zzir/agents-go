@@ -358,7 +358,7 @@ func (h *ProviderHandler) SetScope(c *gin.Context) error {
 			if scope == store.ScopeGlobal {
 				return h.store.SetScope(ctx, id, scope, owner)
 			}
-			refs, err := h.store.DemoteToPrivate(ctx, id)
+			refs, err := h.store.DemoteToPrivate(ctx, id, owner)
 			if err == nil && refs > 0 {
 				return conflict(fmt.Sprintf("%d agent(s) outside the owner's private set still reference this provider; repoint them first", refs))
 			}

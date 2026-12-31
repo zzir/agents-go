@@ -59,7 +59,7 @@ func agentView(a *store.AgentConfig) Agent {
 }
 
 func (c *change) references(kind, id string, protect bool) error {
-	rows, err := store.ReferencingAgents(c.ctx, c.tx, kind, id)
+	rows, err := store.AffectedAgents(c.ctx, c.tx, kind, id)
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,14 @@ func (c *change) references(kind, id string, protect bool) error {
 	return nil
 }
 
-func (c *change) bindings(id string, deleting bool) error {
+func (c *change) bindings(id string, revoking bool) error {
+	// Revoking a live config also detaches definitions and stops sockets.
+	if revoking {
+		linked, err := c.tx.NewSelect().Model((*store.IMDefinition)(nil)).Where("agent_config_id=?", id).Exists(c.ctx)
+		if err != nil || linked {
+			return ErrInvalid
+		}
+	}
 	var bots []store.IMAccount
 	if err := c.tx.NewSelect().Model(&bots).Column("id", "name", "agent_config_id", "owner_id", "version", "task_agents", "enabled").Order("id").Scan(c.ctx); err != nil {
 		return err
@@ -85,16 +92,27 @@ func (c *change) bindings(id string, deleting bool) error {
 		if bot.AgentConfigID != id && !slices.Contains(bot.TaskAgents, id) {
 			continue
 		}
-		if bot.OwnerID != c.actor.ID {
+		if bot.OwnerID != c.actor.ID || revoking {
 			return ErrInvalid
 		}
 		c.pin(bot)
-		if deleting {
-			c.effect("Disables or invalidates Slack connection " + bot.Name + ".")
-		} else {
-			c.effect("Slack connection " + bot.Name + " uses the new instructions, routing and tools on its next run. Missing access can stop it.")
-		}
+		c.effect("Slack connection " + bot.Name + " uses the new instructions, routing and tools on its next run. Missing access can stop it.")
 	}
+	return nil
+}
+
+func (c *change) reviewOrders(id string) error {
+	var orders []store.SessionOrder
+	if err := c.tx.NewSelect().Model(&orders).Where("agent_id=?", id).Order("id").Scan(c.ctx); err != nil {
+		return err
+	}
+	for _, order := range orders {
+		if order.OwnerID != c.actor.ID {
+			return ErrInvalid
+		}
+		c.effect("Cancel pending session order " + order.ID + ".")
+	}
+	c.pin(digest(orders))
 	return nil
 }
 
@@ -172,9 +190,6 @@ func (c *change) agent() error {
 		if err := c.references("agents", a.ID, c.op == authz.Delete); err != nil {
 			return err
 		}
-		if err := c.bindings(a.ID, c.op == authz.Delete); err != nil {
-			return err
-		}
 		var sessions []store.Session
 		if err := c.tx.NewSelect().Model(&sessions).Column("id", "owner_id", "gen").Where("agent_config_id=?", a.ID).Order("id").Scan(c.ctx); err != nil {
 			return err
@@ -184,6 +199,9 @@ func (c *change) agent() error {
 	}
 	before := agentView(a)
 	if c.op == authz.Delete {
+		if err := c.bindings(a.ID, true); err != nil {
+			return err
+		}
 		if err := c.triggers("agent_config_id"); err != nil {
 			return err
 		}
@@ -191,11 +209,16 @@ func (c *change) agent() error {
 		if err := c.tx.NewSelect().Model(&files).Where("scope_kind=? AND scope_id=?", store.MemoryScopeAgent, a.ID).Order("id").Scan(c.ctx); err != nil {
 			return err
 		}
+		if len(files) > 0 && !c.binding.Grants.Allows("memory", authz.Delete) {
+			return ErrInvalid
+		}
 		c.pin(files)
 		for _, f := range files {
 			c.effect("Remove agent file " + f.Key)
 		}
-		c.effect("Cancel outstanding session orders for this agent.")
+		if err := c.reviewOrders(a.ID); err != nil {
+			return err
+		}
 		c.show(before, nil)
 		return s.DeleteOwnedBy(c.ctx, c.id, c.actor.ID)
 	}
@@ -230,8 +253,13 @@ func (c *change) agent() error {
 	if c.op == authz.Create {
 		return s.Create(c.ctx, a)
 	}
+	if err := c.bindings(a.ID, !a.SupportsIM()); err != nil {
+		return err
+	}
 	if before.Session.SessionTools && !a.Session.SessionTools {
-		c.effect("Cancel outstanding session orders for this agent.")
+		if err := c.reviewOrders(a.ID); err != nil {
+			return err
+		}
 	}
 	return s.Update(c.ctx, a.ID, a, nil)
 }

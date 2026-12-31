@@ -19,15 +19,21 @@ type policyProvider struct {
 	check func(context.Context) error
 }
 
+func providerCheck(ctx context.Context, deps *AgentDeps, pv store.Provider) func(context.Context) error {
+	if b, _ := ctx.Value(managementRoute{}).(*store.ManagementBinding); b != nil {
+		return func(ctx context.Context) error { return b.Provider(ctx, deps.AgentConfigs.Database(), pv) }
+	}
+	if owner, _ := ctx.Value(imOwnerKey{}).(string); owner != "" {
+		return func(ctx context.Context) error { return deps.IM.ReserveProvider(ctx, owner, pv) }
+	}
+	return nil
+}
+
 func restrictProvider(ctx context.Context, deps *AgentDeps, pv store.Provider, p agents.ModelProvider) agents.ModelProvider {
-	if b, _ := ctx.Value(managementRoute{}).(*store.ManagementBinding); b != nil && p != nil {
-		return policyProvider{p, func(ctx context.Context) error { return b.Provider(ctx, deps.AgentConfigs.Database(), pv) }}
+	if check := providerCheck(ctx, deps, pv); p != nil && check != nil {
+		return policyProvider{p, check}
 	}
-	owner, _ := ctx.Value(imOwnerKey{}).(string)
-	if owner == "" || p == nil {
-		return p
-	}
-	return policyProvider{p, func(ctx context.Context) error { return deps.IM.ReserveProvider(ctx, owner, pv) }}
+	return p
 }
 
 func (p policyProvider) Model(name string) (agents.Model, error) {

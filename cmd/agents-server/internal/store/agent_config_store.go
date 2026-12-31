@@ -39,6 +39,9 @@ func (s *AgentConfigStore) Create(ctx context.Context, ac *AgentConfig) error {
 		if err := checkManagement(ctx, tx, ac); err != nil {
 			return err
 		}
+		if err := checkAgentLinks(ctx, tx, ac); err != nil {
+			return err
+		}
 		_, err := tx.NewInsert().Model(ac).Exec(ctx)
 		return err
 	})
@@ -63,6 +66,9 @@ func (s *AgentConfigStore) Update(ctx context.Context, id string, m *AgentConfig
 			if err := checkManagement(ctx, tx, m); err != nil {
 				return err
 			}
+			if err := checkAgentLinks(ctx, tx, m); err != nil {
+				return err
+			}
 			if prev.Behavior.Management != nil || m.Behavior.Management != nil {
 				if err := bumpAuthority(ctx, tx, "agent", id); err != nil {
 					return err
@@ -78,7 +84,7 @@ func (s *AgentConfigStore) Update(ctx context.Context, id string, m *AgentConfig
 					return err
 				}
 			}
-			if !m.Memory.Tools && (!m.Compaction.Enabled || !m.Compaction.ResetMode()) {
+			if prev.SupportsIM() && !m.SupportsIM() {
 				if err := revokeIM(ctx, tx, "agent_config_id", id); err != nil {
 					return err
 				}
@@ -118,11 +124,9 @@ func (s *AgentConfigStore) DeleteOwnedBy(ctx context.Context, id, expectOwner st
 	})
 }
 
-// TransferOwner hands the agent to newOwner, the provider leg re-checked AS the
-// new owner in the transaction; the advisory legs are the handler's — decisions
-// §5.29.
+// TransferOwner rechecks references for the new owner under lock.
 func (s *AgentConfigStore) TransferOwner(ctx context.Context, id, newOwner string) error {
-	err := s.rewriteScopeOrOwner(ctx, id, func(ac *AgentConfig) (string, string) {
+	err := s.rewriteScopeOrOwner(ctx, id, "", func(ac *AgentConfig) (string, string) {
 		return ac.Scope, newOwner
 	}, func(ctx context.Context, tx bun.Tx) error {
 		return requireUser(ctx, tx, newOwner)
@@ -133,10 +137,12 @@ func (s *AgentConfigStore) TransferOwner(ctx context.Context, id, newOwner strin
 	return nil
 }
 
-// SetScope flips the agent's scope with the provider leg re-checked as the
-// TARGET scope in the same transaction (decisions §5.29).
-func (s *AgentConfigStore) SetScope(ctx context.Context, id, scope string) error {
-	err := s.rewriteScopeOrOwner(ctx, id, func(ac *AgentConfig) (string, string) {
+// SetScope checks the authorized owner and references for the target scope.
+func (s *AgentConfigStore) SetScope(ctx context.Context, id, scope, expectOwner string) error {
+	if expectOwner == "" {
+		return ErrOwnershipChanged
+	}
+	err := s.rewriteScopeOrOwner(ctx, id, expectOwner, func(ac *AgentConfig) (string, string) {
 		if ac.Scope == scope {
 			return "", "" // caller's same-scope check, settled here too
 		}
@@ -151,7 +157,7 @@ func (s *AgentConfigStore) SetScope(ctx context.Context, id, scope string) error
 // rewriteScopeOrOwner locks the PROVIDER first and the agent second (the order
 // every agent write uses), re-checks the reference rule, then writes what want
 // returns.
-func (s *AgentConfigStore) rewriteScopeOrOwner(ctx context.Context, id string, want func(*AgentConfig) (string, string), pre func(context.Context, bun.Tx) error) error {
+func (s *AgentConfigStore) rewriteScopeOrOwner(ctx context.Context, id, expectOwner string, want func(*AgentConfig) (string, string), pre func(context.Context, bun.Tx) error) error {
 	// Read unlocked only to know WHICH provider row to lock first; re-checked below.
 	probe, err := s.Get(ctx, id)
 	if err != nil {
@@ -167,7 +173,7 @@ func (s *AgentConfigStore) rewriteScopeOrOwner(ctx context.Context, id string, w
 		if err := lockRow(ctx, tx, ac, "id = ?", id); err != nil {
 			return err
 		}
-		if ac.ProviderID != probe.ProviderID {
+		if ac.ProviderID != probe.ProviderID || expectOwner != "" && ac.OwnerID != expectOwner {
 			// Re-pointed between the probe and the lock: the caller retries
 			// (lock order).
 			return ErrOwnershipChanged
@@ -186,6 +192,10 @@ func (s *AgentConfigStore) rewriteScopeOrOwner(ctx context.Context, id string, w
 			return err
 		}
 		if err := checkFallbackRefs(ctx, tx, ac.Resilience.FallbackModels, scope, owner); err != nil {
+			return err
+		}
+		ac.Scope, ac.OwnerID = scope, owner
+		if err := checkAgentLinks(ctx, tx, ac); err != nil {
 			return err
 		}
 		if scope == ScopePrivate {

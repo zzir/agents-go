@@ -57,6 +57,22 @@ func fakeOutput(w http.ResponseWriter, output []any) {
 	send("response.completed", 1, data)
 }
 
+func TestReconnectChecksRevocationBeforeSlack(t *testing.T) {
+	ctx := t.Context()
+	svc := Attach(bridgetest.NewRunner(t, testdb.New(t)), "")
+	var calls atomic.Int32
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = io.WriteString(w, `{"ok":false,"error":"invalid_auth"}`)
+	}))
+	defer remote.Close()
+	c := &connection{account: store.IMAccount{ID: store.NewID(), Version: 1, Enabled: true}, client: slack.NewTestClient("test", "app", remote.URL)}
+	svc.connect(ctx, c)
+	if calls.Load() != 0 || c.status != "error" {
+		t.Fatalf("removed connection: %d calls, %s", calls.Load(), c.status)
+	}
+}
+
 func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 	ctx := t.Context()
 	db := testdb.New(t)

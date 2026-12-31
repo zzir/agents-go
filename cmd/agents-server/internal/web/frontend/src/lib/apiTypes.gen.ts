@@ -6133,7 +6133,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Every owner's non-IM sessions (admin only) */
+                    /** @description Every owner's ordinary chat sessions, excluding IM and protected management chats (admin only) */
                     all?: boolean;
                     /** @description Only sessions requiring action or reporting failure */
                     attention?: boolean;

@@ -171,7 +171,8 @@ Sharing an IM agent gives its author no access to another user's installation.
 stay with accounts that can no longer sign in. Admins can find ordinary
 sessions in the Sessions panel (`GET /sessions?all=true`) and transfer them
 with `PUT /sessions/:id/owner` after all runs and tasks stop. If a workspace
-is bound, the new owner must own it. Slack sessions cannot change owners.
+is bound, the new owner must own it. Slack and protected management chats
+stay with their owners and are omitted from the cross-owner listing.
 
 ### Audit log
 

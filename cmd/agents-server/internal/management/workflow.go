@@ -82,19 +82,34 @@ func (c *change) workflow() error {
 	if cfg.Steps == nil {
 		cfg.Steps = before.Steps
 	}
+	retained := map[string]bool{}
+	generated := false
 	for i := range cfg.Steps {
 		st := &cfg.Steps[i]
+		st.ID = strings.TrimSpace(st.ID)
+		st.Name = strings.TrimSpace(st.Name)
 		if st.ID != "" {
+			retained[st.ID] = true
 			continue
 		}
 		for _, prev := range before.Steps {
 			if strings.EqualFold(prev.Name, st.Name) && st.Name != "" {
 				st.ID = prev.ID
+				retained[st.ID] = true
 				break
 			}
 		}
 		if st.ID == "" {
+			generated = true
 			st.ID = fmt.Sprintf("%s-%d", c.preview.ID, i+1)
+		}
+	}
+	// A missing ID must not silently replace a renamed or moved step.
+	if generated {
+		for _, prev := range before.Steps {
+			if !retained[prev.ID] {
+				return ErrInvalid
+			}
 		}
 	}
 	w.Name, w.Description, w.Steps, w.Budget = cfg.Name, cfg.Description, cfg.Steps, cfg.Budget

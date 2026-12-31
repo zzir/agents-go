@@ -135,7 +135,10 @@ func (c *change) sandbox() error {
 	s := store.NewSandboxStore(c.tx)
 	var old *store.Sandbox
 	var before Sandbox
-	var workspaces []store.WorkspaceGen
+	var workspaces []struct {
+		ID, OwnerID          string
+		Revision, RuntimeGen int64
+	}
 	var err error
 	if c.op != authz.Create {
 		old, err = s.Get(c.ctx, c.id)
@@ -146,7 +149,7 @@ func (c *change) sandbox() error {
 		if err != nil {
 			return err
 		}
-		if err := c.tx.NewSelect().Model((*store.Workspace)(nil)).Column("id", "runtime_gen").Where("sandbox_id=?", c.id).Order("id").Scan(c.ctx, &workspaces); err != nil {
+		if err := c.tx.NewSelect().Model((*store.Workspace)(nil)).Column("id", "owner_id", "revision", "runtime_gen").Where("sandbox_id=?", c.id).Order("id").Scan(c.ctx, &workspaces); err != nil {
 			return err
 		}
 		c.pin([]any{old.Revision, workspaces})

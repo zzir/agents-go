@@ -597,7 +597,23 @@ func NewWorkflowStore(db bun.IDB) *WorkflowStore {
 }
 
 // Create inserts the definition.
-func (s *WorkflowStore) Create(ctx context.Context, m *Workflow) error { return s.create(ctx, m) }
+func (s *WorkflowStore) Create(ctx context.Context, m *Workflow) error {
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := m.lockSteps(ctx, tx); err != nil {
+			return err
+		}
+		return NewWorkflowStore(tx).create(ctx, m)
+	})
+}
+
+func (m *Workflow) lockSteps(ctx context.Context, tx bun.Tx) error {
+	for _, step := range m.Steps {
+		if err := checkAgentLink(ctx, tx, step.AgentConfigID, m.Scope, m.OwnerID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // SetScope moves the definition between global and private; expectOwner is
 // the owner the caller authorized against.
@@ -638,6 +654,13 @@ func ActiveWorkflowGrants(ctx context.Context, tx bun.Tx, id string) ([]IMAccoun
 func (s *WorkflowStore) preserveGrants(ctx context.Context, id string, write func(bun.Tx) error) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if err := write(tx); err != nil {
+			return err
+		}
+		var current Workflow
+		if err := tx.NewSelect().Model(&current).Where("id=?", id).Scan(ctx); err != nil {
+			return err
+		}
+		if err := current.lockSteps(ctx, tx); err != nil {
 			return err
 		}
 		accounts, err := ActiveWorkflowGrants(ctx, tx, id)
