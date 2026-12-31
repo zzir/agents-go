@@ -24,6 +24,8 @@ vi.mock('@primer/react', () => {
     Textarea: ({ block: _block, resize: _resize, ...rest }: { block?: boolean; resize?: string } & TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) => <textarea {...rest} />,
   };
 });
+const access = vi.hoisted(() => ({ management_approval: true }));
+vi.mock('@/lib/me', () => ({ useMe: () => ({ me: access }) }));
 vi.mock('@/lib/markdown', () => ({ useHighlightedCode: () => '', useAsyncMarkdown: () => '' }));
 vi.mock('@/features/chat/WorkflowSpecBody', () => ({ WorkflowSpecBody: () => null }));
 import { ProcessTimeline } from './ProcessTimeline';
@@ -340,6 +342,21 @@ describe('ToolCallCard approval', () => {
     key('Enter');
     expect(m.reject.mock.calls).toEqual([['c1', undefined, identity]]);
     m.unmount();
+  });
+
+  it('withholds management decisions and the key field from a token-only client', () => {
+    access.management_approval = false;
+    try {
+      const card = mount({ ...pending('configure_sandbox', {}), management_preview: {
+        id: 'o', action: 'create', resource: 'sandboxes', scope: 'site', credential: 'E2B API key',
+      } });
+      expect(card.buttons()).toHaveLength(0);
+      expect(card.host.querySelector('input[type=password]')).toBeNull();
+      expect(card.host.textContent).toContain('Sign in as the conversation owner');
+      card.unmount();
+    } finally {
+      access.management_approval = true;
+    }
   });
 
   it('keeps the E2B credential out of the preview and sends it only with this decision', () => {

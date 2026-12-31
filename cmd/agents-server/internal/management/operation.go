@@ -226,6 +226,7 @@ type Receipt struct {
 // PostgreSQL also needs phantom protection for dependency sets without foreign keys.
 func (s Services) Commit(ctx context.Context, b *store.ManagementBinding, run, call string, r *Review) (Receipt, error) {
 	op := store.ManagementOperation{ID: r.Preview.ID}
+	matched := false
 	err := s.DB.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if err := op.Lock(ctx, tx); err != nil {
 			return err
@@ -238,6 +239,7 @@ func (s Services) Commit(ctx context.Context, b *store.ManagementBinding, run, c
 			_, err := b.Verify(ctx, tx)
 			return err
 		}
+		matched = true
 		if tx.Dialect().Name() == dialect.PG {
 			if _, err := tx.ExecContext(ctx, "LOCK TABLE users, settings, providers, agent_configs, skills, mcp_servers, guardrails, workflows, triggers, im_definitions, im_accounts, im_schedules, memories, sandboxes, workspaces IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 				return err
@@ -259,7 +261,9 @@ func (s Services) Commit(ctx context.Context, b *store.ManagementBinding, run, c
 		return op.Audit(ctx, tx)
 	})
 	if err != nil {
-		_ = store.Invalidate(context.WithoutCancel(ctx), s.DB, op.ID, "conflict")
+		if matched {
+			_ = store.Invalidate(context.WithoutCancel(ctx), s.DB, op.ID, "conflict")
+		}
 		return Receipt{}, ErrStale
 	}
 	outcome := "saved"

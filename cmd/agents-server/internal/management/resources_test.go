@@ -84,6 +84,16 @@ func TestResources(t *testing.T) {
 	blocked("agent", fmt.Sprintf(`{"operation":"update","id":"%s","changes":{"behavior":{"management":{"enabled":true}}}}`, ag))
 	def := create("im_definition", fmt.Sprintf(`{"name":"team","agent_config_id":"%s","response_mode":"passive"}`, ag))
 	conn := create("im_connection", fmt.Sprintf(`{"name":"installation","definition_id":"%s","definition_version":1}`, def))
+	task := create("agent", fmt.Sprintf(`{"name":"task","provider_id":"%s","model":"local","memory":{"memory_tools":true}}`, pv))
+	proposal, err := s.Preview(ctx, b, "im_connections", "configure_im_connection", fmt.Sprintf(`{"operation":"update","id":"%s","changes":{"task_agents":["%s"]}}`, conn, task))
+	if err != nil {
+		t.Fatal(err)
+	}
+	update("agent", task, `{"instructions":"revised"}`)
+	if _, err := s.Commit(ctx, b, approve(t, s, b, proposal), "call", proposal); err == nil {
+		t.Fatal("granted a changed task agent")
+	}
+	del("agent", task)
 	update("im_connection", conn, `{"access":"listed","members":["U111111"],"concurrency":2}`)
 	update("im_definition", def, `{"name":"renamed"}`)
 	blocked("im_connection", fmt.Sprintf(`{"operation":"update","id":"%s","changes":{"enabled":true}}`, conn))

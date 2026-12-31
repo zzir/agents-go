@@ -372,9 +372,10 @@ const (
 	ToolSourceSkills  = "skills"
 	ToolSourceTasks   = "tasks"
 
-	ToolSourceContext   = "context"
-	ToolSourceIM        = "Slack"
-	ToolSourceChecklist = "checklist"
+	ToolSourceContext    = "context"
+	ToolSourceIM         = "Slack"
+	ToolSourceChecklist  = "checklist"
+	ToolSourceManagement = "management"
 	// ToolSourceMCP is a prefix: "mcp:<server name>".
 	ToolSourceMCP = "mcp:"
 )

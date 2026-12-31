@@ -153,7 +153,7 @@ func (s *SessionStore) QueueOrder(ctx context.Context, o *SessionOrder, name str
 			if err := shareRow(ctx, tx, &dst, "id=?", o.SessionID); err != nil {
 				return err
 			}
-			if !src.CanDirect(&dst) {
+			if !src.CanDirect(&dst) || Protected(ctx, tx, dst.ID) {
 				return errSessionOrder
 			}
 		}

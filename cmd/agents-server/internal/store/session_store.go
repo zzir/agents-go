@@ -395,6 +395,9 @@ func (s *SessionStore) SetOwner(ctx context.Context, id, ownerID string) error {
 			return err
 		}
 		for _, sid := range tree {
+			if err := lockRow(ctx, tx, &Session{}, "id=?", sid); err != nil {
+				return err
+			}
 			if Protected(ctx, tx, sid) {
 				return ErrPrivateContext
 			}

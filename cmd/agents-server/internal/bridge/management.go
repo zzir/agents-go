@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -97,8 +98,16 @@ func (r *Runner) attachManagement(ctx context.Context, b *BuildResult, m *manage
 	}
 	b.management = m
 	b.TraceIncludeSensitive = false
+	b.LogSensitive = false
 	b.Agent.Handoffs = nil
-	b.Agent.Tools = append(b.Agent.Tools, m.Tools(r.managementServices())...)
+	mark := len(b.Agent.Tools)
+	for _, tool := range m.Tools(r.managementServices()) {
+		if tool.ReadOnly && (b.Config.Approval.Mode == store.ApprovalModeAlways || slices.Contains(b.Config.Approval.ApproveTools, tool.Name)) {
+			tool = askBeforeCall(tool)
+		}
+		b.Agent.Tools = append(b.Agent.Tools, tool)
+	}
+	bucketToolsSince(b.Agent, mark, store.ToolSourceManagement, &b.Profile)
 	return nil
 }
 
@@ -155,6 +164,23 @@ func (b *BuildResult) saveManagement(state *agents.RunState, items []*agents.Too
 }
 
 var errRetired = errors.New("workflow authoring was retired. Enable management permissions and submit a new request")
+
+// discardPause also closes a previously approved sibling still awaiting execution.
+func (r *Runner) discardPause(ctx context.Context, p *store.PendingApproval, status string) error {
+	var header struct {
+		Extra map[string]json.RawMessage `json:"extra"`
+	}
+	var m management.Run
+	var ops []*store.ManagementOperation
+	if json.Unmarshal([]byte(p.State), &header) == nil && json.Unmarshal(header.Extra[managementKey], &m) == nil && m.Binding != nil && m.RunID == p.RunID {
+		for call, rev := range m.Reviews {
+			if rev != nil && rev.ApprovalID != "" {
+				ops = append(ops, rev.Operation(m.Binding, p.RunID, call, false))
+			}
+		}
+	}
+	return r.Deps.PendingApprovals.Discard(ctx, p, status, ops)
+}
 
 // RecoverManagement closes obsolete pauses and reconciles interrupted writes.
 func (r *Runner) RecoverManagement(ctx context.Context) error {

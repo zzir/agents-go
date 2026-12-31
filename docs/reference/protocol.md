@@ -143,7 +143,10 @@ messages, background tasks, workflow steps and scheduled work get none.
 A protected conversation retains its owner, generation, agent, permissions
 and authorization versions. It cannot be forked or reassigned. A change
 of authority or loss of access requires a new conversation. The owner
-retains the transcript. Sensitive model tracing is disabled.
+retains the transcript. Sensitive model logging and tracing are disabled.
+Cross-session history, delegated messages, manual compaction and separate
+title, summary, note and skill drafting requests cannot reuse this context.
+In-run compaction retains the original provider restrictions.
 
 `workbench_list` takes `resource` and optional `search`, `offset` and `limit`
 (default 20, maximum 50). It searches visible summary names only.
@@ -191,7 +194,9 @@ Tool output contains only the outcome and ID of a successful write.
 The server claims the exact pause and records the decision together.
 Approval binds the actor, conversation, agent, run, call, input and
 dependency versions. The transaction repeats the checks and stores
-a unique receipt and audit entry. A conflict requires a fresh proposal.
+a unique receipt and audit entry. Expiry and cancellation end outstanding
+operations without overwriting any committed sibling. A conflict requires
+a fresh proposal.
 Restart invalidates claimed but uncommitted operations and preserves
 completed receipts. Synchronization is separate from the saved change.
 

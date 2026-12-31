@@ -570,7 +570,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 		return failTurn(agent.Model, spec.failCode, err, streamedReasoning, streamedText)
 	}
 
-	if personal {
+	if personal && built.management == nil {
 		go r.maybeGenerateTitle(r.hub.rootCtx, sess, built.Config.ID, spec.input.Text, sendEvent)
 	}
 

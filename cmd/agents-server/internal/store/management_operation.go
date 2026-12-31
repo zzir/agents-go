@@ -57,6 +57,50 @@ func (s *PendingApprovalStore) Decide(ctx context.Context, p *PendingApproval, o
 	})
 }
 
+// Discard claims an abandoned pause and ends every uncommitted decision in it.
+// A sibling already applied before a second pause retains its receipt.
+func (s *PendingApprovalStore) Discard(ctx context.Context, p *PendingApproval, status string, ops []*ManagementOperation) error {
+	if len(ops) == 0 {
+		return s.Claim(ctx, p)
+	}
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := claimPending(ctx, tx, p); err != nil {
+			return err
+		}
+		for _, op := range ops {
+			if op.SessionID != p.SessionID || op.RunID != p.RunID || op.Agent != p.AgentConfigID {
+				return ErrManagementAccess
+			}
+			op.Status = status
+			op.CreatedAt = time.Now().UTC()
+			res, err := tx.NewInsert().Model(op).On("CONFLICT (id) DO NOTHING").Exec(ctx)
+			if err != nil {
+				return err
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				res, err = tx.NewUpdate().Model(op).Column("status").WherePK().Where("run_id=? AND digest=? AND status=?", p.RunID, op.Digest, "approved").Exec(ctx)
+				if err != nil {
+					return err
+				}
+				n, err = res.RowsAffected()
+				if err != nil {
+					return err
+				}
+			}
+			if n != 0 {
+				if err := op.Audit(ctx, tx); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
 // Invalidate stops uncommitted work after an executor failure. A committed receipt is immutable.
 func Invalidate(ctx context.Context, db *bun.DB, id, status string) error {
 	return db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {

@@ -79,7 +79,13 @@ func (s *IMStore) Suspensions(ctx context.Context) ([]IMSuspension, error) {
 
 func installationAccess(ctx context.Context, db bun.IDB, a *IMAccount) error {
 	var u User
+	if !IsID(a.OwnerID) {
+		return ErrIMAccess
+	}
 	if err := db.NewSelect().Model(&u).Where("id=?", a.OwnerID).Scan(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrIMAccess
+		}
 		return err
 	}
 	if !activeOwner(&u) {

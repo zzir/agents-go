@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ActionList, ActionMenu, Button } from '@primer/react';
+import { useMe } from '@/lib/me';
 import { formatTime } from '@/lib/time';
 import { approvalExpiry } from '@/lib/approvalBatch';
 import type { ToolCall } from '@/lib/timeline';
@@ -19,9 +20,11 @@ export function ApprovalActions({ toolCall, cardRef, reviewBlocked, reviewMemory
   const { tool_call_id, tool_name, memory_preview: preview } = toolCall;
   const { im, pending } = useChatSession();
   const { approve: onApprove, reject: onReject } = useChatActions();
-  const decision = useMemo(() => !reviewBlocked && toolCall.approvalRunId && toolCall.approval_id
+  const { me, error: identityError } = useMe();
+  const needsLogin = !!toolCall.management_preview && (identityError || !me?.management_approval);
+  const decision = useMemo(() => !reviewBlocked && !needsLogin && toolCall.approvalRunId && toolCall.approval_id
     ? { run_id: toolCall.approvalRunId, approval_id: toolCall.approval_id }
-    : undefined, [reviewBlocked, toolCall.approvalRunId, toolCall.approval_id]);
+    : undefined, [reviewBlocked, needsLogin, toolCall.approvalRunId, toolCall.approval_id]);
   const credential = toolCall.management_preview?.credential;
   const secret = useRef<HTMLInputElement>(null);
   const [ready, setReady] = useState(false);
@@ -63,6 +66,7 @@ export function ApprovalActions({ toolCall, cardRef, reviewBlocked, reviewMemory
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
   }, [cardRef, decision, approve, blocked, chooseTarget, requesterOnly]);
+  if (needsLogin) return <p role="alert">Sign in as the conversation owner to decide this change. A personal access token cannot approve or reject it.</p>;
   return (
     <>
       {blocked && (

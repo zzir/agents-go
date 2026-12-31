@@ -17,7 +17,7 @@ export function toggleGrant(value: Grants, resource: Resource, action: Action, c
   if (checked) {
     next.add(action);
     if (action === 'update' || action === 'delete') next.add('read');
-    if (next.has('read')) next.add('list');
+    if (action === 'read' || action === 'update' || action === 'delete') next.add('list');
   } else next.delete(action);
   return { ...value, [resource]: [...next] };
 }

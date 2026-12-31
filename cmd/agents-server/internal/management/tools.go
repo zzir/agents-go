@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 
@@ -70,6 +71,18 @@ func narrow(schema map[string]any, key string, options []string) {
 		}
 	}
 }
+
+// Changes are partial objects. Keep required fields on each replacement array element.
+func partialObject(schema map[string]any) {
+	delete(schema, "required")
+	props, _ := schema["properties"].(map[string]any)
+	for _, v := range props {
+		if child, ok := v.(map[string]any); ok {
+			partialObject(child)
+		}
+	}
+}
+
 func writerSchema(resource string) map[string]any {
 	switch resource {
 	case "sandboxes":
@@ -142,6 +155,18 @@ func (r *Run) Tools(s Services) []*agents.Tool {
 			}
 			schema := writerSchema(resource)
 			narrow(schema, "operation", actions)
+			fields, _ := schema["properties"].(map[string]any)
+			if !slices.Contains(actions, "create") {
+				delete(fields, "config")
+			}
+			if !slices.Contains(actions, "update") {
+				delete(fields, "changes")
+			} else if changes, ok := fields["changes"].(map[string]any); ok {
+				partialObject(changes)
+			}
+			if len(actions) == 1 && actions[0] == "create" {
+				delete(fields, "id")
+			}
 			help := "Propose one change for explicit owner review. Use create with config, update with id and changes (only changed fields), or delete with id. No secrets, sharing, activation or remote operations. Allowed: " + strings.Join(actions, ", ")
 			if resource == "workflows" {
 				help += ". Give steps stable ids, agent_config_id and prompt. Keep existing step ids on rename or reorder. Edges reference step ids."

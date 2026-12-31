@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
-
 	"github.com/zzir/agents-go/agents"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/management"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
@@ -159,6 +159,58 @@ func TestPGManagement(t *testing.T) {
 		t.Skip("PostgreSQL not configured")
 	}
 	t.Run("workflow", TestManagementWorkflow)
+	t.Run("discard", TestDiscardManagement)
+}
+
+func TestDiscardManagement(t *testing.T) {
+	ctx := t.Context()
+	r, sess, a := workflowToolsFixture(t, "https://example.test")
+	for _, status := range []string{"expired", "invalidated", "cancelled"} {
+		run := store.NewID()
+		m := management.Run{RunID: run, Binding: &store.ManagementBinding{Owner: sess.OwnerID, Agent: a.ID, SessionID: sess.ID, Gen: sess.Gen}, Reviews: map[string]*management.Review{}}
+		for _, call := range []string{"pending", "approved", "committed"} {
+			rev := &management.Review{Digest: "digest", ApprovalID: store.NewID(), Preview: store.ManagementPreview{ID: store.NewID(), Resource: "workflows", Action: "create"}}
+			m.Reviews[call] = rev
+			if call != "pending" {
+				op := rev.Operation(m.Binding, run, call, true)
+				op.Status = call
+				if _, err := r.db.NewInsert().Model(op).Exec(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		state, err := json.Marshal(map[string]any{"extra": map[string]any{managementKey: &m}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &store.PendingApproval{RunID: run, SessionID: sess.ID, AgentConfigID: a.ID, State: string(state)}
+		if err := r.Deps.PendingApprovals.Save(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		p, err = r.Deps.PendingApprovals.Get(ctx, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.discardPause(ctx, p, status); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.discardPause(ctx, p, status); !errors.Is(err, store.ErrNotFound) {
+			t.Fatal("second claim", err)
+		}
+		for call, rev := range m.Reviews {
+			op := store.ManagementOperation{ID: rev.Preview.ID}
+			if err := r.db.NewSelect().Model(&op).WherePK().Scan(ctx); err != nil {
+				t.Fatal(err)
+			}
+			want := status
+			if call == "committed" {
+				want = call
+			}
+			if op.Status != want {
+				t.Fatalf("%s: got %q want %q", call, op.Status, want)
+			}
+		}
+	}
 }
 
 func TestManagementWorkflow(t *testing.T) {
@@ -232,6 +284,18 @@ func TestManagementWorkflow(t *testing.T) {
 	rows, err := r.Deps.Workflows.List(ctx)
 	if err != nil || len(rows) != 1 || rows[0].Scope != store.ScopePrivate {
 		t.Fatalf("rows=%+v err=%v body=%s", rows, err, model.bodyOfCall(2))
+	}
+	if _, err := r.SessionSummary(ctx, sess.ID, sess.OwnerID, true); !errors.Is(err, store.ErrPrivateContext) {
+		t.Fatal("summary escaped the authorized chat", err)
+	}
+	if _, err := r.SessionNotes(ctx, sess.ID, sess.OwnerID, store.MemoryScopeUser); !errors.Is(err, store.ErrPrivateContext) {
+		t.Fatal("note generation copied protected data", err)
+	}
+	if _, err := r.DraftSkill(ctx, sess.OwnerID, a.ID, sess.ID, "draft"); !errors.Is(err, store.ErrPrivateContext) {
+		t.Fatal("draft used protected history", err)
+	}
+	if _, _, _, err := r.CompactSession(ctx, sess.ID); !errors.Is(err, store.ErrPrivateContext) {
+		t.Fatal("manual compaction used an unverified route", err)
 	}
 	if err := decide("static"); err == nil {
 		t.Fatal("approved twice")

@@ -151,6 +151,9 @@ func (r *Runner) DraftSkill(ctx context.Context, owner, agentID, sessionID, requ
 		if err != nil {
 			return "", err
 		}
+		if store.Protected(ctx, r.db, sessionID) {
+			return "", store.ErrPrivateContext
+		}
 		// An empty personal chat can draft from its request alone.
 		_, messages, err = r.sessionMessages(ctx, s)
 		if err != nil && !errors.Is(err, store.ErrSessionChanged) {

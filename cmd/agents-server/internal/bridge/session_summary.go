@@ -35,6 +35,12 @@ func (r *Runner) SessionSummary(ctx context.Context, id, owner string, generate 
 	if err != nil {
 		return v, err
 	}
+	if store.Protected(ctx, r.db, id) {
+		if generate {
+			return v, store.ErrPrivateContext
+		}
+		return v, nil
+	}
 	binding, err := r.Deps.systemBinding(ctx, settings.KeySummaryAgent)
 	if err != nil {
 		return v, err
@@ -74,6 +80,10 @@ func (r *Runner) sessionMessages(ctx context.Context, s *store.Session) (string,
 	entries, err := es.GetEntries(ctx)
 	if err != nil {
 		return "", nil, err
+	}
+	// A direct run may have marked this session while we were reading it.
+	if store.Protected(ctx, r.db, s.ID) {
+		return "", nil, store.ErrPrivateContext
 	}
 	data, err := recentMessages(entries)
 	return leaf, data, err

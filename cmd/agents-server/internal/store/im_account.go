@@ -349,6 +349,24 @@ func (s *IMStore) Disable(ctx context.Context, id string) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error { return disableConnection(ctx, tx, id) })
 }
 
+// DisableVersion stops a stale installation without touching a concurrent reconfiguration.
+func (s *IMStore) DisableVersion(ctx context.Context, id string, version int) error {
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		var a IMAccount
+		err := lockRow(ctx, tx, &a, "id=?", id)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !a.Enabled || a.Version != version {
+			return nil
+		}
+		return disableConnection(ctx, tx, id)
+	})
+}
+
 func disableConnection(ctx context.Context, tx bun.Tx, id string) error {
 	res, err := tx.NewUpdate().Model((*IMAccount)(nil)).Set("enabled = FALSE").Set("verified = FALSE").Set("version = version + 1").Set("updated_at = ?", time.Now().UTC()).Where("id = ?", id).Exec(ctx)
 	if err != nil {

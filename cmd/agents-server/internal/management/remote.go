@@ -123,6 +123,7 @@ func (c *change) mcp() error {
 		return s.DeleteOwnedBy(c.ctx, m.ID, c.actor.ID)
 	}
 	v := before
+	v.EnabledTools = slices.Clone(before.EnabledTools)
 	if decode(c.fields, &v) != nil || !safeURL(v.Endpoint) || strings.TrimSpace(v.Name) == "" || v.MaxRetryAttempts < -1 || v.RetryBackoffMs < 0 {
 		return ErrInvalid
 	}
@@ -138,7 +139,7 @@ func (c *change) mcp() error {
 	if changed && (len(h.Headers) != 0 || h.OAuthClientID != "" || h.OAuthClientSecret != "" || m.OAuthToken != "") {
 		return ErrInvalid
 	}
-	if changed || !slices.Equal(v.EnabledTools, h.EnabledTools) {
+	if changed || !slices.Equal(v.EnabledTools, h.EnabledTools) || (v.EnabledTools == nil) != (h.EnabledTools == nil) {
 		h.ReadOnlyTools = nil
 		c.effect("Recheck the tool selection and grant read-only trust manually.")
 	}
@@ -151,6 +152,30 @@ func (c *change) mcp() error {
 	raw, err := json.Marshal(h)
 	if err != nil {
 		return err
+	}
+	// Unknown transport settings may contain authentication material.
+	if len(m.Config) > 0 {
+		var original, next map[string]json.RawMessage
+		if json.Unmarshal(m.Config, &original) != nil || json.Unmarshal(raw, &next) != nil {
+			return ErrInvalid
+		}
+		for name, data := range original {
+			switch name {
+			case "endpoint", "auth_mode", "enabled_tools", "read_only_tools", "max_retry_attempts", "retry_backoff_ms":
+				continue
+			default:
+				if changed {
+					if _, ok := next[name]; !ok {
+						return ErrInvalid
+					}
+				}
+				next[name] = data
+			}
+		}
+		raw, err = json.Marshal(next)
+		if err != nil {
+			return err
+		}
 	}
 	m.Config = raw
 	c.show(before, mcpView(m.Name, h))

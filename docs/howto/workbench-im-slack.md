@@ -218,8 +218,15 @@ can restrict member installations to listed Slack team IDs. An empty list
 allows every team. A member can use a private provider they own. To share
 a global provider with member bots, select it and set a positive request
 limit per owner and a window in hours. The window starts with the first
-request. Retries, fallbacks, images, child tasks and scheduled requests
-draw from the same allowance. Private providers do not use this budget.
+request. Retries, fallbacks, images, child tasks, compaction and scheduled
+requests draw from the same allowance. Private providers do not use this
+budget. Startup checks each installation before opening credentials. It
+disables ineligible installations without stopping other eligible bots.
+
+When an enabled connection allows a workflow, keep every step agent in
+its task allowlist. Remove the workflow grant or stop the connection
+before deleting that workflow or making it inaccessible. Review the
+current workflow and step permissions before reactivation.
 
 **Offboarding.** Enter an audit reason before suspending, lifting or
 releasing a connection. Suspension survives deletion and reinstallation.

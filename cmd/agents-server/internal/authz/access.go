@@ -128,6 +128,23 @@ type Grants struct {
 
 // UnmarshalJSON rejects unknown resource names and actions.
 func (g *Grants) UnmarshalJSON(data []byte) error {
+	keys := json.NewDecoder(bytes.NewReader(data))
+	if delim, err := keys.Token(); err != nil || delim != json.Delim('{') {
+		return errors.New("expected a management permission object")
+	}
+	seen := map[string]bool{}
+	for keys.More() {
+		raw, err := keys.Token()
+		key, ok := raw.(string)
+		if err != nil || !ok || seen[key] || key != "enabled" && !slices.Contains(Resources, key) {
+			return errors.New("invalid or duplicate management resource")
+		}
+		seen[key] = true
+		var value json.RawMessage
+		if err := keys.Decode(&value); err != nil || string(value) == "null" {
+			return errors.New("invalid management permission")
+		}
+	}
 	type plain Grants
 	var val plain
 	d := json.NewDecoder(bytes.NewReader(data))

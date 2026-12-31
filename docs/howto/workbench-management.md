@@ -29,7 +29,8 @@ Check the operation, target, before and after values and side effects.
 For example, a routing change may affect a live Slack installation.
 Remove explicit references before deleting a dependency. Deleting an
 agent can also remove its files and triggers. Editing an imported skill
-can stop future sync. A change to a shared name or automatically
+can stop future sync. A workflow used by a live bot must keep its steps
+within that bot's task permissions. A change to a shared name or automatically
 discovered skill can affect other runs.
 
 Choose **Approve once** or reject the change. In OAuth mode decide from
@@ -62,6 +63,12 @@ the saved configuration and audit record before asking for another write.
 
 Disable the grant before sharing or transferring the agent. Start a
 new conversation after a permission, owner or route change. Old management
-chats stay protected. When upgrading from workflow authoring, follow the
+chats stay protected. The workbench skips automatic titles for these
+chats and disables separate summary, note, skill draft and manual
+compaction requests. Automatic compaction inside the authorized run
+uses the same provider checks. Start an ordinary chat for tasks that
+need a separate model to process the transcript.
+
+When upgrading from workflow authoring, follow the
 [workflow migration steps](workflows.md) and review
 [rollback constraints](workbench-deploy.md#upgrades-and-rollback).

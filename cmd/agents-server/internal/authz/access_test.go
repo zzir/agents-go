@@ -39,7 +39,7 @@ func TestLimits(t *testing.T) {
 		t.Fatal("decision credentials")
 	}
 	var g Grants
-	for _, data := range []string{`{"members":["list"]}`, `{"agents":["connect"]}`, `{"agents":["list","list"]}`} {
+	for _, data := range []string{`{"members":["list"]}`, `{"Agents":["update"]}`, `{"agents":["list"],"agents":["delete"]}`, `{"agents":null}`, `{"agents":["connect"]}`, `{"agents":["list","list"]}`} {
 		if json.Unmarshal([]byte(data), &g) == nil {
 			t.Fatal(data)
 		}

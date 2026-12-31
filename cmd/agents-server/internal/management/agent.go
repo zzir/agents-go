@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/guardrails"
@@ -98,7 +99,7 @@ func (c *change) bindings(id string, deleting bool) error {
 }
 
 func (c *change) agentReferences(a *store.AgentConfig) error {
-	if a.Name == "" || len(a.Name) > 255 || a.Model == "" || a.ProviderID == "" || a.ContextWindow < 0 || a.Behavior.MaxTurns < 0 || a.Behavior.MaxToolConcurrency < 0 || store.RetiredChoice(a) {
+	if a.Name == "" || utf8.RuneCountInString(a.Name) > 256 || a.Model == "" || a.ProviderID == "" || a.ContextWindow < 0 || a.Behavior.MaxTurns < 0 || a.Behavior.MaxToolConcurrency < 0 || store.RetiredChoice(a) {
 		return ErrInvalid
 	}
 	ids := []string{a.ProviderID}

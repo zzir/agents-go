@@ -53,6 +53,17 @@ func (c *change) workflow() error {
 		}
 		w = old
 		c.pin(*old)
+		accounts, err := store.ActiveWorkflowGrants(c.ctx, c.tx, c.id)
+		if err != nil {
+			return err
+		}
+		for _, account := range accounts {
+			if account.OwnerID != c.actor.ID || c.op == authz.Delete {
+				return ErrInvalid
+			}
+			c.pin(account)
+			c.effect("Future Slack tasks on " + account.Name + " use the revised workflow.")
+		}
 		c.effect("Running and completed executions keep their snapshots.")
 	}
 	before := Workflow{w.Name, w.Description, w.Steps, w.Budget}

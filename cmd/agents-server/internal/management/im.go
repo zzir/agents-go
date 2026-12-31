@@ -157,6 +157,28 @@ func (c *change) connection() error {
 		return ErrInvalid
 	}
 	c.pin(agent)
+	if a.WorkspaceID != "" {
+		var ws store.Workspace
+		if !store.IsID(a.WorkspaceID) || c.tx.NewSelect().Model(&ws).Column("id", "owner_id", "sandbox_id", "name", "revision", "runtime_gen").Where("id=? AND owner_id=?", a.WorkspaceID, c.actor.ID).Scan(c.ctx) != nil {
+			return ErrInvalid
+		}
+		c.pin(ws)
+		c.effect("Workspace " + ws.Name + " supplies files and command access when activated.")
+	}
+	for _, id := range a.TaskAgents {
+		target, err := store.NewAgentConfigStore(c.tx).Runnable(c.ctx, id)
+		if err != nil || target.Behavior.Management != nil {
+			return ErrInvalid
+		}
+		c.pin(target)
+	}
+	for _, id := range a.TaskWorkflows {
+		wf, err := store.NewWorkflowStore(c.tx).Get(c.ctx, id)
+		if err != nil {
+			return ErrInvalid
+		}
+		c.pin(wf)
+	}
 	for _, id := range a.MCPServers {
 		m, err := store.NewMcpServerStore(c.tx).Get(c.ctx, id)
 		if err != nil || !slices.Contains(agent.Tools, id) || !a.AllowsMCP(m) {

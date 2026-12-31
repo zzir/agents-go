@@ -421,7 +421,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		if taskMeta != nil {
 			err = r.cancelTaskApproval(mctx, taskMeta.TaskID, pending, "approval cancelled because the run state schema changed")
 		} else {
-			err = r.Deps.PendingApprovals.Claim(mctx, pending)
+			err = r.discardPause(mctx, pending, "invalidated")
 		}
 		if err != nil {
 			return "", fmt.Errorf("discarding incompatible approval: %w", err)
@@ -705,7 +705,14 @@ func (r *Runner) abandonPaused(ctx context.Context, sessionID, reason string) {
 // abandonApproval ends a paused chat run for good: deleting the row is the
 // claim, the pending calls persist as not run, the hub record ends with run.cancelled.
 func (r *Runner) abandonApproval(ctx context.Context, pending *store.PendingApproval, reason string) bool {
-	if err := r.Deps.PendingApprovals.Claim(ctx, pending); err != nil {
+	status := "cancelled"
+	if reason == "expired" {
+		status = "expired"
+	}
+	if reason == "management permissions changed" {
+		status = "invalidated"
+	}
+	if err := r.discardPause(ctx, pending, status); err != nil {
 		return false
 	}
 	var calls []store.PendingToolCall
