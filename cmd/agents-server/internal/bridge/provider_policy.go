@@ -20,6 +20,9 @@ type policyProvider struct {
 }
 
 func restrictProvider(ctx context.Context, deps *AgentDeps, pv store.Provider, p agents.ModelProvider) agents.ModelProvider {
+	if b, _ := ctx.Value(managementRoute{}).(*store.ManagementBinding); b != nil && p != nil {
+		return policyProvider{p, func(ctx context.Context) error { return b.Provider(ctx, deps.AgentConfigs.Database(), pv) }}
+	}
 	owner, _ := ctx.Value(imOwnerKey{}).(string)
 	if owner == "" || p == nil {
 		return p

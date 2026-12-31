@@ -5,6 +5,8 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+
+	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
 )
 
 // The AgentConfig scalar settings are grouped into JSON category columns (no
@@ -13,6 +15,7 @@ import (
 // BehaviorGroup holds the run-behavior knobs. Booleans are stated POSITIVELY
 // (decisions §5.43); a knob whose default is ON uses *bool, nil meaning the default.
 type BehaviorGroup struct {
+	Management *authz.Grants `json:"management,omitempty"`
 	// Purpose is empty for a runnable agent or "decision" for a native reviewer.
 	Purpose            string `json:"purpose,omitempty"`
 	MaxTurns           int    `json:"max_turns,omitempty"`
@@ -31,9 +34,6 @@ type BehaviorGroup struct {
 	// ReasoningItemIDPolicy is "" / "preserve" (keep reasoning-item ids across
 	// turns) or "omit".
 	ReasoningItemIDPolicy string `json:"reasoning_item_id_policy,omitempty"`
-	// WorkflowAuthoring gives the agent's chat runs get_workflow /
-	// save_workflow; off by default.
-	WorkflowAuthoring bool `json:"workflow_authoring,omitempty"`
 	// Checklist gives the agent's chat runs the todo_write checklist tool; off
 	// by default.
 	Checklist bool `json:"checklist,omitempty"`

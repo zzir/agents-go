@@ -335,11 +335,11 @@ func sandboxDestination(s *Sandbox) (string, error) {
 // SandboxStore persists sandboxes.
 type SandboxStore struct {
 	*CrudStore[Sandbox]
-	db *bun.DB
+	db bun.IDB
 }
 
 // NewSandboxStore returns a store backed by db.
-func NewSandboxStore(db *bun.DB) *SandboxStore {
+func NewSandboxStore(db bun.IDB) *SandboxStore {
 	return &SandboxStore{
 		CrudStore: NewCrudStore[Sandbox](db, "sandbox").withSecrets(sealSandbox, openSandbox),
 		db:        db,

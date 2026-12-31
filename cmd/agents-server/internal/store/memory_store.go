@@ -41,11 +41,11 @@ func SessionMemoryScope(ref session.Ref) MemoryScope {
 // MemoryStore persists memories.
 type MemoryStore struct {
 	*CrudStore[Memory]
-	db *bun.DB
+	db bun.IDB
 }
 
 // NewMemoryStore returns a MemoryStore backed by db.
-func NewMemoryStore(db *bun.DB) *MemoryStore {
+func NewMemoryStore(db bun.IDB) *MemoryStore {
 	return &MemoryStore{CrudStore: NewCrudStore[Memory](db, "memory"), db: db}
 }
 

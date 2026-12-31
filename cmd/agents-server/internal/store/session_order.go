@@ -81,7 +81,7 @@ func orderParent(ctx context.Context, tx bun.Tx, o *SessionOrder) (*Session, err
 	}
 	if src.IsIM() != probe.IsIM() || src.IMAccountID != probe.IMAccountID ||
 		src.Gen != o.ParentGen || src.OwnerID != o.OwnerID || src.AgentConfigID != o.AgentID ||
-		src.DerivedFrom != "" || !src.CanReadSession(&src) {
+		src.DerivedFrom != "" || !src.CanReadSession(&src) || Protected(ctx, tx, src.ID) {
 		return nil, errSessionOrder
 	}
 	return &src, nil

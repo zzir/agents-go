@@ -134,6 +134,7 @@ func (s *UserStore) Patch(ctx context.Context, id string, p UserPatch) error {
 			}
 			return err
 		}
+		wasRole := u.Role
 		wasAdmin := u.Role == RoleAdmin && u.DisabledAt.IsZero()
 		wasActive := u.DisabledAt.IsZero()
 		if p.Role != nil {
@@ -156,6 +157,16 @@ func (s *UserStore) Patch(ctx context.Context, id string, p UserPatch) error {
 			}
 			if n == 0 {
 				return ErrLastAdmin
+			}
+		}
+		if wasRole != u.Role || wasActive != u.DisabledAt.IsZero() {
+			if err := bumpAuthority(ctx, tx, "user", id); err != nil {
+				return err
+			}
+			if wasRole == RoleAdmin && u.Role != RoleAdmin {
+				if err := demoteGrants(ctx, tx, id); err != nil {
+					return err
+				}
 			}
 		}
 		if demoted || (wasActive && !u.DisabledAt.IsZero()) {

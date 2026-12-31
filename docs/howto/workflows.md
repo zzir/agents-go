@@ -226,21 +226,32 @@ trigger with it.
 
 ## Let an agent write workflows
 
-Workflow authoring is off by default. Open the agent in
-**Settings → Agent configuration → Agents**.
-Under **Tools & access**, turn on **Author workflows from a session**.
-The agent can then use two tools in a session.
+Edit your private agent under **Settings → Agents → Tools & access**.
+Enable **Workbench management**. Choose **List** to find definitions,
+**Read** to open an ID, and the specific changes you want to review.
+**Edit** selects list and read for convenience. **Delete** is separate.
+Select skills explicitly and use a provider you own or an eligible
+administrator-managed shared provider.
 
-- `get_workflow(name)` reads a definition.
-- `save_workflow({name, description, steps: [{name, agent, prompt, gate,
-  gate_pass, gate_fail, pause_before, compact_before, on_success,
-  on_failure}], budget})` creates or updates one — agents and edges by NAME,
-  never by id; the tool's description lists the agents on offer.
+In a new personal chat, supply the step agent IDs or allow the agent to
+list eligible agents. Ask it to create a workflow. Check the graph, step
+IDs, prompts, gates and budget before approving. Each proposal stands
+alone. Rejecting a subsequent edit keeps an earlier successful creation.
+Use the editor for published definitions. Deletion removes the reviewed
+triggers and keeps existing execution snapshots.
+See [management permissions](../reference/protocol.md#workbench-management).
 
-Every save is **approved first** — the approval card in the session is the
-review, the definition drawn as in the hub and, on an update, diffed against
-the stored one line by line
-([invariant 39](../explanation/workbench-invariants.md#tasks-and-workflows)). Saving under an
-existing name replaces that definition, and a saved workflow can be started in
-the same turn. Who may save under which name is
-[Authorization](../reference/protocol.md#authorization).
+### Upgrade and rollback
+
+Startup removes `behavior.workflow_authoring` without issuing permissions.
+Review old stop, approval and model tool-choice settings for `get_workflow`
+and `save_workflow`. Resubmit interrupted authoring requests after manually
+enrolling the agent. An obsolete sibling in the current interrupted
+response cancels that pause. Historical calls alone do not cancel it.
+The editor, REST definitions, `/workflow`, triggers and step approvals
+continue to use their existing execution paths.
+
+Before a downgrade, stop writes and back up the database. Resolve or cancel
+management pauses and isolate protected conversations from older clients
+and servers. Verify the old authoring flag stays off. Restore the matching
+pre-upgrade database when an older binary cannot enforce those boundaries.

@@ -13,7 +13,7 @@ type GuardrailStore struct {
 
 // NewGuardrailStore returns a GuardrailStore backed by db. Names are unique
 // (idx_guardrails_name); a duplicate is a UNIQUE error.
-func NewGuardrailStore(db *bun.DB) *GuardrailStore {
+func NewGuardrailStore(db bun.IDB) *GuardrailStore {
 	return &GuardrailStore{NewCrudStore[Guardrail](db, "guardrail")}
 }
 

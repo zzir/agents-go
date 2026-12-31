@@ -38,7 +38,7 @@ func (r *Runner) historyTools(im *imExecution, agent string, sessions bool) []*a
 				return nil, err
 			}
 			other, err := r.Deps.Sessions.Get(ctx, target)
-			if err != nil || !src.CanReadSession(other) {
+			if err != nil || !src.CanReadSession(other) || store.Protected(ctx, r.db, target) {
 				return nil, errSessionTarget
 			}
 			return session.NewSession(store.NewEntryStoreFor(r.db, other.Ref())), nil

@@ -279,7 +279,7 @@ func (h *WSHandler) resolve(conn *server.WSConn, runID, toolCallID, approvalID s
 	if !conn.Recheck() {
 		return
 	}
-	_, sessionID, err := resolveReviewedCall(conn.Context(), h.runner, pending, approve, scope, reason, target)
+	_, sessionID, err := resolveReviewedCall(bridge.WithDecisionActor(conn.Context(), conn.User), h.runner, pending, approve, scope, reason, target)
 	if err == nil {
 		h.audit(conn, "ws.approval", toolCallID, auditDecision(approve, scope, pending.call))
 	}

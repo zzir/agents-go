@@ -254,6 +254,7 @@ interface ToolCallPatch {
   command_review?: string;
   once_only?: boolean;
   requester_confirmation?: boolean;
+  management_preview?: ToolCall['management_preview'];
   memory_preview?: ToolCall['memory_preview'];
   output?: string;
   status?: string | null;

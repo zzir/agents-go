@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/management"
+
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/agents/session"
 	"github.com/zzir/agents-go/agents/tasks"
@@ -127,6 +129,9 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, wo
 	if revisions := built.mcpRevisions(res.State); len(revisions) > 0 {
 		res.State.Extra[mcpRevisionsKey], _ = json.Marshal(revisions)
 	}
+	if err := built.saveManagement(res.State, res.Interruptions, approvalID); err != nil {
+		return err
+	}
 	stateJSON, err := res.State.MarshalJSONWithAgentKeys(built.AgentIDs)
 	if err != nil {
 		return fmt.Errorf("serializing run state: %w", err)
@@ -136,8 +141,8 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, wo
 		at, requester := built.followupPause(item)
 		calls = append(calls, store.PendingToolCall{
 			FollowupAt: at, RequesterConfirmation: requester,
-			ApprovalID:    approvalID,
-			MemoryPreview: reviews.preview(item.CallID), CommandReview: built.commandReview, OnceOnly: built.onceOnly(item),
+			ApprovalID:        approvalID,
+			ManagementPreview: built.management.Preview(item.CallID), MemoryPreview: reviews.preview(item.CallID), CommandReview: built.commandReview, OnceOnly: built.onceOnly(item),
 			ToolCallID: item.CallID,
 			ToolName:   item.ToolName,
 			Arguments:  item.Arguments,
@@ -274,7 +279,7 @@ func (r *Runner) resolveCall(ctx context.Context, pending *store.PendingApproval
 // perCallApprovals are the decisions ApproveAll leaves to a person one by
 // one: a workflow definition or a memory the model proposes.
 var perCallApprovals = map[string]bool{
-	WorkflowSaveToolName: true, "memory_write": true, "memory_append": true,
+	"memory_write": true, "memory_append": true,
 	"memory_edit": true, "memory_move": true, "memory_delete": true,
 }
 
@@ -304,7 +309,7 @@ func (batch ApprovalBatch) match(pending *store.PendingApproval) (map[string]str
 			return nil, ErrApprovalChanged
 		}
 		seen[call.ToolCallID] = true
-		if !perCallApprovals[call.ToolName] {
+		if !perCallApprovals[call.ToolName] && !management.Writer(call.ToolName) {
 			eligible[call.ToolCallID] = call.ToolName
 		}
 	}
@@ -349,7 +354,7 @@ func (r *Runner) ApproveAll(ctx context.Context, sessionID string, batch Approva
 		// The SDK executes the restored interruptions, not their UI projection.
 		var items []*agents.ToolApprovalItem
 		for _, item := range state.Interruptions {
-			if perCallApprovals[item.ToolName] {
+			if perCallApprovals[item.ToolName] || management.Writer(item.ToolName) {
 				continue
 			}
 			if name, ok := eligible[item.CallID]; !ok || name != item.ToolName {
@@ -395,6 +400,10 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	var header struct {
 		SchemaVersion string                     `json:"schema_version"`
 		Extra         map[string]json.RawMessage `json:"extra"`
+	}
+	if store.RetiredCall(pending) {
+		r.abandonApproval(ctx, pending, errRetired.Error())
+		return "", errRetired
 	}
 	data := []byte(pending.State)
 	if err := json.Unmarshal(data, &header); err != nil {
@@ -464,6 +473,20 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	if string(header.Extra[agentRegistryKey]) != configIDRegistry {
 		return "", ErrApprovalAgentConflict
 	}
+	if (taskMeta != nil || im != nil) && len(header.Extra[managementKey]) > 0 {
+		return "", store.ErrManagementAccess
+	}
+	ctx, m, err := r.prepareManagement(ctx, pending.SessionID, sess.OwnerID, pending.AgentConfigID, pending.RunID, false, header.Extra[managementKey])
+	if err != nil {
+		if errors.Is(err, store.ErrPrivateContext) {
+			r.abandonApproval(ctx, pending, "management permissions changed")
+		}
+		return "", err
+	}
+	decision, err := r.managementDecision(ctx, pending, d, m)
+	if err != nil {
+		return "", err
+	}
 	rebuilt, err := r.buildForRun(ctx, pending.AgentConfigID, pending.WorkspaceID, taskMeta != nil, sess.OwnerID, im)
 	if err != nil {
 		if im.readsImage() && errors.Is(err, ErrIMVision) {
@@ -483,6 +506,9 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 			rebuilt.Release()
 		}
 	}()
+	if err := r.attachManagement(ctx, rebuilt, m); err != nil {
+		return "", err
+	}
 	state, err := rebuilt.restoreApproval(data)
 	if err != nil {
 		return "", err
@@ -522,7 +548,8 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 
 	// Deleting the record is the exclusive claim, ahead of the resume; for a
 	// task the claim and the row's CAS are ONE write — invariant 23.
-	if taskMeta != nil && taskMeta.TaskID != "" {
+	switch {
+	case taskMeta != nil && taskMeta.TaskID != "":
 		outcome, cerr := r.Deps.Tasks.ClaimPendingWorking(mctx, taskMeta.TaskID, pending)
 		if cerr != nil {
 			return "", fmt.Errorf("reclaiming task %s: %w", taskMeta.TaskID, cerr)
@@ -533,7 +560,11 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		case store.ClaimTaskNotPaused:
 			return "", r.notPausedError(mctx, taskMeta.TaskID, pending.RunID)
 		}
-	} else if im == nil {
+	case decision != nil:
+		if err := r.Deps.PendingApprovals.Decide(mctx, pending, decision); err != nil {
+			return "", err
+		}
+	case im == nil:
 		if err := r.Deps.PendingApprovals.Claim(mctx, pending); err != nil {
 			return "", fmt.Errorf("claiming pending approval: %w", err)
 		}
@@ -562,6 +593,10 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		return nil
 	}
 	runID, err = r.ResumeRun(pending.RunID, state, rebuilt, pending.SessionID, pending.AgentConfigID, pending.WorkspaceID, verify, onDone)
+	if err != nil && decision != nil {
+		_ = store.Invalidate(mctx, r.db, decision.ID, "invalidated")
+		return "", err
+	}
 	if errors.Is(err, errResumeStopped) {
 		// Stopped between the claim and the launch: nothing ran, nothing to
 		// restore (409).

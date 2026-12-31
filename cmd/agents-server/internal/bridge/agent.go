@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/management"
+
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/guardrails"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
@@ -36,7 +38,7 @@ type AgentDeps struct {
 	SandboxManager    *sandboxes.Manager
 	ChatGPTOAuth      *providers.ChatGPTOAuth
 	// RecordAudit records the acts a run performs on shared configuration (a
-	// save_workflow), attributed to the session's owner.
+	// configuration operation), attributed to the session owner.
 	RecordAudit protocol.AuditFunc
 }
 
@@ -68,8 +70,9 @@ func (d *AgentDeps) validate() error {
 
 // BuildResult contains the built agent and its resolved model provider.
 type BuildResult struct {
-	Agent    *agents.Agent
-	Provider agents.ModelProvider
+	management *management.Run
+	Agent      *agents.Agent
+	Provider   agents.ModelProvider
 
 	// AgentIDs identifies the exact built agents for approvals and live events.
 	// Names can repeat across scopes. Set only on the entry build.
@@ -251,10 +254,6 @@ func (r *Runner) attachChatTools(ctx context.Context, b *BuildResult, ownerID st
 			a.Tools = append(a.Tools, r.imTaskTools(im)...)
 		}
 		mark = bucketToolsSince(a, mark, store.ToolSourceTasks, &b.Profile)
-	}
-	if im == nil && cfg.Behavior.WorkflowAuthoring {
-		a.Tools = append(a.Tools, r.workflowTools(ctx, ownerID)...)
-		mark = bucketToolsSince(a, mark, store.ToolSourceWorkflows, &b.Profile)
 	}
 
 	reset := cfg.Compaction.Enabled && cfg.Compaction.ResetMode()

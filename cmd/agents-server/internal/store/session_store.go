@@ -138,6 +138,7 @@ func (s *SessionStore) ListPage(ctx context.Context, ownerID string, page Sessio
 			q = q.Where("s.id IN (?)", bun.List(page.IDs))
 		}
 		if src := page.Within; src != nil {
+			q = q.Where("NOT EXISTS (SELECT 1 FROM management_sessions AS ms WHERE ms.session_id=s.id)")
 			if src.IsIM() {
 				q = q.Where("s.origin='im' AND s.im_kind IN ('derived','thread') AND s.im_account_id=? AND s.im_place_id=?", src.IMAccountID, src.IMPlaceID)
 			} else {
@@ -392,6 +393,11 @@ func (s *SessionStore) SetOwner(ctx context.Context, id, ownerID string) error {
 		tree, err := sessionTree(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		for _, sid := range tree {
+			if Protected(ctx, tx, sid) {
+				return ErrPrivateContext
+			}
 		}
 		res, err := tx.NewUpdate().Model((*Session)(nil)).
 			Set("owner_id = ?", ownerID).Where("origin <> 'im'").

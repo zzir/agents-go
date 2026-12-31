@@ -592,7 +592,7 @@ type WorkflowStore struct {
 
 // NewWorkflowStore returns a WorkflowStore backed by db. Names are unique
 // per scope, case-insensitively (partial indexes, decisions §5.29).
-func NewWorkflowStore(db *bun.DB) *WorkflowStore {
+func NewWorkflowStore(db bun.IDB) *WorkflowStore {
 	return &WorkflowStore{NewCrudStore[Workflow](db, "workflow")}
 }
 

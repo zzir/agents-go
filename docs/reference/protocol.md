@@ -122,6 +122,57 @@ depends on scope. Members can access only their own
 [workspaces](#workspaces--apiv1workspaces) and
 [terminals](#terminal-endpoint--get-wsterminal). Admins can open any terminal.
 
+### Workbench management
+
+`GET /auth/me` reports `capabilities`, the resource/action ceiling for an enabled
+caller, and `management_approval`, whether this credential can decide an
+individual change. Refresh on reconnect. Account and resource checks still
+apply to each request. The bearer and credential kind stay server-side.
+
+`behavior.management` is optional. For example,
+`{"enabled":true,"workflows":["list","read","create","update"]}`
+enables four independent permissions. `delete` must be granted separately.
+There are no implicit permissions. An empty or disabled grant offers no tool.
+Only a private, runnable agent owned by the caller can receive grants.
+Select skills explicitly. Every model route must belong to the owner or
+be a global provider managed by an active admin. Disable grants before
+publication or transfer. The copy form clears them. Demotion strips site grants.
+
+Only a direct owner chat gets these tools. Invocations from IM, delegated
+messages, background tasks, workflow steps and scheduled work get none.
+A protected conversation retains its owner, generation, agent, permissions
+and authorization versions. It cannot be forked or reassigned. A change
+of authority or loss of access requires a new conversation. The owner
+retains the transcript. Sensitive model tracing is disabled.
+
+`workbench_list` takes `resource` and optional `search`, `offset` and `limit`
+(default 20, maximum 50). It searches visible summary names only.
+`workbench_get` takes `resource` and `id` and requires `read`.
+`workbench_inspect` uses the same inputs and checks `list` for each
+collection it expands. The queries never contact external services.
+
+For `configure_workflow` use `operation=create` with `config`, `update`
+with `id` and `changes`, or `delete` with `id`. Use stable step IDs
+and agent IDs. Creation never replaces a name collision. Delegated
+changes are limited to the caller's own private rows. Shared rows remain
+read-only, including for the owner and administrators.
+
+The REST pending call and WebSocket `run.tool_call` carry the same
+`management_preview` with operation ID, action, resource, scope, target,
+before and after values and effects as applicable. Show it to the owner
+without re-resolving names. Each write requires an explicit, unexpired
+one-time decision. Bulk approval, Slack, command trust and model review
+cannot decide it. A PAT can start the turn. Use an OAuth session for
+decisions. In static-token mode all clients share a single identity.
+Tool output contains only the outcome and ID of a successful write.
+
+The server claims the exact pause and records the decision together.
+Approval binds the actor, conversation, agent, run, call, input and
+dependency versions. The transaction repeats the checks and stores
+a unique receipt and audit entry. A conflict requires a fresh proposal.
+Restart invalidates claimed but uncommitted operations and preserves
+completed receipts. Synchronization is separate from the saved change.
+
 ### Sessions — `/api/v1/sessions`
 
 `POST /sessions` accepts an optional `agent_config_id` under the
@@ -346,7 +397,7 @@ once, in any order.
 }
 ```
 
-Decide `save_workflow`, memory changes, IM calls, task calls
+Decide management writes, memory changes, IM calls, task calls
 and unversioned pauses individually. Never apply a previous decision to a
 new version, even when the call IDs match.
 
@@ -601,7 +652,7 @@ The following agent options are off by default.
 |---|---|
 | `behavior.subagents` | Adds `spawn_task`, `task_status`, `task_retry` and `task_stop` to ordinary chat. IM also requires [task grants](#im-tasks-and-local-session-tools). |
 | `behavior.checklist` | Adds `todo_write` to chat and background runs. Accepted lists go to `checklist.md` in session memory. |
-| `behavior.workflow_authoring` | Adds `get_workflow` and `save_workflow` to ordinary chat. |
+| `behavior.management` | Explicit permissions on a private entry agent. See [management](#workbench-management). |
 | `behavior.background_commands` | Allows `exec_command` with `background: true` in chat. IM also requires [a grant](#im-tasks-and-local-session-tools). |
 | `behavior.override_system_prompt` | Omits the shared `system_prompt`, even when the agent's own `instructions` are empty. |
 

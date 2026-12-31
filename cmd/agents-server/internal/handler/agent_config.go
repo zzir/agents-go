@@ -50,6 +50,9 @@ var avatarPath = regexp.MustCompile(`^/avatars/[A-Za-z0-9_-]+\.svg$`)
 // otherwise hit at run time.
 func (h *AgentConfigHandler) validateAgentConfig(c *gin.Context, ac *store.AgentConfig) error {
 	ctx := c.Request.Context()
+	if store.RetiredChoice(ac) {
+		return badRequest("remove retired workflow tools from tool choice, stop and approval lists")
+	}
 	if ac.Name == "" {
 		return badRequest("name is required")
 	}

@@ -76,7 +76,7 @@ export function ApprovalActions({ toolCall, cardRef, reviewBlocked, reviewMemory
               onApprove?.(tool_call_id, 'once', { ...decision, memory_scope: scope }))}>{label}</Button>
           )) : (
             <Button size="small" variant="primary" onClick={() => decide(approve)}>
-              {tool_name === 'exec_command' ? 'Approve once' : tool_name === 'save_workflow' ? 'Save workflow' : 'Approve'}
+              {tool_name === 'exec_command' || toolCall.management_preview ? 'Approve once' : 'Approve'}
             </Button>
           )}
           <RejectButton ref={rejectRef} onReject={reason => decide(() => onReject?.(tool_call_id, reason, decision))} />

@@ -1,0 +1,136 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"time"
+
+	"github.com/zzir/agents-go/agents"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/management"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
+)
+
+const managementKey = "workbench_management"
+
+type managementRoute struct{}
+type decisionActor struct{}
+
+// WithDecisionActor binds the current authenticated credential to a decision.
+func WithDecisionActor(ctx context.Context, user protocol.UserInfo) context.Context {
+	return context.WithValue(ctx, decisionActor{}, user)
+}
+
+func (r *Runner) managementServices() management.Services {
+	return management.Services{DB: r.db}
+}
+
+func (r *Runner) prepareManagement(ctx context.Context, sid, owner, agent, run string, direct bool, raw json.RawMessage) (context.Context, *management.Run, error) {
+	if !direct && len(raw) == 0 {
+		if store.Protected(ctx, r.db, sid) {
+			return ctx, nil, store.ErrPrivateContext
+		}
+		return ctx, nil, nil
+	}
+	cfg, err := r.Deps.AgentConfigs.Get(ctx, agent)
+	if err != nil {
+		return ctx, nil, err
+	}
+	m := &management.Run{RunID: run, Reviews: map[string]*management.Review{}}
+	if len(raw) > 0 {
+		if json.Unmarshal(raw, m) != nil || m.Binding == nil || m.RunID != run || m.Reviews == nil {
+			return ctx, nil, store.ErrPrivateContext
+		}
+	}
+	proof, err := store.BindManagement(ctx, r.db, sid, owner, cfg, direct, m.Binding)
+	if err != nil || proof == nil {
+		return ctx, nil, err
+	}
+	m.Binding = proof
+	return context.WithValue(ctx, managementRoute{}, proof), m, nil
+}
+
+func (r *Runner) attachManagement(ctx context.Context, b *BuildResult, m *management.Run) error {
+	if m == nil {
+		return nil
+	}
+	if !reflect.DeepEqual(&m.Binding.Grants, b.Config.Behavior.Management) {
+		return store.ErrPrivateContext
+	}
+	if _, err := m.Binding.Verify(ctx, r.db); err != nil {
+		return err
+	}
+	b.management = m
+	b.TraceIncludeSensitive = false
+	b.Agent.Handoffs = nil
+	b.Agent.Tools = append(b.Agent.Tools, m.Tools(r.managementServices())...)
+	return nil
+}
+
+func (r *Runner) managementDecision(ctx context.Context, p *store.PendingApproval, d approvalDecision, m *management.Run) (*store.ManagementOperation, error) {
+	call := d.im.Call
+	if !management.Writer(call.ToolName) {
+		return nil, nil
+	}
+	u, _ := ctx.Value(decisionActor{}).(protocol.UserInfo)
+	if m == nil || m.Binding == nil || u.ID != m.Binding.Owner || !authz.CanDecide(u.Credential) || d.batch || d.im.Click != nil || d.scope != "" && d.scope != ApprovalOnce {
+		return nil, store.ErrManagementAccess
+	}
+	rev := m.Reviews[call.ToolCallID]
+	if rev == nil || rev.Args != call.Arguments || rev.Tool != call.ToolName || rev.ApprovalID == "" || rev.ApprovalID != call.ApprovalID || call.ManagementPreview == nil || rev.Preview.ID != call.ManagementPreview.ID {
+		return nil, store.ErrManagementAccess
+	}
+	if ttl := r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes); ttl > 0 {
+		rev.Deadline = p.CreatedAt.Add(time.Duration(ttl) * time.Minute)
+		if !time.Now().Before(rev.Deadline) {
+			r.abandonApproval(ctx, p, "expired")
+			return nil, store.ErrNotFound
+		}
+	}
+	return rev.Operation(m.Binding, p.RunID, call.ToolCallID, d.im.Approve), nil
+}
+
+func (b *BuildResult) saveManagement(state *agents.RunState, items []*agents.ToolApprovalItem, approvalID string) error {
+	if b.management == nil {
+		return nil
+	}
+	for _, item := range items {
+		if !management.Writer(item.ToolName) {
+			continue
+		}
+		rev := b.management.Reviews[item.CallID]
+		if rev == nil || rev.Args != item.Arguments || rev.Tool != item.ToolName || item.Agent != b.Agent {
+			return store.ErrManagementAccess
+		}
+		rev.ApprovalID = approvalID
+	}
+	raw, err := json.Marshal(b.management)
+	if err != nil {
+		return err
+	}
+	state.Extra[managementKey] = raw
+	return nil
+}
+
+var errRetired = errors.New("workflow authoring was retired. Enable management permissions and submit a new request")
+
+// RecoverManagement closes obsolete pauses and reconciles interrupted writes.
+func (r *Runner) RecoverManagement(ctx context.Context) error {
+	if err := r.managementServices().Recover(ctx); err != nil {
+		return err
+	}
+	pauses, err := r.Deps.PendingApprovals.ListOlderThan(ctx, time.Now().Add(time.Hour))
+	if err != nil {
+		return err
+	}
+	for i := range pauses {
+		if store.RetiredCall(&pauses[i]) {
+			r.abandonApproval(ctx, &pauses[i], errRetired.Error())
+		}
+	}
+	return nil
+}

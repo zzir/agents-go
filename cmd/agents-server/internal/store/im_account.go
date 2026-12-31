@@ -13,7 +13,7 @@ import (
 )
 
 // IMStore owns the transitions between receipts, sessions and physical posts.
-type IMStore struct{ db *bun.DB }
+type IMStore struct{ db bun.IDB }
 
 // ErrIMConflict refuses a stale configuration or state transition.
 var ErrIMConflict = errors.New("IM state changed. Refresh before retrying")

@@ -44,12 +44,12 @@ func (m *Skill) QualifiedName() string {
 // SkillStore persists SKILL.md documents.
 type SkillStore struct {
 	*CrudStore[Skill]
-	db *bun.DB
+	db bun.IDB
 }
 
 // NewSkillStore returns a SkillStore backed by db. Names are unique per scope
 // (partial indexes, decisions §5.29); a duplicate is a UNIQUE error.
-func NewSkillStore(db *bun.DB) *SkillStore {
+func NewSkillStore(db bun.IDB) *SkillStore {
 	return &SkillStore{CrudStore: NewCrudStore[Skill](db, "skill"), db: db}
 }
 

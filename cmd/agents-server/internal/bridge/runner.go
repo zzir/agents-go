@@ -8,6 +8,8 @@ import (
 	"runtime/debug"
 	"sync"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/management"
+
 	"github.com/uptrace/bun"
 
 	"github.com/zzir/agents-go/agents"
@@ -454,7 +456,17 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	built := spec.built
 	if built == nil {
 		var err error
+		var m *management.Run
+		ctx, m, err = r.prepareManagement(ctx, sessionID, ownerID, agentConfigID, runID, spec.fresh && task == nil && im == nil && spec.input.Direct, nil)
+		if err != nil {
+			return failTurn("", protocol.CodeConfigError, err, "", "")
+		}
 		built, err = r.buildForRun(ctx, agentConfigID, workspaceID, task != nil, ownerID, im)
+		if err == nil {
+			if err = r.attachManagement(ctx, built, m); err != nil {
+				built.Release()
+			}
+		}
 		if err != nil {
 			return failTurn("", protocol.CodeConfigError, err, "", "")
 		}
@@ -516,6 +528,9 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 
 	opts := runOptionsFor(built, runSession, provider, tracer, trustSessionID(sessionID, task), logging.Ctx(ctx),
 		contextBudget(ctx, built, sa))
+	if built.management != nil {
+		opts.Log.SensitiveData = false
+	}
 	if im.readsImage() {
 		// Resolve again after an approval, before the SDK may execute
 		// even the first previously approved call.
@@ -663,7 +678,7 @@ func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, workspace
 				ToolCallID:            item.CallID,
 				ToolName:              item.ToolName,
 				Arguments:             item.Arguments,
-				NeedsApproval:         true, MemoryPreview: preview, CommandReview: built.commandReview, OnceOnly: built.onceOnly(item),
+				NeedsApproval:         true, ManagementPreview: built.management.Wire(item.CallID), MemoryPreview: preview, CommandReview: built.commandReview, OnceOnly: built.onceOnly(item),
 			})
 		}
 		// Terminal for this segment; the decision reopens this run id.

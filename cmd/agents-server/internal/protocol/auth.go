@@ -3,10 +3,13 @@ package protocol
 // UserInfo identifies the authenticated caller: the /auth/me response shape,
 // and what the auth middleware attaches to the request for handlers to read.
 type UserInfo struct {
-	ID    string `json:"id"`
-	Email string `json:"email"`
-	Name  string `json:"name,omitempty"`
-	Role  string `json:"role"`
+	Credential         string              `json:"-"`
+	Capabilities       map[string][]string `json:"capabilities,omitempty"`
+	ManagementApproval bool                `json:"management_approval,omitempty"`
+	ID                 string              `json:"id"`
+	Email              string              `json:"email"`
+	Name               string              `json:"name,omitempty"`
+	Role               string              `json:"role"`
 	// AvatarURL is the login provider's picture, when it gave one.
 	AvatarURL string `json:"avatar_url,omitempty"`
 }

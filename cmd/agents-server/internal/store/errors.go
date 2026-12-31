@@ -80,7 +80,7 @@ func identifierPrefix(s string) string {
 
 // updateColumn sets a single column on the row identified by id, ErrNotFound
 // when the row did not exist. label names the entity for error messages.
-func updateColumn(ctx context.Context, db *bun.DB, model any, label, id, column string, value any) error {
+func updateColumn(ctx context.Context, db bun.IDB, model any, label, id, column string, value any) error {
 	res, err := db.NewUpdate().Model(model).Set(column+" = ?", value).Where("id = ?", id).Exec(ctx)
 	if err == nil {
 		err = requireRows(res)

@@ -89,6 +89,8 @@ func classify(err error) *apiError {
 		return badRequest("no such user")
 	case errors.Is(err, store.ErrProviderRef), errors.Is(err, store.ErrProviderScope), errors.Is(err, store.ErrSlackMCPPrivate):
 		return badRequest(err.Error())
+	case errors.Is(err, store.ErrPrivateContext), errors.Is(err, store.ErrManagementAccess):
+		return forbidden(err.Error())
 	case errors.Is(err, store.ErrSameScope), errors.Is(err, store.ErrOwnershipChanged), errors.Is(err, store.ErrSlackOAuthMove),
 		errors.Is(err, store.ErrGroupExists), errors.Is(err, store.ErrSandboxMoveDestination):
 		return conflict(err.Error())

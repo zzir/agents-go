@@ -920,12 +920,24 @@ with their durable run record.
 
 [Rule 32](workbench-invariants.md#tasks-and-workflows)
 
+### 5.208 Bind management authority to a direct conversation
+
+Use fixed role limits and explicit independent permissions on private agents.
+A global admin bypass or automatic conversion of the workflow switch would
+grant authority without consent. Require a separate owner decision and
+revalidate the frozen change inside the write transaction. Stamp the
+conversation before it receives management data. This costs a new chat
+after revocation and extra storage and locking for decisions. PostgreSQL
+serializes short management writes against configuration changes to
+protect dependency sets. Never perform remote calls while holding them.
+
+[Rule 39](workbench-invariants.md#tasks-and-workflows) · [Contract](../reference/protocol.md#workbench-management)
+
 ### 5.58 Saving a model-authored workflow requires approval
 
-An agent with workflow authoring enabled proposes a named workflow through
-`save_workflow`. Approval covers the resolved configuration. Letting the model
-choose step IDs could break retries that refer to existing steps. The server
-preserves those IDs, and even a small valid change requires review.
+Retired the name-based authoring pair in favor of explicit, ID-bound
+management operations. Existing definitions and executions keep their step IDs.
+Even a small valid change requires review. See the management decision below.
 
 [Rule 39](workbench-invariants.md#tasks-and-workflows) · [§5.29](#529-configuration-rows-are-private-or-global)
 

@@ -360,8 +360,10 @@ describe('ToolCallCard approval', () => {
     act(() => { box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
     expect(b.reject.mock.calls).toEqual([['c1', 'split step 2', identity]]);
     b.unmount();
-    const c = mount(pending('save_workflow', { name: 'w' }));
-    expect(c.buttons()[0].textContent).toBe('Save workflow');
+    const c = mount({ ...pending('configure_workflow', { operation: 'create' }), management_preview: {
+      resource: 'workflows', id: 'o', scope: 'private', action: 'create', after: { name: 'w', steps: [] },
+    } });
+    expect(c.buttons()[0].textContent).toBe('Approve once');
     c.unmount();
   });
 

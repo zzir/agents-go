@@ -25,7 +25,7 @@ var ErrProviderScope = errors.New("provider_id names a provider outside the agen
 // writeReferencingProvider runs write in ONE transaction that first reads (on
 // PostgreSQL share-locks) the provider row the write references; write
 // receives it, nil when providerID is empty.
-func writeReferencingProvider(ctx context.Context, db *bun.DB, providerID string, write func(ctx context.Context, tx bun.Tx, pv *Provider) error) error {
+func writeReferencingProvider(ctx context.Context, db bun.IDB, providerID string, write func(ctx context.Context, tx bun.Tx, pv *Provider) error) error {
 	return db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		var pv *Provider
 		if providerID != "" {
@@ -53,12 +53,12 @@ func refProviderScope(pv *Provider, holderScope, holderOwner string) error {
 // ProviderStore persists provider endpoints and their credentials.
 type ProviderStore struct {
 	*CrudStore[Provider]
-	db *bun.DB
+	db bun.IDB
 }
 
 // NewProviderStore returns a ProviderStore backed by db. Names are unique per
 // scope (partial indexes, decisions §5.29); a duplicate is a UNIQUE error.
-func NewProviderStore(db *bun.DB) *ProviderStore {
+func NewProviderStore(db bun.IDB) *ProviderStore {
 	return &ProviderStore{CrudStore: NewCrudStore[Provider](db, "provider").withSecrets(sealProvider, openProvider), db: db}
 }
 

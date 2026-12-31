@@ -142,16 +142,20 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (protocol.Use
 		if s.staticToken == "" || subtle.ConstantTimeCompare([]byte(bearer), []byte(s.staticToken)) != 1 {
 			return protocol.UserInfo{}, server.ErrUnauthorized
 		}
-		return s.localUser, nil
+		u := s.localUser
+		u.Credential = "static"
+		return u, nil
 	}
-	u, _, err := s.tokens.Authenticate(ctx, bearer)
+	u, tok, err := s.tokens.Authenticate(ctx, bearer)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return protocol.UserInfo{}, server.ErrUnauthorized
 		}
 		return protocol.UserInfo{}, err
 	}
-	return userInfoOf(u), nil
+	info := userInfoOf(u)
+	info.Credential = tok.Kind
+	return info, nil
 }
 
 // Logout revokes the presented session token; a no-op in token mode and for a

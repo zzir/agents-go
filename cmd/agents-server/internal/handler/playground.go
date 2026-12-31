@@ -326,8 +326,7 @@ func (h *PlaygroundHandler) AgentTools(c *gin.Context) error {
 	if _, err := h.runnableAgent(c); err != nil {
 		return err
 	}
-	// The surface as the caller's own runs would get it — a member's
-	// listing does not show the save_workflow their runs never carry.
+	// A tools listing has no authority to initiate a management turn.
 	u, _ := server.CurrentUser(c)
 	built, err := h.runner.BuildFullAgent(c.Request.Context(), c.Param("id"), "", u.ID)
 	if err != nil {

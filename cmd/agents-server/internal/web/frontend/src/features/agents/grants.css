@@ -1,0 +1,9 @@
+.workbench-grants { margin-block: 12px; min-width: 0; }
+.workbench-grants-scroll { overflow-x: auto; margin-block: 10px; border: 1px solid var(--borderColor-default); border-radius: 8px; }
+.workbench-grants table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.workbench-grants :is(th, td) { text-align: center; padding: 6px; }
+.workbench-grants th:first-child { text-align: left; padding-left: 12px; white-space: nowrap; }
+.workbench-grants tr + tr, .workbench-grants tbody { border-top: 1px solid var(--borderColor-muted); }
+.workbench-grants thead { background: var(--bgColor-muted); color: var(--fgColor-muted); }
+.workbench-grants input { width: 16px; height: 16px; accent-color: var(--bgColor-accent-emphasis); vertical-align: middle; cursor: pointer; }
+.workbench-grants .FormControl-caption { margin-block: 6px; }

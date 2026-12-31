@@ -232,7 +232,8 @@ func (h *ApprovalHandler) resolve(c *gin.Context, approve bool, scope bridge.App
 		return errNotFound
 	}
 	server.SetAuditDetail(c, auditDecision(approve, scope, p.call))
-	runID, _, err := resolveReviewedCall(c.Request.Context(), h.runner, p, approve, scope, reason, target)
+	user, _ := server.CurrentUser(c)
+	runID, _, err := resolveReviewedCall(bridge.WithDecisionActor(c.Request.Context(), user), h.runner, p, approve, scope, reason, target)
 	if err != nil {
 		return h.resolveError(err)
 	}

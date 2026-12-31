@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/authn"
@@ -381,6 +383,8 @@ func (h *AuthHandler) Me(c *gin.Context) error {
 	if !ok {
 		return unauthorized("unauthorized")
 	}
+	u.Capabilities = (authz.Actor{ID: u.ID, Role: u.Role}).Capabilities()
+	u.ManagementApproval = authz.CanDecide(u.Credential)
 	c.JSON(http.StatusOK, u)
 	return nil
 }

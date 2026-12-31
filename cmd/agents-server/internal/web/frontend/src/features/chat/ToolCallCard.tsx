@@ -16,6 +16,7 @@ import { ToolCallHeader } from './ToolCallHeader';
 import { ToolDetails } from './ToolDetails';
 import { ToolCode, ToolOutputBody, ToolTextBlock } from './ToolOutputBody';
 import { primaryArg, receiptKind } from './toolPresentation';
+import { ManagementChange } from './ManagementChange';
 import { WorkflowSpecBody } from './WorkflowSpecBody';
 
 interface ToolCallCardProps {
@@ -69,7 +70,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, reviewBlocked
   const pendingApproval = !!needs_approval && !status;
   const reviewMemory = pendingApproval && MEMORY_MUTATIONS.has(tool_name);
   const preview = toolCall.memory_preview;
-  const blocked = reviewMemory && !canReviewMemory(tool_name, preview);
+  const blocked = (pendingApproval && tool_name.startsWith('configure_') && !toolCall.management_preview) || reviewMemory && !canReviewMemory(tool_name, preview);
   const cardRef = useRef<HTMLDivElement>(null);
   // Follow a running tool automatically until the reader takes control.
   const [open, setOpen] = useState<boolean | null>(null);
@@ -117,10 +118,12 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, reviewBlocked
       onToggle={() => expanded ? setOpen(false) : keepOpen()}
       className={'ToolCallCard' + (error ? ' ToolCallCard--error' : pendingApproval ? ' ToolCallCard--pending' : streaming ? ' ToolCallCard--live' : '')}
     >
-      {reviewMemory && preview && !blocked ? (
+      {pendingApproval && toolCall.management_preview ? (
+        <ManagementChange preview={toolCall.management_preview} />
+      ) : reviewMemory && preview && !blocked ? (
         <MemoryChange tool={tool_name} preview={preview} im={im} />
       ) : body.kind === 'workflow' ? (
-        <WorkflowSpecBody spec={body.spec} pending={pendingApproval} />
+        <WorkflowSpecBody spec={body.spec} />
       ) : body.kind === 'memory' ? (
         <div className="ToolCallCard-memory">
           <div className="ToolCallCard-memory-head"><bdi>{body.path}</bdi></div>

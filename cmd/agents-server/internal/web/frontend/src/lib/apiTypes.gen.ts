@@ -10566,6 +10566,21 @@ export interface components {
         };
         /** @enum {string} */
         "agents.Verbosity": "low" | "medium" | "high";
+        /** @enum {string} */
+        "authz.Action": "list" | "read" | "create" | "update" | "delete" | "publish" | "unpublish" | "transfer" | "execute" | "connect" | "disconnect" | "enable" | "disable" | "import" | "sync" | "test";
+        "authz.Grants": {
+            agents?: components["schemas"]["authz.Action"][];
+            enabled?: boolean;
+            guardrails?: components["schemas"]["authz.Action"][];
+            im_connections?: components["schemas"]["authz.Action"][];
+            im_definitions?: components["schemas"]["authz.Action"][];
+            mcp?: components["schemas"]["authz.Action"][];
+            memory?: components["schemas"]["authz.Action"][];
+            providers?: components["schemas"]["authz.Action"][];
+            sandboxes?: components["schemas"]["authz.Action"][];
+            skills?: components["schemas"]["authz.Action"][];
+            workflows?: components["schemas"]["authz.Action"][];
+        };
         "bridge.DecisionSample": {
             elapsed_ms?: number;
             expected?: string;
@@ -11699,8 +11714,12 @@ export interface components {
         "protocol.UserInfo": {
             /** @description AvatarURL is the login provider's picture, when it gave one. */
             avatar_url?: string;
+            capabilities?: {
+                [key: string]: string[];
+            };
             email?: string;
             id?: string;
+            management_approval?: boolean;
             name?: string;
             role?: string;
         };
@@ -11862,6 +11881,7 @@ export interface components {
             checklist?: boolean;
             handoff_description?: string;
             handoff_input_filter?: string;
+            management?: components["schemas"]["authz.Grants"];
             max_tool_concurrency?: number;
             max_turns?: number;
             /**
@@ -11893,11 +11913,6 @@ export interface components {
             tool_not_found_behavior?: string;
             /** @description Vision admits image attachments on this agent's runs; off by default. */
             vision?: boolean;
-            /**
-             * @description WorkflowAuthoring gives the agent's chat runs get_workflow /
-             *     save_workflow; off by default.
-             */
-            workflow_authoring?: boolean;
         };
         "store.CompactionGroup": {
             compaction_enabled?: boolean;

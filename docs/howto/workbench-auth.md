@@ -196,7 +196,7 @@ reads. Manual trigger starts use the ordinary API request record.
 | `ws.approval` | Connection user | Tool call ID | Verdict, scope and tool |
 | `terminal.open` | Connection user | Workspace ID | Workspace name and owner ID |
 | `workspace.host`, `workspace.export` | Requesting user | Workspace ID | Workspace name |
-| `workflow.save` | Session owner | Workflow ID | Whether `save_workflow` created or updated it |
+| `management.<resource>.<operation>` | Session owner | Target ID when known | Operation, agent, run and decision or outcome |
 | `trigger.fire` | Session owner | Trigger ID | Source and started run or task ID |
 | `trigger.im.fire` | Schedule owner | Schedule ID | Execution ID and initial status |
 

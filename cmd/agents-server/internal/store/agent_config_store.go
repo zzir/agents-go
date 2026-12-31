@@ -14,14 +14,17 @@ import (
 // AgentConfigStore persists agent configurations.
 type AgentConfigStore struct {
 	*CrudStore[AgentConfig]
-	db *bun.DB
+	db bun.IDB
 }
 
 // NewAgentConfigStore returns an AgentConfigStore backed by db. Names are
 // unique per scope (partial indexes, decisions §5.29); a duplicate is a UNIQUE error.
-func NewAgentConfigStore(db *bun.DB) *AgentConfigStore {
+func NewAgentConfigStore(db bun.IDB) *AgentConfigStore {
 	return &AgentConfigStore{CrudStore: NewCrudStore[AgentConfig](db, "agent config"), db: db}
 }
+
+// Database returns the connection used to revalidate outbound model routes.
+func (s *AgentConfigStore) Database() bun.IDB { return s.db }
 
 // Create writes the agent in the provider-guarded transaction: a provider
 // deleted or re-scoped since validation is refused (ErrProviderRef / ErrProviderScope).
@@ -31,6 +34,9 @@ func (s *AgentConfigStore) Create(ctx context.Context, ac *AgentConfig) error {
 			return err
 		}
 		if err := checkFallbackRefs(ctx, tx, ac.Resilience.FallbackModels, ac.Scope, ac.OwnerID); err != nil {
+			return err
+		}
+		if err := checkManagement(ctx, tx, ac); err != nil {
 			return err
 		}
 		_, err := tx.NewInsert().Model(ac).Exec(ctx)
@@ -53,6 +59,14 @@ func (s *AgentConfigStore) Update(ctx context.Context, id string, m *AgentConfig
 			// values the row will actually hold.
 			if err := refProviderScope(pv, m.Scope, m.OwnerID); err != nil {
 				return err
+			}
+			if err := checkManagement(ctx, tx, m); err != nil {
+				return err
+			}
+			if prev.Behavior.Management != nil || m.Behavior.Management != nil {
+				if err := bumpAuthority(ctx, tx, "agent", id); err != nil {
+					return err
+				}
 			}
 			if prev.Behavior.Vision && (!m.Behavior.Vision || prev.ProviderID != m.ProviderID || prev.Model != m.Model) {
 				if err := revokeModelImages(ctx, tx, "agent_config_id", id); err != nil {
@@ -151,6 +165,12 @@ func (s *AgentConfigStore) rewriteScopeOrOwner(ctx context.Context, id string, w
 			// Re-pointed between the probe and the lock: the caller retries
 			// (lock order).
 			return ErrOwnershipChanged
+		}
+		if ac.Behavior.Management != nil {
+			return ErrManagementAccess
+		}
+		if err := bumpAuthority(ctx, tx, "agent", id); err != nil {
+			return err
 		}
 		scope, owner := want(ac)
 		if scope == "" {

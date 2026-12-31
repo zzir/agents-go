@@ -88,7 +88,7 @@ func TestBuildForRunEntryTools(t *testing.T) {
 	r, _, _, configs := newTaskTestRunner(t)
 	ac := &store.AgentConfig{
 		OwnerID: store.LocalUserID, Name: "worker", Model: "gpt-test",
-		Behavior:   store.BehaviorGroup{Subagents: true, WorkflowAuthoring: true, Checklist: true},
+		Behavior:   store.BehaviorGroup{Subagents: true, Checklist: true},
 		Compaction: store.CompactionGroup{Enabled: true, Mode: store.CompactionModeReset},
 		Session:    store.SessionGroup{SessionTools: true},
 		Approval:   store.ApprovalGroup{Mode: store.ApprovalModeAlways},
@@ -104,7 +104,7 @@ func TestBuildForRunEntryTools(t *testing.T) {
 	}
 	account.TaskAgents = store.StringList{ac.ID}
 	for _, tc := range []struct{ source, destination, want string }{
-		{"chat", "", "spawn_task task_status save_workflow session_list history_search memory_view new_context"},
+		{"chat", "", "spawn_task task_status session_list history_search memory_view new_context"},
 		{"slack", "thread", "spawn_task task_status session_list history_search memory_view new_context reply_to_chat"},
 		{"wake", "thread", "task_status session_list history_search memory_view new_context reply_to_chat"},
 		{"schedule", "root", "spawn_task task_status history_search memory_view new_context reply_to_chat"},
@@ -126,7 +126,7 @@ func TestBuildForRunEntryTools(t *testing.T) {
 				t.Fatal("entry lost its identity or checklist approval")
 			}
 			want := strings.Fields(tc.want)
-			for _, name := range strings.Fields("spawn_task task_status save_workflow session_list history_search memory_view new_context reply_to_chat") {
+			for _, name := range strings.Fields("spawn_task task_status session_list history_search memory_view new_context reply_to_chat") {
 				if hasTool(b, name) != slices.Contains(want, name) {
 					t.Errorf("unexpected availability of %s", name)
 				}

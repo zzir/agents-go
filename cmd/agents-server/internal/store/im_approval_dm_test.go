@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+
+	"github.com/uptrace/bun"
 )
 
 type dmApprovalCase struct {
@@ -105,7 +107,7 @@ func TestIMApprovalDMRequiresOriginalPause(t *testing.T) {
 	}
 	p := *f.decision.Pending
 	p.ToolCalls = raw
-	if err := NewPendingApprovalStore(f.db.db).Save(ctx, &p); err != nil {
+	if err := NewPendingApprovalStore(f.db.db.(*bun.DB)).Save(ctx, &p); err != nil {
 		t.Fatal(err)
 	}
 	if token, call, err := f.db.DMApprovalForPost(ctx, f.dm); !errors.Is(err, ErrNotFound) || token != "" || call != nil {
@@ -250,7 +252,7 @@ func TestIMApprovalDMLateReceipt(t *testing.T) {
 	if err := f.db.Receipt(ctx, &checks[0], "posted", f.click.MessageTS, "verified", 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewSessionStore(f.db.db).Delete(ctx, f.run.SessionID); err != nil {
+	if err := NewSessionStore(f.db.db.(*bun.DB)).Delete(ctx, f.run.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	if edits, err := f.db.CardUpdates(ctx, f.account); err != nil || len(edits) != 2 || edits[0].Status != "expired" || edits[1].Status != "expired" {

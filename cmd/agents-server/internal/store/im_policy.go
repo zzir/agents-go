@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uptrace/bun"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
 )
 
 // IMSitePolicy controls Slack installations and shared model requests for members.
@@ -40,7 +41,7 @@ type imBudget struct {
 }
 
 func activeOwner(u *User) bool {
-	return u.DisabledAt.IsZero() && (u.Role == RoleMember || u.Role == RoleAdmin)
+	return u.DisabledAt.IsZero() && (authz.Actor{ID: u.ID, Role: u.Role}).Active()
 }
 
 func imPolicy(ctx context.Context, db bun.IDB) (IMSitePolicy, error) {
