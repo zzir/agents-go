@@ -14,6 +14,17 @@ func TestPublishedContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	schemas := at(spec, "components", "schemas")
+	for name, n := range map[string]int{"handler.triggerReq": 4, "handler.storageWrite": 2} {
+		branches := at(schemas, name)["oneOf"].([]any)
+		if len(branches) != n {
+			t.Fatal(name, len(branches))
+		}
+		for _, branch := range branches {
+			if branch.(object)["additionalProperties"] != false {
+				t.Errorf("%s accepts ambiguous fields", name)
+			}
+		}
+	}
 	for _, tc := range []struct{ name, field, kind string }{
 		{"store.Sandbox", "config", "object"}, {"handler.sandboxReq", "config", "object"},
 		{"store.Guardrail", "config", "object"}, {"guardrails.Def", "config", "object"},
@@ -25,6 +36,7 @@ func TestPublishedContracts(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ path, method, status, media string }{
+		{"/triggers", "post", "413", "application/json"}, {"/triggers", "get", "429", "application/json"}, {"/triggers", "get", "503", "application/json"},
 		{"/runs/{id}/events", "get", "200", "text/event-stream"}, {"/runs/{id}/events", "get", "404", "application/json"},
 		{"/workspaces/{id}/export", "get", "502", "application/json"}, {"/workspaces/{id}/export", "get", "200", "application/x-tar"},
 		{"/playground/generate", "post", "200", "application/json"}, {"/playground/generate", "post", "200", "text/event-stream"},

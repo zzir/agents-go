@@ -52,6 +52,13 @@ func (r *Runner) startSessionWorkflow(ctx context.Context, sess *store.Session, 
 		if err != nil {
 			return nil, err
 		}
+		if !store.Visible(wf.Scope, wf.OwnerID, sess.OwnerID, false) {
+			return nil, store.ErrNotFound
+		}
+		ctx, err = store.WithWorkflowStart(ctx, sess, wf)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := wf.CheckReviewed(ctx); err != nil {
 		return nil, err
@@ -61,7 +68,8 @@ func (r *Runner) startSessionWorkflow(ctx context.Context, sess *store.Session, 
 	}
 	// Every step's agent is checked up front (invariant 13).
 	for i := range wf.Steps {
-		if _, err := r.Deps.AgentConfigs.Runnable(ctx, wf.Steps[i].AgentConfigID); err != nil {
+		agent, err := r.Deps.AgentConfigs.Runnable(ctx, wf.Steps[i].AgentConfigID)
+		if err != nil || !store.RefVisible(agent.Scope, agent.OwnerID, wf.Scope, wf.OwnerID) {
 			return nil, fmt.Errorf("%w: step %d (%s) names no agent", ErrWorkflowUnavailable, i+1, wf.Steps[i].Name)
 		}
 	}

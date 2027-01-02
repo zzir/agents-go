@@ -37,7 +37,7 @@ export function NewWorkspaceDialog({ sandboxes, initialSandboxId, onCreated, onC
     if (!sandbox || !name.trim() || saving) return;
     setSaving(true);
     try {
-      const created = await api.workspaces.create({ name: name.trim(), sandbox_id: sandbox.id, env: cleanEnv(env) }) as Workspace;
+      const created = await api.workspaces.create({ name: name.trim(), sandbox_id: sandbox.id, env: cleanEnv(env) });
       onCreated(created);
     } catch (e) {
       // 409: a workspace of that name already exists on this machine.

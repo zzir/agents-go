@@ -77,3 +77,22 @@ func TestWorkflowRunAnswersTheHubsRefusals(t *testing.T) {
 		t.Fatalf("run into a draining server = %d %s, want 503", code, body)
 	}
 }
+
+func TestWorkflowRunRejectsAdminReadingForeignPrivateWorkflow(t *testing.T) {
+	r := authzRig(t)
+	ctx := t.Context()
+	wf := &store.Workflow{Name: "private", OwnerID: memberUser.ID}
+	if err := store.NewWorkflowStore(r.db).Create(ctx, wf); err != nil {
+		t.Fatal(err)
+	}
+	sess := &store.Session{ID: store.NewID(), OwnerID: adminUser.ID, Name: "owned"}
+	if err := r.sessions.Create(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	req := as(adminUser, http.MethodPost, "/api/v1/workflows/"+wf.ID+"/runs", `{"session_id":"`+sess.ID+`","workspace_id":"`+store.NewID()+`"}`)
+	req.Header.Set("Expected-Revision", wf.Revision)
+	rec := serve(r.engine, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("run by admin: %d %s", rec.Code, rec.Body)
+	}
+}

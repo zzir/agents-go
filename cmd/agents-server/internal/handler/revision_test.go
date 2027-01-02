@@ -19,6 +19,7 @@ func TestReviewHeaders(t *testing.T) {
 		set    string
 		code   string
 	}{
+		{[]string{id + ".1"}, "00000000-0000-0000-0000-000000000000", "validation"},
 		{nil, set, "validation"}, {[]string{"*"}, set, "validation"}, {[]string{id + ".1", id + ".1"}, set, "validation"},
 		{[]string{id + ".1"}, "", "validation"}, {[]string{id + ".1"}, store.NewID(), "revision_conflict"},
 		{[]string{id + ".2"}, set, "revision_conflict"}, {[]string{id + ".1"}, set, ""},

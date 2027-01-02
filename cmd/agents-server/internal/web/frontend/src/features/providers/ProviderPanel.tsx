@@ -257,9 +257,10 @@ export function ProviderPanel() {
       const row = providers.find(p => p.id === id);
       if (!row) return;
       setLoginRows(prev => ({ ...prev, [id]: row }));
-      const d = await api.chatgpt.login(id, row) as { authorize_url: string };
-      if (popup) popup.location.href = d.authorize_url;
-      setAuthorizeURL(prev => ({ ...prev, [id]: d.authorize_url }));
+      const { authorize_url: url } = await api.chatgpt.login(id, row);
+      if (!url) throw new Error('Missing authorization URL');
+      if (popup) popup.location.href = url;
+      setAuthorizeURL(prev => ({ ...prev, [id]: url }));
       setPasteURL(prev => ({ ...prev, [id]: '' }));
       setAwaiting(prev => ({ ...prev, [id]: true }));
     } catch (e) {
@@ -286,7 +287,9 @@ export function ProviderPanel() {
 
   const handleLogout = async (id: string) => {
     try {
-      await api.chatgpt.logout(id, providers.find(p => p.id === id));
+      const row = providers.find(p => p.id === id);
+      if (!row) return;
+      await api.chatgpt.logout(id, row);
       reload();
     } catch (e) {
       toast.error((e as Error).message);

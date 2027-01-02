@@ -964,7 +964,15 @@ the same content. The transaction compares the saved version under lock.
 Cascade membership has its own opaque token. This requires a fresh schema
 and explicit conflict handling even for writes of identical values.
 
-[Rules 4 and 160](workbench-invariants.md#api-contracts)
+An administrator who reviews configuration may lack permission to execute
+it. A trigger's session can also change hands after admission. Keeping
+webhook secrets or queued payloads across that boundary would let the former
+owner submit input as the new owner. Disable the triggers at transfer and
+require the new owner to update each sender. Include trigger changes in
+the session's reviewed set and recheck ownership at launch.
+
+[Rules 4 and 160](workbench-invariants.md#api-contracts) and
+[rule 110](workbench-invariants.md#triggers-and-automation)
 
 ### 5.210 Keep reviews bound to the configuration the owner saw
 

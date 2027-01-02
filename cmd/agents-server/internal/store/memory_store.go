@@ -200,6 +200,13 @@ func (s *MemoryStore) apply(ctx context.Context, m *Memory, c memory.Change, gua
 	c.MaxKeys = clampMemoryLimit(c.MaxKeys, policy.MaxKeys)
 	c.MaxIndexBytes = clampMemoryLimit(c.MaxIndexBytes, policy.MaxIndexBytes)
 	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		// Take the parent write lock before the editor check and scope lock.
+		// Two editors cannot safely upgrade shared locks after serialization.
+		if sc.Kind == MemoryScopeAgent {
+			if _, err := tx.NewUpdate().Model((*AgentConfig)(nil)).Set("set_revision=?", NewID()).Where("id=?", sc.ID).Exec(ctx); err != nil {
+				return err
+			}
+		}
 		if guard != nil {
 			if err := guard(ctx, tx); err != nil {
 				return err
@@ -215,11 +222,6 @@ func (s *MemoryStore) apply(ctx context.Context, m *Memory, c memory.Change, gua
 }
 
 func applyMemory(ctx context.Context, tx bun.Tx, sc MemoryScope, m *Memory, c memory.Change) error {
-	if sc.Kind == MemoryScopeAgent {
-		if _, err := tx.NewUpdate().Model((*AgentConfig)(nil)).Set("set_revision=?", NewID()).Where("id=?", sc.ID).Exec(ctx); err != nil {
-			return err
-		}
-	}
 	files, err := memoryInfo(ctx, tx, sc)
 	if err != nil {
 		return err

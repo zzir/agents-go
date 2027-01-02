@@ -524,3 +524,63 @@ func TestTriggerAgentTurnRefusesWhilePaused(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+func TestTriggerCannotStartAnotherOwnersPrivateTarget(t *testing.T) {
+	ctx := t.Context()
+	runner, sess, wf, scheduler := triggerFixture(t, "http://127.0.0.1:1")
+	if err := runner.Deps.Sessions.SetOwner(ctx, sess.ID, store.NewID()); err != nil {
+		t.Fatal(err)
+	}
+	for _, tr := range []*store.Trigger{
+		{Target: store.TriggerTargetWorkflow, WorkflowID: wf.ID},
+		{Target: store.TriggerTargetAgent, AgentConfigID: wf.Steps[0].AgentConfigID},
+	} {
+		tr.SessionID, tr.Enabled, tr.Kind = sess.ID, true, store.TriggerKindCron
+		if err := scheduler.store.Create(ctx, tr); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scheduler.Fire(ctx, tr.ID, ""); !errors.Is(err, store.ErrNotFound) && !errors.Is(err, ErrTriggerTarget) {
+			t.Fatalf("launched a private %s: %v", tr.Target, err)
+		}
+	}
+}
+
+func TestRunAdmissionDoesNotSurviveTransfer(t *testing.T) {
+	ctx := t.Context()
+	runner, sess, wf := workflowFixture(t, "http://127.0.0.1:1")
+	if err := runner.Deps.Sessions.SetOwner(ctx, sess.ID, store.NewID()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.StartRun(sess.ID, wf.Steps[0].AgentConfigID, "", RunInput{Admission: sess, Direct: true, Text: "old request"}, nil); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("accepted a request authorized before transfer: %v", err)
+	}
+}
+
+func TestPGStaleTriggerLeavesNoWorkflowChild(t *testing.T) {
+	ctx := t.Context()
+	runner, sess, wf, scheduler := triggerFixture(t, "http://127.0.0.1:1")
+	tr := &store.Trigger{SessionID: sess.ID, Target: store.TriggerTargetWorkflow, WorkflowID: wf.ID, Kind: store.TriggerKindWebhook, Enabled: true}
+	if err := scheduler.store.Create(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
+	before, err := runner.db.NewSelect().Model((*store.Session)(nil)).Count(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admission := store.WithReview(ctx, store.Review{Target: store.Revision{ID: tr.ID, Counter: tr.EditVersion}})
+	if err := scheduler.store.SetSecret(ctx, tr.ID, "rotated"); err != nil {
+		t.Fatal(err)
+	}
+	// Rotation won after manual admission but before the task was attached.
+	if _, err := scheduler.start(admission, tr, "stale"); !errors.Is(err, store.ErrRevisionConflict) {
+		t.Fatalf("stale trigger: %v", err)
+	}
+	after, err := runner.db.NewSelect().Model((*store.Session)(nil)).Count(ctx)
+	if err != nil || after != before {
+		t.Fatalf("failed launch left a child session: %d -> %d, %v", before, after, err)
+	}
+	tasks, err := runner.Deps.Tasks.ListByParent(ctx, sess.ID)
+	if err != nil || len(tasks) != 0 {
+		t.Fatalf("stale start attached a task: %v %v", tasks, err)
+	}
+}

@@ -1674,6 +1674,13 @@ components:
         - mime
         - size
       type: object
+    handler.authCheckResponse:
+      properties:
+        ok:
+          type: boolean
+      required:
+        - ok
+      type: object
     handler.branchReq:
       additionalProperties: false
       properties:
@@ -2301,6 +2308,9 @@ components:
           type: integer
         usage:
           $ref: '#/components/schemas/agents.Usage'
+      required:
+        - output
+        - duration_ms
       type: object
     handler.playgroundSchema:
       properties:
@@ -2740,6 +2750,8 @@ components:
             type: string
           type: array
           uniqueItems: false
+      required:
+        - repo
       type: object
     handler.skillOwnerReq:
       additionalProperties: false
@@ -2791,6 +2803,13 @@ components:
           type: string
         secret_access_key:
           type: string
+      required:
+        - endpoint
+        - bucket
+        - access_key_id
+        - secret_access_key
+        - public_base_url
+        - path_style
       type: object
     handler.storageView:
       properties:
@@ -2821,30 +2840,45 @@ components:
         - path_style
       type: object
     handler.storageWrite:
-      additionalProperties: false
-      properties:
-        access_key_id:
-          type: string
-        action:
-          enum:
-            - replace
-            - clear
-          type: string
-        bucket:
-          type: string
-        endpoint:
-          type: string
-        path_style:
-          type: boolean
-        public_base_url:
-          type: string
-        region:
-          type: string
-        secret_access_key:
-          type: string
-      required:
-        - action
-      type: object
+      oneOf:
+        - additionalProperties: false
+          properties:
+            access_key_id:
+              type: string
+            action:
+              enum:
+                - replace
+              type: string
+            bucket:
+              type: string
+            endpoint:
+              type: string
+            path_style:
+              type: boolean
+            public_base_url:
+              type: string
+            region:
+              type: string
+            secret_access_key:
+              type: string
+          required:
+            - action
+            - endpoint
+            - bucket
+            - access_key_id
+            - secret_access_key
+            - public_base_url
+            - path_style
+          type: object
+        - additionalProperties: false
+          properties:
+            action:
+              enum:
+                - clear
+              type: string
+          required:
+            - action
+          type: object
     handler.taskStopReq:
       additionalProperties: false
       properties:
@@ -2852,36 +2886,113 @@ components:
           type: boolean
       type: object
     handler.triggerReq:
-      additionalProperties: false
-      properties:
-        agent_config_id:
-          type: string
-        brief:
-          type: string
-        enabled:
-          type: boolean
-        kind:
-          enum:
-            - cron
-            - webhook
-          type: string
-        schedule:
-          type: string
-        session_id:
-          type: string
-        target:
-          enum:
-            - agent
-            - workflow
-          type: string
-        workflow_id:
-          type: string
-      required:
-        - target
-        - kind
-        - session_id
-        - enabled
-      type: object
+      oneOf:
+        - additionalProperties: false
+          properties:
+            agent_config_id:
+              type: string
+            brief:
+              type: string
+            enabled:
+              type: boolean
+            kind:
+              enum:
+                - cron
+              type: string
+            schedule:
+              type: string
+            session_id:
+              type: string
+            target:
+              enum:
+                - agent
+              type: string
+          required:
+            - kind
+            - target
+            - session_id
+            - enabled
+            - agent_config_id
+            - schedule
+          type: object
+        - additionalProperties: false
+          properties:
+            agent_config_id:
+              type: string
+            brief:
+              type: string
+            enabled:
+              type: boolean
+            kind:
+              enum:
+                - webhook
+              type: string
+            session_id:
+              type: string
+            target:
+              enum:
+                - agent
+              type: string
+          required:
+            - kind
+            - target
+            - session_id
+            - enabled
+            - agent_config_id
+          type: object
+        - additionalProperties: false
+          properties:
+            brief:
+              type: string
+            enabled:
+              type: boolean
+            kind:
+              enum:
+                - cron
+              type: string
+            schedule:
+              type: string
+            session_id:
+              type: string
+            target:
+              enum:
+                - workflow
+              type: string
+            workflow_id:
+              type: string
+          required:
+            - kind
+            - target
+            - session_id
+            - enabled
+            - workflow_id
+            - schedule
+          type: object
+        - additionalProperties: false
+          properties:
+            brief:
+              type: string
+            enabled:
+              type: boolean
+            kind:
+              enum:
+                - webhook
+              type: string
+            session_id:
+              type: string
+            target:
+              enum:
+                - workflow
+              type: string
+            workflow_id:
+              type: string
+          required:
+            - kind
+            - target
+            - session_id
+            - enabled
+            - workflow_id
+          type: object
     handler.waitedRunResp:
       properties:
         final_output:
@@ -3078,6 +3189,8 @@ components:
       properties:
         authorize_url:
           type: string
+      required:
+        - authorize_url
       type: object
     providers.Decision:
       properties:
@@ -4617,6 +4730,11 @@ components:
           type: string
       required:
         - task_id
+        - parent_session_id
+        - child_session_id
+        - status
+        - created_at
+        - updated_at
       type: object
     store.TaskWithSession:
       properties:
@@ -4671,6 +4789,14 @@ components:
           type: string
         updated_at:
           type: string
+      required:
+        - task_id
+        - parent_session_id
+        - child_session_id
+        - status
+        - created_at
+        - updated_at
+        - session_name
       type: object
     store.ToolBucket:
       properties:
@@ -4942,12 +5068,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List agents
@@ -4990,12 +5128,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create agent
@@ -5057,12 +5213,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete agent
@@ -5096,12 +5264,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get agent
@@ -5169,12 +5349,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Update agent
@@ -5218,12 +5416,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Test a system reviewer
@@ -5267,12 +5477,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get live review totals since startup
@@ -5336,12 +5558,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Reassign an agent's owner (admin)
@@ -5405,12 +5645,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Change an agent's scope
@@ -5453,12 +5711,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List skill commands
@@ -5520,6 +5790,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Conflict
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -5581,12 +5863,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Agent tool surface
@@ -5611,12 +5905,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List the caller's pending approvals
@@ -5690,12 +5996,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: session already has an active run or the saved approval no longer matches the agents
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Approve tool call
@@ -5769,12 +6093,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: session already has an active run or the saved approval no longer matches the agents
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Reject tool call
@@ -5829,6 +6171,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -5884,12 +6232,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: already sent with a message
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete attachment
@@ -5912,12 +6272,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Attachment config
@@ -5939,19 +6311,31 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Read attachment storage
       tags:
         - attachments
     put:
-      description: Saves the whole attachment-storage section atomically. A non-empty section is probed end to end first (signed upload, anonymous public read, delete) and refused with 400 if any stage fails — so changing one field is validated against the section it will actually be stored with. The clear action clears the section and turns image input off. A masked secret_access_key ("********") keeps the stored secret.
+      description: Saves the whole attachment-storage section atomically. A non-empty section is probed end to end first (signed upload, anonymous public read, delete) and refused with 400 if any stage fails — so changing one field is validated against the section it will actually be stored with. Send clear alone to remove the section and turn image input off. Replacement requires every field except region. A masked secret_access_key ("********") keeps the stored secret.
       operationId: saveStorage
       parameters:
         - description: Original configuration revision
@@ -6006,12 +6390,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Save attachment storage
@@ -6070,12 +6472,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Test attachment storage
@@ -6122,12 +6542,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Audit log (admin)
@@ -6141,9 +6573,7 @@ paths:
           content:
             application/json:
               schema:
-                additionalProperties:
-                  type: boolean
-                type: object
+                $ref: '#/components/schemas/handler.authCheckResponse'
           description: OK
         "401":
           content:
@@ -6151,12 +6581,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Validate the presented credential
@@ -6206,6 +6648,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: unknown, used, or expired code
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
         "429":
           content:
             application/json:
@@ -6232,9 +6680,7 @@ paths:
           content:
             application/json:
               schema:
-                additionalProperties:
-                  type: boolean
-                type: object
+                $ref: '#/components/schemas/handler.authCheckResponse'
           description: OK
         "400":
           content:
@@ -6248,6 +6694,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
         "429":
           content:
             application/json:
@@ -6275,12 +6727,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Sign out
@@ -6302,12 +6766,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Current user
@@ -6403,12 +6879,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List personal access tokens
@@ -6450,12 +6938,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create a personal access token
@@ -6492,12 +6998,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Revoke a personal access token
@@ -6527,12 +7045,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List user labels (id, name, email) for owner pickers (admin)
@@ -6562,12 +7092,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List users (admin)
@@ -6631,6 +7173,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -6679,12 +7233,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Revoke every token of a user (admin)
@@ -6708,12 +7274,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List guardrails
@@ -6756,12 +7334,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create guardrail
@@ -6816,12 +7412,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete guardrail
@@ -6855,12 +7463,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get guardrail
@@ -6927,12 +7547,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Update guardrail
@@ -6960,12 +7598,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List Slack accounts and connection status
@@ -7013,12 +7663,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Request
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create a disabled private Slack connection
@@ -7073,12 +7741,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete an idle, disabled Slack account
@@ -7112,12 +7792,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get a Slack account
@@ -7184,6 +7876,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -7263,6 +7967,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -7317,12 +8033,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List an account's delivery records
@@ -7392,12 +8120,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Confirm, retry or abandon one delivery
@@ -7452,6 +8198,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -7510,12 +8262,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Request
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get the Slack app manifest for this account
@@ -7539,12 +8303,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List visible IM definitions
@@ -7592,12 +8368,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Request
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create a private IM definition
@@ -7652,12 +8446,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete an IM definition
@@ -7691,12 +8497,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get an IM definition
@@ -7763,12 +8581,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Replace IM behavior at the supplied version
@@ -7837,12 +8673,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Change IM definition visibility
@@ -7872,12 +8726,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get common emoji for Slack conversations
@@ -7935,6 +8801,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -7989,12 +8867,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Request
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Generate a Slack manifest from a draft
@@ -8025,12 +8921,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List pending IM memory changes
@@ -8089,12 +8997,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Request
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Approve or reject an IM memory change
@@ -8152,6 +9078,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -8209,12 +9147,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get the Slack thread, replies, follow-ups and delivery history for a session
@@ -8238,12 +9188,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List MCP servers
@@ -8286,12 +9248,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create MCP server
@@ -8346,12 +9326,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete MCP server
@@ -8385,12 +9377,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get MCP server
@@ -8458,12 +9462,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Update MCP server
@@ -8523,6 +9545,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -8535,6 +9563,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Connect MCP server
@@ -8589,12 +9623,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Clear MCP OAuth token
@@ -8658,12 +9704,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Reassign an MCP server's owner (admin)
@@ -8727,12 +9791,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Change an MCP server's scope
@@ -8769,6 +9851,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: server not connected
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -8781,6 +9869,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List the complete MCP server catalog, including disabled tools
@@ -8897,12 +9991,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Conflict
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create memory
@@ -8958,12 +10070,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete memory
@@ -8997,12 +10121,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get memory
@@ -9070,12 +10206,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Update memory
@@ -9126,12 +10280,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Conflict
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete a memory directory
@@ -9187,12 +10359,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List memory file metadata
@@ -9216,12 +10400,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List memory scopes and permissions
@@ -9268,6 +10464,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: an admin on a member's private agent
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -9280,6 +10488,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: model call failed
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Playground generate
@@ -9304,12 +10518,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List provider types
@@ -9333,12 +10559,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List providers
@@ -9386,12 +10624,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: duplicate name
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create a provider
@@ -9447,12 +10703,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete a provider
@@ -9486,12 +10754,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get a provider
@@ -9559,12 +10839,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Update a provider
@@ -9629,12 +10927,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Complete ChatGPT login
@@ -9694,12 +11010,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Start ChatGPT login
@@ -9754,12 +11082,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: ChatGPT logout
@@ -9803,6 +11143,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: no API key to list with
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -9815,6 +11161,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: the provider refused or is unreachable
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List a provider's models
@@ -9878,12 +11230,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Reassign a provider's owner (admin)
@@ -9947,12 +11317,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Change a provider's scope
@@ -10020,6 +11408,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -10032,6 +11432,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: the key was refused or the endpoint is unreachable
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Test a provider
@@ -10066,12 +11472,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get run status
@@ -10114,12 +11532,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Cancel run
@@ -10172,12 +11602,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Stream run events (SSE)
@@ -10240,12 +11682,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: the run is paused for approval, still starting, or has ended
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Inject input into a live run
@@ -10269,12 +11729,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List sandboxes
@@ -10317,12 +11789,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create sandbox
@@ -10377,12 +11867,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete sandbox
@@ -10416,12 +11918,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get sandbox
@@ -10489,12 +12003,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Update sandbox
@@ -10554,6 +12086,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -10566,6 +12104,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: sandbox unreachable
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Test sandbox
@@ -10588,12 +12132,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Server info
@@ -10671,12 +12227,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: before names no visible session in this origin
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List sessions
@@ -10717,12 +12285,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: an admin binding a member's private agent
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create session
@@ -10783,12 +12369,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete session
@@ -10822,12 +12420,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get session
@@ -10895,12 +12505,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Update session (partial)
@@ -10932,12 +12560,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List pending approvals
@@ -11000,12 +12640,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: pause, agents or call set changed, run active, or batch unavailable
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Approve all eligible calls of the displayed pause
@@ -11062,12 +12720,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: a run or a background task is live on the session
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Switch active branch
@@ -11121,12 +12797,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: session already has an active run
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Compact session history
@@ -11162,12 +12850,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Session context usage
@@ -11223,12 +12923,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Fork session
@@ -11265,12 +12983,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List session memory
@@ -11299,12 +13029,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Session memory proposal
@@ -11346,12 +13088,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Generate session memory proposal
@@ -11397,12 +13151,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Decide session memory proposal
@@ -11443,12 +13215,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Read session memory
@@ -11480,12 +13264,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List session entries
@@ -11545,12 +13341,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Page through session entries
@@ -11620,12 +13428,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Reassign session owner (admin)
@@ -11715,6 +13541,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: session already has an active run, or the sandbox config kept changing under the bind
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -11761,12 +13599,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Session summary
@@ -11800,12 +13650,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Generate session summary
@@ -11837,12 +13699,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List background tasks
@@ -11903,12 +13777,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List session traces
@@ -11950,12 +13836,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get one trace span
@@ -11979,12 +13877,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List setting definitions
@@ -12009,12 +13919,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List settings
@@ -12056,12 +13978,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Conflict
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create setting
@@ -12116,12 +14056,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete setting
@@ -12162,12 +14114,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get setting
@@ -12235,12 +14199,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Set setting
@@ -12284,6 +14266,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -12296,6 +14290,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: fetch failed
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Import skills from a URL
@@ -12346,12 +14346,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: already in that scope, or a name collision in the target scope
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Change an imported repo's scope (all of its skills at once)
@@ -12375,12 +14393,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List skills
@@ -12429,12 +14459,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: name already in use
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create skill
@@ -12489,12 +14537,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete skill
@@ -12528,12 +14588,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get skill
@@ -12600,12 +14672,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Update skill
@@ -12669,12 +14759,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Reassign a skill's owner (admin); an imported skill moves with its repo
@@ -12738,12 +14846,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Change a skill's scope
@@ -12793,12 +14919,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List background tasks across sessions
@@ -12846,12 +14984,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: still running
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Dismiss a background task
@@ -12899,12 +15049,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Conflict
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Retry a failed background task
@@ -12966,12 +15128,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Conflict
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Stop a background task
@@ -13001,12 +15181,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List triggers
@@ -13049,12 +15241,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create a trigger
@@ -13109,12 +15319,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete a trigger
@@ -13148,12 +15370,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get a trigger
@@ -13220,12 +15454,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Update a trigger
@@ -13293,12 +15545,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Fire a trigger
@@ -13358,12 +15628,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Rotate a webhook trigger's secret
@@ -13393,12 +15675,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List Slack schedules
@@ -13452,6 +15746,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Request
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -13518,12 +15824,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Cancel a pending follow-up or remove a recurring Slack schedule
@@ -13563,12 +15881,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get a Slack schedule
@@ -13635,6 +15965,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -13714,12 +16056,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Run a Slack schedule now
@@ -13781,12 +16141,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Request
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List a Slack schedule's runs
@@ -13810,12 +16182,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List workflows
@@ -13864,12 +16248,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: duplicate name
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create a workflow
@@ -13931,12 +16333,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete a workflow
@@ -13970,12 +16384,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get a workflow
@@ -14043,12 +16469,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Update a workflow
@@ -14112,12 +16556,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Reassign a workflow's owner (admin)
@@ -14125,7 +16587,7 @@ paths:
         - workflows
   /workflows/{id}/runs:
     post:
-      description: Starts a background task in a child session using the supplied brief. The parent conversation receives a notification with the result and may already have a run in progress. Returns 400 for a Slack session, a workflow without steps or a missing step agent, 404 for an unknown workflow or session, 409 at the task limit or during session deletion, and 503 during shutdown.
+      description: Starts a background task in a child session using the supplied brief. The parent conversation receives a notification with the result and may already have a run in progress. Returns 400 for a Slack session, a workflow without steps or an unavailable step agent, 403 for running another owner’s private workflow as an administrator, 404 for an unknown workflow or session, 409 at the task limit or during session deletion, and 503 during shutdown.
       operationId: runWorkflow
       parameters:
         - description: Workflow ID
@@ -14186,6 +16648,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -14261,12 +16735,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Change a workflow's scope
@@ -14303,12 +16795,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: all=true by a member
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List workspaces
@@ -14356,12 +16860,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: name already in use on this sandbox
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Create workspace
@@ -14421,12 +16943,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete workspace
@@ -14461,12 +16995,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get workspace
@@ -14534,12 +17080,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Update workspace
@@ -14575,6 +17139,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -14587,6 +17157,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Export the workspace's working tree
@@ -14628,6 +17204,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: ports not public, or no sandbox to address
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -14640,6 +17222,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Workspace sandbox public address
@@ -14674,6 +17262,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -14686,6 +17280,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Workspace sandbox status
@@ -14749,6 +17349,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "413":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Request Entity Too Large
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -14761,6 +17373,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Rebuild the workspace's sandbox
@@ -14816,6 +17434,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -14828,6 +17452,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Start the workspace's sandbox
@@ -14887,6 +17517,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: revision_conflict for an expired review, conflict for a business refusal.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Too Many Requests
         "500":
           content:
             application/json:
@@ -14899,6 +17535,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Gateway
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Stop the workspace's sandbox

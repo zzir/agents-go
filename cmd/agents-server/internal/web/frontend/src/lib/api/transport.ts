@@ -77,12 +77,12 @@ async function checked(res: Response, auth: ReturnType<typeof identity>, profile
 
 export interface Review { revision?: string; set_revision?: string }
 
-export function reviewed(row?: Review) {
+export function reviewed(row: Review) {
   if (!row?.revision) throw new Error('Refresh and review the current record.');
   return { 'Expected-Revision': row.revision };
 }
 
-export function cascade(row?: Review) {
+export function cascade(row: Review) {
   if (!row?.set_revision) throw new Error('Refresh and review related records.');
   return { ...reviewed(row), 'Expected-Set-Revision': row.set_revision };
 }
@@ -101,7 +101,12 @@ export async function call<T>(send: (opts: Call) => Promise<{ data: T; response:
       auth.check();
       input.headers.delete('Authorization');
       if (!anonymous && auth.token) input.headers.set('Authorization', 'Bearer ' + auth.token);
-      return checked(await fetch(input), auth, new URL(input.url).pathname === BASE + '/auth/me', anonymous);
+      const res = await checked(await fetch(input), auth, new URL(input.url).pathname === BASE + '/auth/me', anonymous);
+      // The generated client otherwise turns an empty success body into {}.
+      if (res.status !== 204 && (!res.body || res.headers.get('content-length') === '0')) {
+        throw new Error('Missing API response. Reload before retrying.');
+      }
+      return res;
     },
   });
   const result = await send({ client, throwOnError: true });

@@ -18,6 +18,10 @@ type IMStore struct{ db bun.IDB }
 // ErrIMConflict refuses a stale configuration or state transition.
 var ErrIMConflict = errors.New("IM state changed. Refresh before retrying")
 
+// Preserve the scheduler's general conflict check while classifying a
+// failed REST precondition separately from an invalid lifecycle transition.
+var errIMRevision = fmt.Errorf("%w: %w", ErrIMConflict, ErrRevisionConflict)
+
 // ErrIMAccess is a missing or revoked installation grant.
 var ErrIMAccess = errors.New("IM access unavailable")
 

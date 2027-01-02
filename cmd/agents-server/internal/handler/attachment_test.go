@@ -329,6 +329,14 @@ func TestStorageFormLifecycle(t *testing.T) {
 	if w := call(http.MethodPost, "/attachments/storage/test", body("https://example.invalid", "b9", SecretMask, s3.public.URL)); w.Code != 400 || !strings.Contains(w.Body.String(), "new secret") {
 		t.Fatal(w.Code, w.Body)
 	}
+	for _, invalid := range []string{`{"action":"clear","region":"us"}`, `{"action":"clear","path_style":false}`, `{"action":"clear","secret_access_key":""}`, `{"action":"replace","bucket":"b"}`} {
+		if w := call(http.MethodPut, "/attachments/storage", bytes.NewReader([]byte(invalid))); w.Code != http.StatusBadRequest {
+			t.Fatalf("invalid storage command accepted: %s", invalid)
+		}
+	}
+	if reader.S3Config(ctx).SecretKey == "" {
+		t.Fatal("invalid action cleared storage")
+	}
 	// Clear requires an explicit action.
 	empty, _ := json.Marshal(map[string]any{"action": "clear"})
 	if w := call(http.MethodPut, "/attachments/storage", bytes.NewReader(empty)); w.Code != http.StatusOK {

@@ -319,7 +319,7 @@ describe('Server settings', () => {
     await click(pathStyle);
     expect(registry.any()).toBe(false);
     await click(pathStyle);
-    const payload = { bucket: 'images', secret_access_key: '********', path_style: true };
+    const payload = { endpoint: '', region: 'auto', access_key_id: '', public_base_url: '', bucket: 'images', secret_access_key: '********', path_style: true };
     await click(button('Test'));
     expect(test).toHaveBeenCalledWith(payload, { revision: 's.1' });
     expect(save).not.toHaveBeenCalled();

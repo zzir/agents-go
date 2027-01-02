@@ -43,7 +43,7 @@ vi.mock('@primer/react/experimental', () => ({
 
 const { list, update, fire, create, confirm, makeSession, removeSession } = vi.hoisted(() => ({
   list: vi.fn<() => Promise<Trigger[]>>(),
-  update: vi.fn(async () => ({})),
+  update: vi.fn(async (_id: string, _body: unknown) => ({})),
   fire: vi.fn(async () => ({ task_id: 'task' })),
   create: vi.fn<() => Promise<Trigger>>(),
   confirm: vi.fn(async () => false),
@@ -274,8 +274,9 @@ describe('Triggers', () => {
     expect(button('Save changes').disabled).toBe(false);
     await click('Save changes');
     expect(update).toHaveBeenCalledWith('t', expect.objectContaining({
-      kind: 'cron', schedule: trigger.schedule, brief: trigger.brief, target: 'agent', agent_config_id: 'a', workflow_id: undefined,
+      kind: 'cron', schedule: trigger.schedule, brief: trigger.brief, target: 'agent', agent_config_id: 'a', revision: trigger.revision,
     }));
+    expect(update.mock.calls[0][1]).not.toHaveProperty('workflow_id');
     expect(host.querySelector('.hub-view:not([hidden])')).toBe(rows);
     expect(rows.scrollTop).toBe(200);
   });

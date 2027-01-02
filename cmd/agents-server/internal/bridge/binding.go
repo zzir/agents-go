@@ -107,14 +107,21 @@ func (r *Runner) bindSessionAgent(sessionID, agentConfigID string) {
 	}
 }
 
+func sameSession(before, current *store.Session) bool {
+	return before.Ref() == current.Ref() && before.OwnerID == current.OwnerID && before.Instance == current.Instance
+}
+
 // reserveRun takes the session for a run: plan → register → bind as ONE
 // reservation (invariant 27). boundNow reports THIS run bound the session.
-func (r *Runner) reserveRun(runID, sessionID, agentConfigID, workspaceID string) (seg *runSegment, ctx context.Context, plan bindingPlan, boundNow bool, err error) {
+func (r *Runner) reserveRun(runID, sessionID, agentConfigID, workspaceID string, admission *store.Session) (seg *runSegment, ctx context.Context, plan bindingPlan, boundNow bool, err error) {
 	for attempt := 1; ; attempt++ {
 		// Unknown sessions are rejected up front; the lookup feeds the binding below.
 		sess, err := r.Deps.Sessions.Get(r.hub.rootCtx, sessionID)
 		if err != nil {
 			return nil, nil, bindingPlan{}, false, err
+		}
+		if admission != nil && !sameSession(admission, sess) {
+			return nil, nil, bindingPlan{}, false, store.ErrNotFound
 		}
 		plan, err = r.planWorkspaceBinding(r.hub.rootCtx, sess, workspaceID)
 		if err != nil {
@@ -126,6 +133,19 @@ func (r *Runner) reserveRun(runID, sessionID, agentConfigID, workspaceID string)
 		}
 		seg, ctx, err = r.hub.register(runID, sessionID, sess.OwnerID, agentConfigID, plan.workspaceID, meta)
 		if err != nil {
+			return nil, nil, bindingPlan{}, false, err
+		}
+		// A transfer or recreation may have finished between lookup and
+		// registration. The hub now fences both until launch or withdrawal.
+		current, err := r.Deps.Sessions.Get(r.hub.rootCtx, sessionID)
+		if err == nil && !sameSession(sess, current) {
+			err = store.ErrNotFound
+		}
+		if err == nil && current.DeleteClaim != "" {
+			err = store.ErrRevisionConflict
+		}
+		if err != nil {
+			r.withdrawRun(runID, sessionID, seg, true)
 			return nil, nil, bindingPlan{}, false, err
 		}
 		if !plan.needBind {

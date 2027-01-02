@@ -58,6 +58,8 @@ func finish(doc object) {
 	at(doc, "components", "securitySchemes")["BearerAuth"] = object{"type": "http", "scheme": "bearer", "description": "An opaque sign-in credential or personal access token where allowed."}
 	schemas := at(doc, "components", "schemas")
 	fields := func(name string) object { return at(schemas, name, "properties") }
+	fields("store.Task")["state"] = object{}
+	maps.Copy(fields("store.TaskWithSession"), fields("store.Task"))
 	for name, names := range map[string]string{
 		"handler.TriggerView": "id revision target kind session_id enabled brief",
 		"handler.triggerReq":  "target kind session_id enabled",
@@ -91,7 +93,7 @@ func finish(doc object) {
 		"handler.workflowCreate": "name description steps", "handler.WorkflowInput": "name description steps", "store.WorkflowStep": "agent_config_id prompt",
 		"store.Workflow":      "id name description steps budget scope created_at updated_at revision set_revision",
 		"handler.SettingView": "key value revision", "handler.createSettingReq": "key value", "handler.setSettingReq": "value",
-		"handler.storageView": "revision endpoint region bucket access_key_id secret_access_key public_base_url path_style", "handler.storageWrite": "action",
+		"handler.storageView": "revision endpoint region bucket access_key_id secret_access_key public_base_url path_style", "handler.storageReq": "endpoint bucket access_key_id secret_access_key public_base_url path_style",
 		"handler.providerReq": "name", "handler.ProviderInput": "name", "store.Provider": "id name type revision",
 		"handler.McpServerInput": "name config", "handler.mcpServerReq": "name config", "handler.mcpServerListItem": "id name revision enabled config status",
 		"handler.sandboxReq": "name type config", "store.Sandbox": "id name type config revision",
@@ -119,7 +121,13 @@ func finish(doc object) {
 		"handler.attachmentResp":       "id url mime size",
 		"handler.attachmentConfigResp": "enabled downscale_px max_bytes max_count",
 		"store.ContextReport":          "input_tokens output_tokens cached_tokens cache_write_tokens session_input_tokens session_output_tokens compaction_enabled compaction_tokens",
-		"store.Task":                   "task_id", "store.EntryAttachment": "id url", "store.ManagementPreview": "id resource action scope",
+		"store.Task":                   "task_id parent_session_id child_session_id status created_at updated_at",
+		"store.TaskWithSession":        "task_id parent_session_id child_session_id status created_at updated_at session_name",
+		"handler.authCheckResponse":    "ok",
+		"handler.skillImportResp":      "repo",
+		"providers.ChatGPTLoginResult": "authorize_url",
+		"handler.playgroundResp":       "output duration_ms",
+		"store.EntryAttachment":        "id url", "store.ManagementPreview": "id resource action scope",
 		"handler.SessionApproval": "run_id session_id created_at",
 	} {
 		required := strings.Fields(names)
@@ -160,7 +168,12 @@ func finish(doc object) {
 		at(fields(name), "queue")["enum"] = strings.Fields("steer next_turn follow_up")
 	}
 	at(fields("handler.injectReq"), "intent")["enum"] = strings.Fields("local slack")
-	at(fields("handler.storageWrite"), "action")["enum"] = []string{"replace", "clear"}
+	replace := at(schemas, "handler.storageWrite")
+	replace["required"] = strings.Fields("action endpoint bucket access_key_id secret_access_key public_base_url path_style")
+	at(replace, "properties", "action")["enum"] = []string{"replace"}
+	clearSection := object{"type": "object", "additionalProperties": false, "required": []string{"action"}, "properties": object{"action": object{"type": "string", "enum": []string{"clear"}}}}
+	schemas["handler.storageWrite"] = object{"oneOf": []object{replace, clearSection}}
+	at(fields("handler.IMIntervention"), "action")["enum"] = strings.Fields("suspend lift release")
 	at(fields("handler.createTokenReq"), "expires_in_days")["minimum"] = 0
 	for _, name := range strings.Fields("store.AgentConfig handler.AgentInput handler.agentCreate") {
 		at(fields(name), "skills")["type"] = []string{"array", "null"}
@@ -186,13 +199,34 @@ func finish(doc object) {
 	}
 	at(fields("handler.playgroundReq"), "input_items")["items"] = object{}
 	fields("handler.playgroundResp")["output"] = object{}
-	fields("store.Task")["state"] = object{}
-	maps.Copy(fields("store.TaskWithSession"), fields("store.Task"))
 	for _, name := range []string{"handler.triggerReq", "handler.TriggerView"} {
 		at(fields(name), "target")["enum"] = []string{"agent", "workflow"}
 		at(fields(name), "kind")["enum"] = []string{"cron", "webhook"}
 	}
-	at(schemas, "handler.triggerReq")["additionalProperties"] = false
+	// Each alternative accepts exactly one target and only cron accepts a schedule.
+	var triggers []object
+	for _, target := range []string{"agent", "workflow"} {
+		for _, kind := range []string{"cron", "webhook"} {
+			props := maps.Clone(fields("handler.triggerReq"))
+			props["kind"] = object{"type": "string", "enum": []string{kind}}
+			props["target"] = object{"type": "string", "enum": []string{target}}
+			required := strings.Fields("kind target session_id enabled")
+			if target == "agent" {
+				delete(props, "workflow_id")
+				required = append(required, "agent_config_id")
+			} else {
+				delete(props, "agent_config_id")
+				required = append(required, "workflow_id")
+			}
+			if kind == "webhook" {
+				delete(props, "schedule")
+			} else {
+				required = append(required, "schedule")
+			}
+			triggers = append(triggers, object{"type": "object", "properties": props, "additionalProperties": false, "required": required})
+		}
+	}
+	schemas["handler.triggerReq"] = object{"oneOf": triggers}
 	for _, path := range at(doc, "paths") {
 		for method, op := range path.(object) {
 			finishOperation(method, op.(object))
@@ -221,8 +255,11 @@ func finishOperation(method string, op object) {
 			at(responses, "409")["description"] = "revision_conflict for an expired review, conflict for a business refusal."
 		}
 	}
+	if op["requestBody"] != nil {
+		add(413)
+	}
 	if op["security"] != nil {
-		add(401, 500)
+		add(401, 429, 500, 503)
 		if method != "get" {
 			add(403)
 		}

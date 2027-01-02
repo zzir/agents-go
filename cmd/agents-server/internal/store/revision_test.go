@@ -50,3 +50,60 @@ func TestPGReviewedWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPGStaleWorkflowCannotAttachTaskOrBindWorkspace(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	wf, sess := seedRefs(t, db)
+	workflows := NewWorkflowStore(db)
+	if err := workflows.SetOwner(ctx, wf.ID, sess.OwnerID); err == nil {
+		t.Fatal("workflow transfer retained another owner's private agent")
+	}
+	own := &Workflow{Name: "owned", OwnerID: sess.OwnerID}
+	if err := workflows.Create(ctx, own); err != nil {
+		t.Fatal(err)
+	}
+	admission, err := WithWorkflowStart(ctx, sess, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := workflows.Update(ctx, own.ID, &Workflow{Name: "changed", OwnerID: sess.OwnerID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	sessions := NewSessionStore(db)
+	if bound, err := sessions.BindWorkspaceIfEmpty(admission, sess.ID, NewID()); bound || !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("stale binding: %t %v", bound, err)
+	}
+	task := &Task{ID: NewID(), ParentSessionID: sess.ID, ChildSessionID: NewID(), Kind: TaskKindWorkflow, Status: "working"}
+	if err := NewTaskStore(db).Create(admission, task); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("stale launch: %v", err)
+	}
+	fresh, err := sessions.Get(ctx, sess.ID)
+	if err != nil || fresh.SetRevision != sess.SetRevision || fresh.WorkspaceID != "" {
+		t.Fatalf("stale launch changed parent: %v", err)
+	}
+}
+
+func TestPGWorkflowRollbackCannotDeleteAnotherGeneration(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	wf, sess := seedRefs(t, db)
+	start, err := WithWorkflowStart(ctx, sess, wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := NewSessionStore(db)
+	repo := NewSessionRepoAdapter(sessions, nil)
+	other := &Session{ID: NewID(), OwnerID: sess.OwnerID, Hidden: true, Name: "unrelated"}
+	if err := sessions.Create(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{sess.ID, other.ID} {
+		if err := repo.Delete(start, id); !errors.Is(err, ErrRevisionConflict) {
+			t.Fatalf("unsafe rollback: %v", err)
+		}
+		if _, err := sessions.Get(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

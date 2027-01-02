@@ -347,6 +347,10 @@ type loginReq struct {
 	Token string `json:"token"`
 }
 
+type authCheckResponse struct {
+	OK bool `json:"ok"`
+}
+
 // Login validates the static token (token mode). In OAuth mode token login is
 // disabled and answers 400.
 //
@@ -355,7 +359,7 @@ type loginReq struct {
 //	@Accept		json
 //	@Param		body	body	loginReq	true	"Request"
 //	@Produce	json
-//	@Success	200	{object}	map[string]bool
+//	@Success	200	{object}	authCheckResponse
 //	@Failure	400	{object}	ErrorResponse	"malformed body, or token login disabled (OAuth mode)"
 //	@Failure	401	{object}	ErrorResponse
 //	@ID			login
@@ -373,7 +377,7 @@ func (h *AuthHandler) Login(c *gin.Context) error {
 		return unauthorized("invalid token")
 	}
 	server.SetAuditActor(c, u) // a login is the one line worth having on this route
-	c.JSON(http.StatusOK, gin.H{"ok": true})
+	c.JSON(http.StatusOK, authCheckResponse{OK: true})
 	return nil
 }
 
@@ -382,13 +386,13 @@ func (h *AuthHandler) Login(c *gin.Context) error {
 //	@Summary	Validate the presented credential
 //	@Tags		auth
 //	@Produce	json
-//	@Success	200	{object}	map[string]bool
+//	@Success	200	{object}	authCheckResponse
 //	@Failure	401	{object}	ErrorResponse
 //	@Security	BearerAuth
 //	@ID			checkAuth
 //	@Router		/auth/check [get]
 func (h *AuthHandler) Check(c *gin.Context) error {
-	c.JSON(http.StatusOK, gin.H{"ok": true})
+	c.JSON(http.StatusOK, authCheckResponse{OK: true})
 	return nil
 }
 

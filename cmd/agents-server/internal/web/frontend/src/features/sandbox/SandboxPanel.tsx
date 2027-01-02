@@ -43,11 +43,6 @@ interface SandboxRow {
   revision?: string;
 }
 
-interface TestResult {
-  ok: boolean;
-  detail?: string;
-}
-
 interface PackedForm {
   name: string;
   type: string;
@@ -517,7 +512,7 @@ export function SandboxPanel() {
     if (testing.has(s.id)) return;
     setTesting(prev => new Set(prev).add(s.id));
     try {
-      const res = await api.sandboxes.test(s.id, s) as TestResult;
+      const res = await api.sandboxes.test(s.id, s);
       if (res.ok) {
         toast.success('Sandbox "' + s.name + '" is working');
       } else {

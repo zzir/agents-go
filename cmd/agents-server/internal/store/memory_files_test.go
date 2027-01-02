@@ -132,3 +132,35 @@ func TestLegacyMemoryCollisionsRemainAddressable(t *testing.T) {
 		}
 	}
 }
+
+func TestPGConcurrentAgentMemoryEditors(t *testing.T) {
+	db := pgTestDB(t)
+	ctx := t.Context()
+	ms := NewMemoryStore(db)
+	agent := &AgentConfig{Name: "writer", OwnerID: NewID(), Model: "test"}
+	if err := NewAgentConfigStore(db).Create(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	const editors = 8
+	ready := make(chan struct{})
+	results := make(chan error, editors)
+	for range editors {
+		go func() {
+			<-ready
+			m := &Memory{ScopeKind: MemoryScopeAgent, ScopeID: agent.ID, OwnerID: agent.OwnerID, WrittenBy: MemoryWrittenByUser}
+			results <- ms.ApplyAs(ctx, m, false, memory.Change{Op: "write", Key: "draft", Text: NewID(), Expected: []memory.Version{}})
+		}()
+	}
+	close(ready)
+	var wins int
+	for range editors {
+		if err := <-results; err == nil {
+			wins++
+		} else if !errors.Is(err, memory.ErrConflict) {
+			t.Errorf("concurrent create: %v", err)
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("got %d successful creates", wins)
+	}
+}

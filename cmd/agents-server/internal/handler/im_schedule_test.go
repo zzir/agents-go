@@ -242,7 +242,15 @@ func TestIMScheduleRoutes(t *testing.T) {
 		t.Fatal("lost original retry")
 	}
 	call(owner, "POST", path+"/fire", fmt.Sprintf(`{"request_id":%q}`, store.NewID()), 409, imRevision(out.ID, 2))
-	call(owner, "POST", path+"/fire", request, 409, imRevision(out.ID, 2))
+	for _, pair := range []struct{ body, revision string }{
+		{request, imRevision(out.ID, 2)},
+		{fmt.Sprintf(`{"request_id":%q}`, store.NewID()), out.Revision},
+	} {
+		got := call(owner, "POST", path+"/fire", pair.body, 409, pair.revision)
+		if !strings.Contains(got, "revision_conflict") || strings.Contains(got, imRevision(out.ID, 2)) {
+			t.Fatalf("stale manual fire: %s", got)
+		}
+	}
 	if history := call(owner, "GET", path+"/runs", "", 200); !strings.Contains(history, run.ID) || !strings.Contains(history, `"status":"skipped"`) {
 		t.Fatal("missing history", history)
 	}

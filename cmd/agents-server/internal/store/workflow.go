@@ -705,7 +705,7 @@ func (s *WorkflowStore) DeleteOwnedBy(ctx context.Context, id, expectOwner strin
 		if len(accounts) != 0 {
 			return ErrReferenced
 		}
-		if _, err := tx.NewDelete().Model((*Trigger)(nil)).Where("workflow_id = ?", id).Exec(ctx); err != nil {
+		if err := deleteTargetTriggers(ctx, tx, "workflow_id", id); err != nil {
 			return fmt.Errorf("deleting triggers of workflow %s: %w", id, err)
 		}
 		return nil

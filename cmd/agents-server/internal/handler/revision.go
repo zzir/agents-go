@@ -40,7 +40,7 @@ func reviewScoped(c *gin.Context, row any, deleting bool) error {
 		}
 		return requireReview(c, r.ID, r.EditVersion, set)
 	}
-	return nil
+	return store.ErrInvalidRevision
 }
 
 func rejectCreateReview(c *gin.Context) error {
@@ -60,7 +60,7 @@ func parseReview(c *gin.Context, cascade bool) (store.Review, error) {
 	review := store.Review{Target: target}
 	values := h.Values("Expected-Set-Revision")
 	if cascade {
-		if len(values) != 1 || !store.IsID(values[0]) {
+		if len(values) != 1 || !store.IsID(values[0]) || values[0] == "00000000-0000-0000-0000-000000000000" {
 			return store.Review{}, badRequest("Expected-Set-Revision must contain one set revision.")
 		}
 		review.Set = values[0]

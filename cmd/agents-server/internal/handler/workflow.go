@@ -41,7 +41,7 @@ type runWorkflowReq struct {
 // Run starts an execution of the workflow for a session, with the person's brief.
 //
 //	@Summary		Run a workflow (optionally binding the session's workspace first)
-//	@Description	Starts a background task in a child session using the supplied brief. The parent conversation receives a notification with the result and may already have a run in progress. Returns 400 for a Slack session, a workflow without steps or a missing step agent, 404 for an unknown workflow or session, 409 at the task limit or during session deletion, and 503 during shutdown.
+//	@Description	Starts a background task in a child session using the supplied brief. The parent conversation receives a notification with the result and may already have a run in progress. Returns 400 for a Slack session, a workflow without steps or an unavailable step agent, 403 for running another owner’s private workflow as an administrator, 404 for an unknown workflow or session, 409 at the task limit or during session deletion, and 503 during shutdown.
 //	@Tags			workflows
 //	@Accept			json
 //	@Produce		json
@@ -65,7 +65,8 @@ func (h *WorkflowHandler) Run(c *gin.Context) error {
 	}
 	// Into a session the caller owns; a foreign one reads as absent — and a
 	// workflow the caller may not see reads the same way.
-	if sess, err := requireOwnedSession(c, h.sessions, req.SessionID); err != nil {
+	sess, err := requireOwnedSession(c, h.sessions, req.SessionID)
+	if err != nil {
 		return err
 	} else if err := sess.CheckAutomationTarget(); err != nil {
 		return badRequest(err.Error())
@@ -74,9 +75,17 @@ func (h *WorkflowHandler) Run(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := executionGate(c, wf.Scope, wf.OwnerID, "workflow"); err != nil {
+		return err
+	}
 	if err := requireReview(c, wf.ID, wf.EditVersion, ""); err != nil {
 		return err
 	}
+	ctx, err := store.WithWorkflowStart(c.Request.Context(), sess, wf)
+	if err != nil {
+		return err
+	}
+	c.Request = c.Request.WithContext(ctx)
 	// A still-unbound session takes the workspace the start carries; a bound
 	// one keeps its binding.
 	if req.WorkspaceID != "" {

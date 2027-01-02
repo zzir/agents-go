@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/driver/pgdriver"
 )
 
 // The two ways a trigger fires: on a schedule, or on a signed HTTP call.
@@ -142,22 +143,50 @@ func NewTriggerStore(db *bun.DB) *TriggerStore {
 	return &TriggerStore{NewCrudStore[Trigger](db, "trigger").withSecrets(sealTrigger, openTrigger)}
 }
 
-// Check the target and destination again inside the trigger write transaction.
-func referencesExist(ctx context.Context, tx bun.Tx, t *Trigger) error {
+// A session deletion reviews every attached trigger, including an empty set.
+// Target deletion already owns the agent or workflow, so never wait for the
+// opposite lock order of a concurrent session or trigger edit.
+func advanceTriggerSession(ctx context.Context, tx bun.Tx, id string, required, cascade bool) error {
 	var sess Session
-	if err := shareRow(ctx, tx, &sess, "id = ?", t.SessionID); err != nil {
+	strength := "UPDATE"
+	if cascade {
+		strength = "UPDATE NOWAIT"
+	}
+	if err := readLocked(ctx, tx, &sess, strength, "id=?", id); err != nil {
+		if e, ok := errors.AsType[pgdriver.Error](err); ok && e.Field('C') == "55P03" {
+			return ErrRevisionConflict
+		}
 		if errors.Is(err, ErrNotFound) {
-			return ErrTriggerRef
+			if required {
+				return ErrTriggerRef
+			}
+			return nil
 		}
 		return err
 	}
-	if err := sess.CheckAutomationTarget(); err != nil {
-		return fmt.Errorf("%w: %w", ErrTriggerRef, err)
-	}
-	if owner, _ := ctx.Value(triggerOwnerKey{}).(string); owner != "" && owner != sess.OwnerID {
+	if required && (sess.CheckAutomationTarget() != nil || !sess.acceptsTriggerOwner(ctx)) {
 		return ErrTriggerRef
 	}
-	return nil
+	if sess.DeleteClaim != "" {
+		return ErrRevisionConflict
+	}
+	_, err := tx.NewUpdate().Model((*Session)(nil)).Set("set_revision=?", NewID()).Where("id=?", id).Exec(ctx)
+	return err
+}
+
+func deleteTargetTriggers(ctx context.Context, tx bun.Tx, column, id string) error {
+	where := bun.Ident(column)
+	var sessions []string
+	if err := tx.NewSelect().Model((*Trigger)(nil)).Column("session_id").Distinct().Where("? = ?", where, id).Order("session_id").Scan(ctx, &sessions); err != nil {
+		return err
+	}
+	for _, sid := range sessions {
+		if err := advanceTriggerSession(ctx, tx, sid, false, true); err != nil {
+			return err
+		}
+	}
+	_, err := tx.NewDelete().Model((*Trigger)(nil)).Where("? = ?", where, id).Exec(ctx)
+	return err
 }
 
 type triggerOwnerKey struct{}
@@ -204,10 +233,9 @@ func reviewTrigger(ctx context.Context, tx bun.Tx, id string, next *Trigger) (*T
 	}
 	slices.Sort(sessions)
 	for _, sid := range slices.Compact(sessions) {
-		if next != nil && next.SessionID == sid || ctx.Value(triggerOwnerKey{}) != nil {
-			if err := referencesExist(ctx, tx, &Trigger{SessionID: sid}); err != nil {
-				return nil, err
-			}
+		required := next != nil && next.SessionID == sid || ctx.Value(triggerOwnerKey{}) != nil
+		if err := advanceTriggerSession(ctx, tx, sid, required, false); err != nil {
+			return nil, err
 		}
 	}
 	owner, _ := ctx.Value(triggerOwnerKey{}).(string)
@@ -300,14 +328,8 @@ func (s *TriggerStore) UpdateSettings(ctx context.Context, id string, t *Trigger
 			return err
 		}
 		if !t.Enabled || old.SessionID != t.SessionID || old.deliveryTarget() != t.deliveryTarget() {
-			// Keep only replay receipts with the surviving trigger, even if the
-			// old session is deleted. An unbound claim cannot reopen.
-			if _, err := tx.NewUpdate().Model((*Wakeup)(nil)).
-				Set("state = CASE WHEN state = ? THEN ? ELSE state END", WakePending, WakeCancelled).
-				Set("inherit = NULL").Set("payload = ''").Set("session_id = ?", t.SessionID).
-				Where("kind = ? AND source_id = ?", WakeKindTrigger, id).
-				Exec(ctx); err != nil {
-				return fmt.Errorf("retiring deliveries of trigger %s: %w", id, err)
+			if err := retireTriggerDeliveries(ctx, tx, id, t.SessionID); err != nil {
+				return err
 			}
 		}
 		res, err := tx.NewUpdate().Model((*Trigger)(nil)).
@@ -394,16 +416,16 @@ func (s *TriggerStore) ListByOwner(ctx context.Context, ownerID, workflowID stri
 
 // RecordFire writes what a fire did — the task or run it started, or why it
 // started nothing.
-func (s *TriggerStore) RecordFire(ctx context.Context, id, startedID, fireErr string) error {
+func (s *TriggerStore) RecordFire(ctx context.Context, t *Trigger, startedID, fireErr string) error {
 	_, err := s.db.NewUpdate().Model((*Trigger)(nil)).
 		Set("last_fired_at = ?", time.Now().UTC()).
 		Set("last_started_id = ?", uuidOrNull(startedID)).
 		Set("last_error = ?", fireErr).
 		Set("updated_at = ?", time.Now().UTC()).
-		Where("id = ?", id).
+		Where("id = ? AND edit_version = ?", t.ID, t.EditVersion).
 		Exec(ctx)
 	if err != nil {
-		return fmt.Errorf("recording fire of trigger %s: %w", id, err)
+		return fmt.Errorf("recording fire of trigger %s: %w", t.ID, err)
 	}
 	return nil
 }
@@ -411,4 +433,59 @@ func (s *TriggerStore) RecordFire(ctx context.Context, id, startedID, fireErr st
 func rotateAgentSet(ctx context.Context, tx bun.Tx, aid string) error {
 	_, err := tx.NewUpdate().Model((*AgentConfig)(nil)).Set("set_revision = ?", NewID()).Where("id = ?", aid).Exec(ctx)
 	return err
+}
+
+// Keep replay receipts but discard pending inputs when authority changes.
+func retireTriggerDeliveries(ctx context.Context, tx bun.Tx, id, sessionID string) error {
+	_, err := tx.NewUpdate().Model((*Wakeup)(nil)).
+		Set("state = CASE WHEN state = ? THEN ? ELSE state END", WakePending, WakeCancelled).
+		Set("inherit = NULL").Set("payload = ''").Set("session_id = ?", sessionID).
+		Where("kind = ? AND source_id = ?", WakeKindTrigger, id).Exec(ctx)
+	return err
+}
+
+func rotateTriggerParents(ctx context.Context, tx bun.Tx, id string) error {
+	var agentIDs []string
+	if err := tx.NewSelect().Model((*Trigger)(nil)).Column("agent_config_id").Distinct().Where("session_id = ? AND agent_config_id IS NOT NULL", id).Order("agent_config_id").Scan(ctx, &agentIDs); err != nil {
+		return err
+	}
+	for _, aid := range agentIDs {
+		if err := rotateAgentSet(ctx, tx, aid); err != nil {
+			return err
+		}
+	}
+	var workflows []string
+	if err := tx.NewSelect().Model((*Trigger)(nil)).Column("workflow_id").Distinct().Where("session_id = ? AND workflow_id IS NOT NULL", id).Order("workflow_id").Scan(ctx, &workflows); err != nil {
+		return err
+	}
+	for _, wid := range workflows {
+		if err := rotateTriggerSet(ctx, tx, wid); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A former owner must not retain a working webhook into the new owner's session.
+func suspendTransferredTriggers(ctx context.Context, tx bun.Tx, sessionID string) error {
+	if err := rotateTriggerParents(ctx, tx, sessionID); err != nil {
+		return err
+	}
+	var rows []Trigger
+	if err := tx.NewSelect().Model(&rows).Where("session_id=?", sessionID).Order("id").Scan(ctx); err != nil {
+		return err
+	}
+	for _, t := range rows {
+		q := tx.NewUpdate().Model((*Trigger)(nil)).Set("enabled=false").Set("edit_version=edit_version+1").Set("updated_at=?", time.Now().UTC()).Where("id=?", t.ID)
+		if t.Kind == TriggerKindWebhook {
+			q = q.Set("secret=?", sealSecret(labelTriggerSecret, NewTriggerSecret()))
+		}
+		if _, err := q.Exec(ctx); err != nil {
+			return err
+		}
+		if err := retireTriggerDeliveries(ctx, tx, t.ID, sessionID); err != nil {
+			return err
+		}
+	}
+	return nil
 }

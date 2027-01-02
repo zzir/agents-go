@@ -20,6 +20,15 @@ func decodeObject(c *gin.Context, dst any, required ...string) error {
 }
 
 func readObject(c *gin.Context, dst any, optional bool, required ...string) error {
+	return readFields(c, dst, optional, nil, required...)
+}
+
+// Retain field presence for discriminated inputs. A false or empty value
+// still counts as a supplied field.
+func readFields(c *gin.Context, dst any, optional bool, fields map[string]bool, required ...string) error {
+	if fields == nil {
+		fields = make(map[string]bool)
+	}
 	data, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		return err
@@ -33,7 +42,7 @@ func readObject(c *gin.Context, dst any, optional bool, required ...string) erro
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
-	if err := checkJSON(dec, 0, reflect.TypeOf(dst), false); err != nil {
+	if err := checkJSON(dec, 0, reflect.TypeOf(dst), false, fields); err != nil {
 		return err
 	}
 	dec = json.NewDecoder(bytes.NewReader(data))
@@ -44,15 +53,9 @@ func readObject(c *gin.Context, dst any, optional bool, required ...string) erro
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return errors.New("unexpected data after JSON object")
 	}
-	if len(required) > 0 {
-		var keys map[string]json.RawMessage
-		if err := json.Unmarshal(data, &keys); err != nil {
-			return err
-		}
-		for _, key := range required {
-			if _, ok := keys[key]; !ok {
-				return fmt.Errorf("%s is required", key)
-			}
+	for _, key := range required {
+		if !fields[key] {
+			return fmt.Errorf("%s is required", key)
 		}
 	}
 	return nil
@@ -75,7 +78,7 @@ func jsonFields(t reflect.Type) map[string]reflect.Type {
 	return fields
 }
 
-func checkJSON(dec *json.Decoder, depth int, t reflect.Type, nullable bool) error {
+func checkJSON(dec *json.Decoder, depth int, t reflect.Type, nullable bool, seen map[string]bool) error {
 	if depth > 128 {
 		return errors.New("JSON nesting too deep")
 	}
@@ -103,8 +106,7 @@ func checkJSON(dec *json.Decoder, depth int, t reflect.Type, nullable bool) erro
 			elem = t.Elem()
 		}
 	}
-	var seen map[string]bool
-	if delim == '{' {
+	if delim == '{' && seen == nil {
 		seen = make(map[string]bool)
 	}
 	for dec.More() {
@@ -127,7 +129,7 @@ func checkJSON(dec *json.Decoder, depth int, t reflect.Type, nullable bool) erro
 				allowNull = k == "skills" && (t == reflect.TypeFor[AgentInput]() || t == reflect.TypeFor[agentCreate]())
 			}
 		}
-		if err := checkJSON(dec, depth+1, child, allowNull); err != nil {
+		if err := checkJSON(dec, depth+1, child, allowNull, nil); err != nil {
 			return err
 		}
 	}

@@ -598,7 +598,7 @@ func (s *IMStore) Receipt(ctx context.Context, p *IMOutbound, status, ts, code s
 			return err
 		}
 		if err := requireRows(res); err != nil {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		if status == "posted" && (p.Kind == "approval_dm" || p.Kind == "approval") {
 			if err := trackCard(ctx, tx, p.ID); err != nil {
@@ -646,7 +646,10 @@ func (s *IMStore) ResolvePost(ctx context.Context, a *IMAccount, id string, vers
 	if p.AccountID != a.ID {
 		return ErrNotFound
 	}
-	if p.Version != version || (p.Status != "unknown" && p.Status != "failed") {
+	if p.Version != version {
+		return errIMRevision
+	}
+	if p.Status != "unknown" && p.Status != "failed" {
 		return ErrIMConflict
 	}
 	switch action {
@@ -837,7 +840,10 @@ func (s *IMStore) removeConnection(ctx context.Context, id, actor string, versio
 		} else if a.OwnerID != actor {
 			return ErrNotFound
 		}
-		if a.Enabled || a.Version != version {
+		if a.Version != version {
+			return errIMRevision
+		}
+		if a.Enabled {
 			return ErrIMConflict
 		}
 		if err := checkIMIdle(ctx, tx, "account_id", id); err != nil {

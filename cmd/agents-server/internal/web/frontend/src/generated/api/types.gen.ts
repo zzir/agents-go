@@ -1066,6 +1066,10 @@ export type HandlerAttachmentResp = {
     url: string;
 };
 
+export type HandlerAuthCheckResponse = {
+    ok: boolean;
+};
+
 export type HandlerBranchReq = {
     entry_id: string;
 };
@@ -1417,8 +1421,8 @@ export type HandlerPlaygroundReq = {
 };
 
 export type HandlerPlaygroundResp = {
-    duration_ms?: number;
-    output?: unknown;
+    duration_ms: number;
+    output: unknown;
     /**
      * TTFTMS is the time to first streamed token; -1 on the non-streaming path.
      */
@@ -1713,7 +1717,7 @@ export type HandlerSkillImportReq = {
 
 export type HandlerSkillImportResp = {
     created?: Array<string>;
-    repo?: string;
+    repo: string;
     skipped?: Array<string>;
     /**
      * Truncated reports that GitHub's tree listing was cut off (a very large
@@ -1742,13 +1746,13 @@ export type HandlerSkillUpdate = {
 };
 
 export type HandlerStorageReq = {
-    access_key_id?: string;
-    bucket?: string;
-    endpoint?: string;
-    path_style?: boolean;
-    public_base_url?: string;
+    access_key_id: string;
+    bucket: string;
+    endpoint: string;
+    path_style: boolean;
+    public_base_url: string;
     region?: string;
-    secret_access_key?: string;
+    secret_access_key: string;
 };
 
 export type HandlerStorageView = {
@@ -1763,14 +1767,16 @@ export type HandlerStorageView = {
 };
 
 export type HandlerStorageWrite = {
-    access_key_id?: string;
-    action: 'replace' | 'clear';
-    bucket?: string;
-    endpoint?: string;
-    path_style?: boolean;
-    public_base_url?: string;
+    access_key_id: string;
+    action: 'replace';
+    bucket: string;
+    endpoint: string;
+    path_style: boolean;
+    public_base_url: string;
     region?: string;
-    secret_access_key?: string;
+    secret_access_key: string;
+} | {
+    action: 'clear';
 };
 
 export type HandlerTaskStopReq = {
@@ -1778,14 +1784,35 @@ export type HandlerTaskStopReq = {
 };
 
 export type HandlerTriggerReq = {
-    agent_config_id?: string;
+    agent_config_id: string;
     brief?: string;
     enabled: boolean;
-    kind: 'cron' | 'webhook';
-    schedule?: string;
+    kind: 'cron';
+    schedule: string;
     session_id: string;
-    target: 'agent' | 'workflow';
-    workflow_id?: string;
+    target: 'agent';
+} | {
+    agent_config_id: string;
+    brief?: string;
+    enabled: boolean;
+    kind: 'webhook';
+    session_id: string;
+    target: 'agent';
+} | {
+    brief?: string;
+    enabled: boolean;
+    kind: 'cron';
+    schedule: string;
+    session_id: string;
+    target: 'workflow';
+    workflow_id: string;
+} | {
+    brief?: string;
+    enabled: boolean;
+    kind: 'webhook';
+    session_id: string;
+    target: 'workflow';
+    workflow_id: string;
 };
 
 export type HandlerWaitedRunResp = {
@@ -1897,7 +1924,7 @@ export type ProtocolUserInfo = {
 };
 
 export type ProvidersChatGptLoginResult = {
-    authorize_url?: string;
+    authorize_url: string;
 };
 
 export type ProvidersDecision = {
@@ -2881,8 +2908,8 @@ export type StoreTask = {
      * Attempt counts this task's runs, 1 for the original; zero reads as the first.
      */
     attempt?: number;
-    child_session_id?: string;
-    created_at?: string;
+    child_session_id: string;
+    created_at: string;
     /**
      * Depth is how many task hops from a user-initiated run; the recursion
      * bound (MaxDepth) reads it.
@@ -2905,17 +2932,17 @@ export type StoreTask = {
      */
     max_attempts?: number;
     parent_run_id?: string;
-    parent_session_id?: string;
+    parent_session_id: string;
     /**
      * RunID is the task's current run; a retry and each workflow step replace it.
      */
     run_id?: string;
     state?: unknown;
-    status?: string;
+    status: string;
     summary?: string;
     task_id: string;
     tool_call_id?: string;
-    updated_at?: string;
+    updated_at: string;
 };
 
 export type StoreTaskWithSession = {
@@ -2924,8 +2951,8 @@ export type StoreTaskWithSession = {
      * Attempt counts this task's runs, 1 for the original; zero reads as the first.
      */
     attempt?: number;
-    child_session_id?: string;
-    created_at?: string;
+    child_session_id: string;
+    created_at: string;
     /**
      * Depth is how many task hops from a user-initiated run; the recursion
      * bound (MaxDepth) reads it.
@@ -2948,18 +2975,18 @@ export type StoreTaskWithSession = {
      */
     max_attempts?: number;
     parent_run_id?: string;
-    parent_session_id?: string;
+    parent_session_id: string;
     /**
      * RunID is the task's current run; a retry and each workflow step replace it.
      */
     run_id?: string;
-    session_name?: string;
+    session_name: string;
     state?: unknown;
-    status?: string;
+    status: string;
     summary?: string;
-    task_id?: string;
+    task_id: string;
     tool_call_id?: string;
-    updated_at?: string;
+    updated_at: string;
 };
 
 export type StoreToolBucket = {
@@ -3145,9 +3172,17 @@ export type ListAgentsErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListAgentsError = ListAgentsErrors[keyof ListAgentsErrors];
@@ -3185,9 +3220,21 @@ export type CreateAgentErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateAgentError = CreateAgentErrors[keyof CreateAgentErrors];
@@ -3245,9 +3292,17 @@ export type DeleteAgentErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteAgentError = DeleteAgentErrors[keyof DeleteAgentErrors];
@@ -3283,9 +3338,17 @@ export type GetAgentErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetAgentError = GetAgentErrors[keyof GetAgentErrors];
@@ -3342,9 +3405,21 @@ export type ReplaceAgentErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceAgentError = ReplaceAgentErrors[keyof ReplaceAgentErrors];
@@ -3384,9 +3459,17 @@ export type TestDecisionsErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type TestDecisionsError = TestDecisionsErrors[keyof TestDecisionsErrors];
@@ -3426,9 +3509,17 @@ export type GetDecisionUsageErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetDecisionUsageError = GetDecisionUsageErrors[keyof GetDecisionUsageErrors];
@@ -3487,9 +3578,21 @@ export type SetAgentOwnerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetAgentOwnerError = SetAgentOwnerErrors[keyof SetAgentOwnerErrors];
@@ -3546,9 +3649,21 @@ export type SetAgentScopeErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetAgentScopeError = SetAgentScopeErrors[keyof SetAgentScopeErrors];
@@ -3588,9 +3703,17 @@ export type ListAgentSkillsErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListAgentSkillsError = ListAgentSkillsErrors[keyof ListAgentSkillsErrors];
@@ -3640,6 +3763,14 @@ export type DraftSkillErrors = {
      * Conflict
      */
     409: HandlerErrorResponse;
+    /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -3691,9 +3822,17 @@ export type ListAgentToolsErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListAgentToolsError = ListAgentToolsErrors[keyof ListAgentToolsErrors];
@@ -3720,9 +3859,17 @@ export type ListApprovalsErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListApprovalsError = ListApprovalsErrors[keyof ListApprovalsErrors];
@@ -3782,9 +3929,21 @@ export type ApproveCallErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ApproveCallError = ApproveCallErrors[keyof ApproveCallErrors];
@@ -3844,9 +4003,21 @@ export type RejectCallErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type RejectCallError = RejectCallErrors[keyof RejectCallErrors];
@@ -3892,6 +4063,10 @@ export type UploadAttachmentErrors = {
      * Request Entity Too Large
      */
     413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -3943,9 +4118,17 @@ export type DeleteAttachmentErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteAttachmentError = DeleteAttachmentErrors[keyof DeleteAttachmentErrors];
@@ -3972,9 +4155,17 @@ export type GetAttachmentConfigErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetAttachmentConfigError = GetAttachmentConfigErrors[keyof GetAttachmentConfigErrors];
@@ -4001,9 +4192,17 @@ export type GetStorageErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetStorageError = GetStorageErrors[keyof GetStorageErrors];
@@ -4055,9 +4254,21 @@ export type SaveStorageErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SaveStorageError = SaveStorageErrors[keyof SaveStorageErrors];
@@ -4109,9 +4320,21 @@ export type TestStorageErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type TestStorageError = TestStorageErrors[keyof TestStorageErrors];
@@ -4155,9 +4378,17 @@ export type ListAuditEventsErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListAuditEventsError = ListAuditEventsErrors[keyof ListAuditEventsErrors];
@@ -4184,9 +4415,17 @@ export type CheckAuthErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CheckAuthError = CheckAuthErrors[keyof CheckAuthErrors];
@@ -4195,9 +4434,7 @@ export type CheckAuthResponses = {
     /**
      * OK
      */
-    200: {
-        [key: string]: boolean;
-    };
+    200: HandlerAuthCheckResponse;
 };
 
 export type CheckAuthResponse = CheckAuthResponses[keyof CheckAuthResponses];
@@ -4238,6 +4475,10 @@ export type ExchangeCodeErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
      * Too Many Requests
      */
     429: HandlerErrorResponse;
@@ -4274,6 +4515,10 @@ export type LoginErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
      * Too Many Requests
      */
     429: HandlerErrorResponse;
@@ -4285,9 +4530,7 @@ export type LoginResponses = {
     /**
      * OK
      */
-    200: {
-        [key: string]: boolean;
-    };
+    200: HandlerAuthCheckResponse;
 };
 
 export type LoginResponse = LoginResponses[keyof LoginResponses];
@@ -4309,9 +4552,17 @@ export type LogoutErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type LogoutError = LogoutErrors[keyof LogoutErrors];
@@ -4338,9 +4589,17 @@ export type GetMeErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetMeError = GetMeErrors[keyof GetMeErrors];
@@ -4430,9 +4689,17 @@ export type ListTokensErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListTokensError = ListTokensErrors[keyof ListTokensErrors];
@@ -4470,9 +4737,21 @@ export type CreateTokenErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateTokenError = CreateTokenErrors[keyof CreateTokenErrors];
@@ -4512,9 +4791,17 @@ export type DeleteTokenErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteTokenError = DeleteTokenErrors[keyof DeleteTokenErrors];
@@ -4545,9 +4832,17 @@ export type ListUserLabelsErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListUserLabelsError = ListUserLabelsErrors[keyof ListUserLabelsErrors];
@@ -4578,9 +4873,17 @@ export type ListUsersErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListUsersError = ListUsersErrors[keyof ListUsersErrors];
@@ -4637,6 +4940,14 @@ export type PatchUserErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -4683,9 +4994,17 @@ export type RevokeUserTokensErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type RevokeUserTokensError = RevokeUserTokensErrors[keyof RevokeUserTokensErrors];
@@ -4712,9 +5031,17 @@ export type ListGuardrailsErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListGuardrailsError = ListGuardrailsErrors[keyof ListGuardrailsErrors];
@@ -4752,9 +5079,21 @@ export type CreateGuardrailErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateGuardrailError = CreateGuardrailErrors[keyof CreateGuardrailErrors];
@@ -4808,9 +5147,17 @@ export type DeleteGuardrailErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteGuardrailError = DeleteGuardrailErrors[keyof DeleteGuardrailErrors];
@@ -4846,9 +5193,17 @@ export type GetGuardrailErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetGuardrailError = GetGuardrailErrors[keyof GetGuardrailErrors];
@@ -4905,9 +5260,21 @@ export type ReplaceGuardrailErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceGuardrailError = ReplaceGuardrailErrors[keyof ReplaceGuardrailErrors];
@@ -4938,9 +5305,17 @@ export type ListImConnectionsErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListImConnectionsError = ListImConnectionsErrors[keyof ListImConnectionsErrors];
@@ -4982,9 +5357,21 @@ export type CreateImConnectionErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateImConnectionError = CreateImConnectionErrors[keyof CreateImConnectionErrors];
@@ -5038,9 +5425,17 @@ export type DeleteImConnectionErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteImConnectionError = DeleteImConnectionErrors[keyof DeleteImConnectionErrors];
@@ -5076,9 +5471,17 @@ export type GetImConnectionErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetImConnectionError = GetImConnectionErrors[keyof GetImConnectionErrors];
@@ -5134,6 +5537,14 @@ export type ReplaceImConnectionErrors = {
      * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
+    /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -5198,6 +5609,14 @@ export type ApplyImDefinitionErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -5244,9 +5663,17 @@ export type ListImDeliveriesErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListImDeliveriesError = ListImDeliveriesErrors[keyof ListImDeliveriesErrors];
@@ -5307,9 +5734,21 @@ export type ResolveImDeliveryErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ResolveImDeliveryError = ResolveImDeliveryErrors[keyof ResolveImDeliveryErrors];
@@ -5363,6 +5802,10 @@ export type DisableImConnectionErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -5413,9 +5856,17 @@ export type GetImManifestErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetImManifestError = GetImManifestErrors[keyof GetImManifestErrors];
@@ -5444,9 +5895,17 @@ export type ListImDefinitionsErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListImDefinitionsError = ListImDefinitionsErrors[keyof ListImDefinitionsErrors];
@@ -5488,9 +5947,21 @@ export type CreateImDefinitionErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateImDefinitionError = CreateImDefinitionErrors[keyof CreateImDefinitionErrors];
@@ -5544,9 +6015,17 @@ export type DeleteImDefinitionErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteImDefinitionError = DeleteImDefinitionErrors[keyof DeleteImDefinitionErrors];
@@ -5582,9 +6061,17 @@ export type GetImDefinitionErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetImDefinitionError = GetImDefinitionErrors[keyof GetImDefinitionErrors];
@@ -5641,9 +6128,21 @@ export type ReplaceImDefinitionErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceImDefinitionError = ReplaceImDefinitionErrors[keyof ReplaceImDefinitionErrors];
@@ -5700,9 +6199,21 @@ export type SetImDefinitionScopeErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetImDefinitionScopeError = SetImDefinitionScopeErrors[keyof SetImDefinitionScopeErrors];
@@ -5733,9 +6244,17 @@ export type ListImEmojiErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListImEmojiError = ListImEmojiErrors[keyof ListImEmojiErrors];
@@ -5789,6 +6308,14 @@ export type InterveneImConnectionErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -5833,9 +6360,21 @@ export type PreviewImManifestErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type PreviewImManifestError = PreviewImManifestErrors[keyof PreviewImManifestErrors];
@@ -5868,9 +6407,17 @@ export type ListImMemoryProposalsErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListImMemoryProposalsError = ListImMemoryProposalsErrors[keyof ListImMemoryProposalsErrors];
@@ -5921,9 +6468,21 @@ export type DecideImMemoryProposalErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DecideImMemoryProposalError = DecideImMemoryProposalErrors[keyof DecideImMemoryProposalErrors];
@@ -5974,6 +6533,14 @@ export type ReplaceImPolicyErrors = {
      * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
+    /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -6026,9 +6593,17 @@ export type GetImHistoryErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetImHistoryError = GetImHistoryErrors[keyof GetImHistoryErrors];
@@ -6055,9 +6630,17 @@ export type ListMcpServersErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListMcpServersError = ListMcpServersErrors[keyof ListMcpServersErrors];
@@ -6095,9 +6678,21 @@ export type CreateMcpServerErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateMcpServerError = CreateMcpServerErrors[keyof CreateMcpServerErrors];
@@ -6151,9 +6746,17 @@ export type DeleteMcpServerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteMcpServerError = DeleteMcpServerErrors[keyof DeleteMcpServerErrors];
@@ -6189,9 +6792,17 @@ export type GetMcpServerErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetMcpServerError = GetMcpServerErrors[keyof GetMcpServerErrors];
@@ -6248,9 +6859,21 @@ export type ReplaceMcpServerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceMcpServerError = ReplaceMcpServerErrors[keyof ReplaceMcpServerErrors];
@@ -6304,6 +6927,10 @@ export type ConnectMcpServerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -6311,6 +6938,10 @@ export type ConnectMcpServerErrors = {
      * Bad Gateway
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ConnectMcpServerError = ConnectMcpServerErrors[keyof ConnectMcpServerErrors];
@@ -6364,9 +6995,17 @@ export type ClearMcpOAuthErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ClearMcpOAuthError = ClearMcpOAuthErrors[keyof ClearMcpOAuthErrors];
@@ -6423,9 +7062,21 @@ export type SetMcpServerOwnerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetMcpServerOwnerError = SetMcpServerOwnerErrors[keyof SetMcpServerOwnerErrors];
@@ -6482,9 +7133,21 @@ export type SetMcpServerScopeErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetMcpServerScopeError = SetMcpServerScopeErrors[keyof SetMcpServerScopeErrors];
@@ -6520,6 +7183,10 @@ export type ListMcpToolsErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -6527,6 +7194,10 @@ export type ListMcpToolsErrors = {
      * Bad Gateway
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListMcpToolsError = ListMcpToolsErrors[keyof ListMcpToolsErrors];
@@ -6639,9 +7310,21 @@ export type CreateMemoryErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateMemoryError = CreateMemoryErrors[keyof CreateMemoryErrors];
@@ -6695,9 +7378,17 @@ export type DeleteMemoryErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteMemoryError = DeleteMemoryErrors[keyof DeleteMemoryErrors];
@@ -6733,9 +7424,17 @@ export type GetMemoryErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetMemoryError = GetMemoryErrors[keyof GetMemoryErrors];
@@ -6792,9 +7491,21 @@ export type ReplaceMemoryErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceMemoryError = ReplaceMemoryErrors[keyof ReplaceMemoryErrors];
@@ -6840,9 +7551,21 @@ export type DeleteMemoryDirectoryErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteMemoryDirectoryError = DeleteMemoryDirectoryErrors[keyof DeleteMemoryDirectoryErrors];
@@ -6894,9 +7617,17 @@ export type ListMemoryFilesErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListMemoryFilesError = ListMemoryFilesErrors[keyof ListMemoryFilesErrors];
@@ -6923,9 +7654,17 @@ export type ListMemoryScopesErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListMemoryScopesError = ListMemoryScopesErrors[keyof ListMemoryScopesErrors];
@@ -6963,6 +7702,14 @@ export type GeneratePlaygroundErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -6970,6 +7717,10 @@ export type GeneratePlaygroundErrors = {
      * model call failed
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GeneratePlaygroundError = GeneratePlaygroundErrors[keyof GeneratePlaygroundErrors];
@@ -6996,9 +7747,17 @@ export type ListProviderTypesErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListProviderTypesError = ListProviderTypesErrors[keyof ListProviderTypesErrors];
@@ -7025,9 +7784,17 @@ export type ListProvidersErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListProvidersError = ListProvidersErrors[keyof ListProvidersErrors];
@@ -7069,9 +7836,21 @@ export type CreateProviderErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateProviderError = CreateProviderErrors[keyof CreateProviderErrors];
@@ -7125,9 +7904,17 @@ export type DeleteProviderErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteProviderError = DeleteProviderErrors[keyof DeleteProviderErrors];
@@ -7163,9 +7950,17 @@ export type GetProviderErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetProviderError = GetProviderErrors[keyof GetProviderErrors];
@@ -7222,9 +8017,21 @@ export type ReplaceProviderErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceProviderError = ReplaceProviderErrors[keyof ReplaceProviderErrors];
@@ -7281,9 +8088,21 @@ export type CompleteChatGptErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CompleteChatGptError = CompleteChatGptErrors[keyof CompleteChatGptErrors];
@@ -7337,9 +8156,17 @@ export type StartChatGptErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type StartChatGptError = StartChatGptErrors[keyof StartChatGptErrors];
@@ -7393,9 +8220,17 @@ export type LogoutChatGptErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type LogoutChatGptError = LogoutChatGptErrors[keyof LogoutChatGptErrors];
@@ -7435,6 +8270,10 @@ export type ListProviderModelsErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -7442,6 +8281,10 @@ export type ListProviderModelsErrors = {
      * the provider refused or is unreachable
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListProviderModelsError = ListProviderModelsErrors[keyof ListProviderModelsErrors];
@@ -7498,9 +8341,21 @@ export type SetProviderOwnerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetProviderOwnerError = SetProviderOwnerErrors[keyof SetProviderOwnerErrors];
@@ -7557,9 +8412,21 @@ export type SetProviderScopeErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetProviderScopeError = SetProviderScopeErrors[keyof SetProviderScopeErrors];
@@ -7616,6 +8483,14 @@ export type TestProviderErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -7623,6 +8498,10 @@ export type TestProviderErrors = {
      * the key was refused or the endpoint is unreachable
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type TestProviderError = TestProviderErrors[keyof TestProviderErrors];
@@ -7658,9 +8537,17 @@ export type GetRunErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetRunError = GetRunErrors[keyof GetRunErrors];
@@ -7705,9 +8592,17 @@ export type CancelRunErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CancelRunError = CancelRunErrors[keyof CancelRunErrors];
@@ -7758,9 +8653,17 @@ export type StreamRunEventsErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type StreamRunEventsError = StreamRunEventsErrors[keyof StreamRunEventsErrors];
@@ -7811,9 +8714,21 @@ export type InjectRunErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type InjectRunError = InjectRunErrors[keyof InjectRunErrors];
@@ -7840,9 +8755,17 @@ export type ListSandboxesErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListSandboxesError = ListSandboxesErrors[keyof ListSandboxesErrors];
@@ -7880,9 +8803,21 @@ export type CreateSandboxErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateSandboxError = CreateSandboxErrors[keyof CreateSandboxErrors];
@@ -7936,9 +8871,17 @@ export type DeleteSandboxErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteSandboxError = DeleteSandboxErrors[keyof DeleteSandboxErrors];
@@ -7974,9 +8917,17 @@ export type GetSandboxErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetSandboxError = GetSandboxErrors[keyof GetSandboxErrors];
@@ -8033,9 +8984,21 @@ export type ReplaceSandboxErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceSandboxError = ReplaceSandboxErrors[keyof ReplaceSandboxErrors];
@@ -8089,6 +9052,10 @@ export type TestSandboxErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -8096,6 +9063,10 @@ export type TestSandboxErrors = {
      * sandbox unreachable
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type TestSandboxError = TestSandboxErrors[keyof TestSandboxErrors];
@@ -8122,9 +9093,17 @@ export type GetServerErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetServerError = GetServerErrors[keyof GetServerErrors];
@@ -8188,9 +9167,17 @@ export type ListSessionsErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListSessionsError = ListSessionsErrors[keyof ListSessionsErrors];
@@ -8228,9 +9215,21 @@ export type CreateSessionErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateSessionError = CreateSessionErrors[keyof CreateSessionErrors];
@@ -8288,9 +9287,17 @@ export type DeleteSessionErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteSessionError = DeleteSessionErrors[keyof DeleteSessionErrors];
@@ -8326,9 +9333,17 @@ export type GetSessionErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetSessionError = GetSessionErrors[keyof GetSessionErrors];
@@ -8385,9 +9400,21 @@ export type PatchSessionErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type PatchSessionError = PatchSessionErrors[keyof PatchSessionErrors];
@@ -8419,9 +9446,17 @@ export type ListSessionApprovalsErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListSessionApprovalsError = ListSessionApprovalsErrors[keyof ListSessionApprovalsErrors];
@@ -8472,9 +9507,21 @@ export type ApproveBatchErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ApproveBatchError = ApproveBatchErrors[keyof ApproveBatchErrors];
@@ -8521,9 +9568,21 @@ export type BranchSessionErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type BranchSessionError = BranchSessionErrors[keyof BranchSessionErrors];
@@ -8571,9 +9630,17 @@ export type CompactSessionErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CompactSessionError = CompactSessionErrors[keyof CompactSessionErrors];
@@ -8609,9 +9676,17 @@ export type GetSessionContextErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetSessionContextError = GetSessionContextErrors[keyof GetSessionContextErrors];
@@ -8658,9 +9733,21 @@ export type ForkSessionErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ForkSessionError = ForkSessionErrors[keyof ForkSessionErrors];
@@ -8696,9 +9783,17 @@ export type ListSessionMemoriesErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListSessionMemoriesError = ListSessionMemoriesErrors[keyof ListSessionMemoriesErrors];
@@ -8730,9 +9825,17 @@ export type GetSessionMemoryProposalErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetSessionMemoryProposalError = GetSessionMemoryProposalErrors[keyof GetSessionMemoryProposalErrors];
@@ -8773,9 +9876,17 @@ export type GenerateSessionMemoryProposalErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GenerateSessionMemoryProposalError = GenerateSessionMemoryProposalErrors[keyof GenerateSessionMemoryProposalErrors];
@@ -8818,9 +9929,21 @@ export type DecideSessionMemoryProposalErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DecideSessionMemoryProposalError = DecideSessionMemoryProposalErrors[keyof DecideSessionMemoryProposalErrors];
@@ -8860,9 +9983,17 @@ export type GetSessionMemoryErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetSessionMemoryError = GetSessionMemoryErrors[keyof GetSessionMemoryErrors];
@@ -8894,9 +10025,17 @@ export type ListSessionMessagesErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListSessionMessagesError = ListSessionMessagesErrors[keyof ListSessionMessagesErrors];
@@ -8949,9 +10088,17 @@ export type GetSessionMessagePageErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetSessionMessagePageError = GetSessionMessagePageErrors[keyof GetSessionMessagePageErrors];
@@ -9012,9 +10159,21 @@ export type SetSessionOwnerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetSessionOwnerError = SetSessionOwnerErrors[keyof SetSessionOwnerErrors];
@@ -9071,6 +10230,14 @@ export type CreateRunErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -9121,9 +10288,17 @@ export type GetSessionSummaryErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetSessionSummaryError = GetSessionSummaryErrors[keyof GetSessionSummaryErrors];
@@ -9159,9 +10334,17 @@ export type RefreshSessionSummaryErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type RefreshSessionSummaryError = RefreshSessionSummaryErrors[keyof RefreshSessionSummaryErrors];
@@ -9193,9 +10376,17 @@ export type ListSessionTasksErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListSessionTasksError = ListSessionTasksErrors[keyof ListSessionTasksErrors];
@@ -9248,9 +10439,17 @@ export type ListSessionTracesErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListSessionTracesError = ListSessionTracesErrors[keyof ListSessionTracesErrors];
@@ -9290,9 +10489,17 @@ export type GetTraceSpanErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetTraceSpanError = GetTraceSpanErrors[keyof GetTraceSpanErrors];
@@ -9319,9 +10526,17 @@ export type ListSettingDefsErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListSettingDefsError = ListSettingDefsErrors[keyof ListSettingDefsErrors];
@@ -9348,9 +10563,17 @@ export type ListSettingsErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListSettingsError = ListSettingsErrors[keyof ListSettingsErrors];
@@ -9388,9 +10611,21 @@ export type CreateSettingErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateSettingError = CreateSettingErrors[keyof CreateSettingErrors];
@@ -9444,9 +10679,17 @@ export type DeleteSettingErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteSettingError = DeleteSettingErrors[keyof DeleteSettingErrors];
@@ -9486,9 +10729,17 @@ export type GetSettingErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetSettingError = GetSettingErrors[keyof GetSettingErrors];
@@ -9545,9 +10796,21 @@ export type ReplaceSettingErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceSettingError = ReplaceSettingErrors[keyof ReplaceSettingErrors];
@@ -9585,6 +10848,14 @@ export type ImportSkillsErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -9592,6 +10863,10 @@ export type ImportSkillsErrors = {
      * fetch failed
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ImportSkillsError = ImportSkillsErrors[keyof ImportSkillsErrors];
@@ -9637,9 +10912,21 @@ export type SetSkillRepoScopeErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetSkillRepoScopeError = SetSkillRepoScopeErrors[keyof SetSkillRepoScopeErrors];
@@ -9666,9 +10953,17 @@ export type ListSkillsErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListSkillsError = ListSkillsErrors[keyof ListSkillsErrors];
@@ -9710,9 +11005,21 @@ export type CreateSkillErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateSkillError = CreateSkillErrors[keyof CreateSkillErrors];
@@ -9766,9 +11073,17 @@ export type DeleteSkillErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteSkillError = DeleteSkillErrors[keyof DeleteSkillErrors];
@@ -9804,9 +11119,17 @@ export type GetSkillErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetSkillError = GetSkillErrors[keyof GetSkillErrors];
@@ -9863,9 +11186,21 @@ export type ReplaceSkillErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceSkillError = ReplaceSkillErrors[keyof ReplaceSkillErrors];
@@ -9922,9 +11257,21 @@ export type SetSkillOwnerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetSkillOwnerError = SetSkillOwnerErrors[keyof SetSkillOwnerErrors];
@@ -9981,9 +11328,21 @@ export type SetSkillScopeErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetSkillScopeError = SetSkillScopeErrors[keyof SetSkillScopeErrors];
@@ -10031,9 +11390,17 @@ export type ListTasksErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListTasksError = ListTasksErrors[keyof ListTasksErrors];
@@ -10077,9 +11444,17 @@ export type DismissTaskErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DismissTaskError = DismissTaskErrors[keyof DismissTaskErrors];
@@ -10123,9 +11498,17 @@ export type RetryTaskErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type RetryTaskError = RetryTaskErrors[keyof RetryTaskErrors];
@@ -10176,9 +11559,21 @@ export type StopTaskErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type StopTaskError = StopTaskErrors[keyof StopTaskErrors];
@@ -10210,9 +11605,17 @@ export type ListTriggersErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListTriggersError = ListTriggersErrors[keyof ListTriggersErrors];
@@ -10250,9 +11653,21 @@ export type CreateTriggerErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateTriggerError = CreateTriggerErrors[keyof CreateTriggerErrors];
@@ -10306,9 +11721,17 @@ export type DeleteTriggerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteTriggerError = DeleteTriggerErrors[keyof DeleteTriggerErrors];
@@ -10344,9 +11767,17 @@ export type GetTriggerErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetTriggerError = GetTriggerErrors[keyof GetTriggerErrors];
@@ -10403,9 +11834,21 @@ export type ReplaceTriggerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceTriggerError = ReplaceTriggerErrors[keyof ReplaceTriggerErrors];
@@ -10462,9 +11905,21 @@ export type FireTriggerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type FireTriggerError = FireTriggerErrors[keyof FireTriggerErrors];
@@ -10518,9 +11973,17 @@ export type RotateTriggerSecretErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type RotateTriggerSecretError = RotateTriggerSecretErrors[keyof RotateTriggerSecretErrors];
@@ -10551,9 +12014,17 @@ export type ListImSchedulesErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListImSchedulesError = ListImSchedulesErrors[keyof ListImSchedulesErrors];
@@ -10598,6 +12069,14 @@ export type CreateImScheduleErrors = {
      * Bad Request
      */
     409: HandlerErrorResponse;
+    /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -10659,9 +12138,17 @@ export type DeleteImScheduleErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteImScheduleError = DeleteImScheduleErrors[keyof DeleteImScheduleErrors];
@@ -10701,9 +12188,17 @@ export type GetImScheduleErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetImScheduleError = GetImScheduleErrors[keyof GetImScheduleErrors];
@@ -10759,6 +12254,14 @@ export type ReplaceImScheduleErrors = {
      * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
+    /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -10823,9 +12326,21 @@ export type FireImScheduleErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type FireImScheduleError = FireImScheduleErrors[keyof FireImScheduleErrors];
@@ -10878,9 +12393,17 @@ export type ListImScheduleRunsErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListImScheduleRunsError = ListImScheduleRunsErrors[keyof ListImScheduleRunsErrors];
@@ -10907,9 +12430,17 @@ export type ListWorkflowsErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListWorkflowsError = ListWorkflowsErrors[keyof ListWorkflowsErrors];
@@ -10951,9 +12482,21 @@ export type CreateWorkflowErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateWorkflowError = CreateWorkflowErrors[keyof CreateWorkflowErrors];
@@ -11011,9 +12554,17 @@ export type DeleteWorkflowErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteWorkflowError = DeleteWorkflowErrors[keyof DeleteWorkflowErrors];
@@ -11049,9 +12600,17 @@ export type GetWorkflowErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetWorkflowError = GetWorkflowErrors[keyof GetWorkflowErrors];
@@ -11108,9 +12667,21 @@ export type ReplaceWorkflowErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceWorkflowError = ReplaceWorkflowErrors[keyof ReplaceWorkflowErrors];
@@ -11167,9 +12738,21 @@ export type SetWorkflowOwnerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetWorkflowOwnerError = SetWorkflowOwnerErrors[keyof SetWorkflowOwnerErrors];
@@ -11225,6 +12808,14 @@ export type RunWorkflowErrors = {
      * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
+    /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -11289,9 +12880,21 @@ export type SetWorkflowScopeErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type SetWorkflowScopeError = SetWorkflowScopeErrors[keyof SetWorkflowScopeErrors];
@@ -11327,9 +12930,17 @@ export type ListWorkspacesErrors = {
      */
     403: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ListWorkspacesError = ListWorkspacesErrors[keyof ListWorkspacesErrors];
@@ -11371,9 +12982,21 @@ export type CreateWorkspaceErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type CreateWorkspaceError = CreateWorkspaceErrors[keyof CreateWorkspaceErrors];
@@ -11427,9 +13050,17 @@ export type DeleteWorkspaceErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DeleteWorkspaceError = DeleteWorkspaceErrors[keyof DeleteWorkspaceErrors];
@@ -11465,9 +13096,17 @@ export type GetWorkspaceErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetWorkspaceError = GetWorkspaceErrors[keyof GetWorkspaceErrors];
@@ -11524,9 +13163,21 @@ export type ReplaceWorkspaceErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceWorkspaceError = ReplaceWorkspaceErrors[keyof ReplaceWorkspaceErrors];
@@ -11562,6 +13213,10 @@ export type ExportWorkspaceErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -11569,6 +13224,10 @@ export type ExportWorkspaceErrors = {
      * Bad Gateway
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ExportWorkspaceError = ExportWorkspaceErrors[keyof ExportWorkspaceErrors];
@@ -11608,6 +13267,10 @@ export type GetWorkspaceSandboxHostErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -11615,6 +13278,10 @@ export type GetWorkspaceSandboxHostErrors = {
      * Bad Gateway
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetWorkspaceSandboxHostError = GetWorkspaceSandboxHostErrors[keyof GetWorkspaceSandboxHostErrors];
@@ -11650,6 +13317,10 @@ export type GetWorkspaceSandboxStatusErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -11657,6 +13328,10 @@ export type GetWorkspaceSandboxStatusErrors = {
      * Bad Gateway
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type GetWorkspaceSandboxStatusError = GetWorkspaceSandboxStatusErrors[keyof GetWorkspaceSandboxStatusErrors];
@@ -11713,6 +13388,14 @@ export type RebuildWorkspaceContainerErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Request Entity Too Large
+     */
+    413: HandlerErrorResponse;
+    /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -11720,6 +13403,10 @@ export type RebuildWorkspaceContainerErrors = {
      * Bad Gateway
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type RebuildWorkspaceContainerError = RebuildWorkspaceContainerErrors[keyof RebuildWorkspaceContainerErrors];
@@ -11773,6 +13460,10 @@ export type StartWorkspaceSandboxErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -11780,6 +13471,10 @@ export type StartWorkspaceSandboxErrors = {
      * Bad Gateway
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type StartWorkspaceSandboxError = StartWorkspaceSandboxErrors[keyof StartWorkspaceSandboxErrors];
@@ -11833,6 +13528,10 @@ export type StopWorkspaceSandboxErrors = {
      */
     409: HandlerErrorResponse;
     /**
+     * Too Many Requests
+     */
+    429: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -11840,6 +13539,10 @@ export type StopWorkspaceSandboxErrors = {
      * Bad Gateway
      */
     502: HandlerErrorResponse;
+    /**
+     * Service Unavailable
+     */
+    503: HandlerErrorResponse;
 };
 
 export type StopWorkspaceSandboxError = StopWorkspaceSandboxErrors[keyof StopWorkspaceSandboxErrors];

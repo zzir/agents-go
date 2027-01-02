@@ -329,8 +329,8 @@ type CrudId = string | number;
 interface CrudResource<T, F> {
   list: () => Promise<T[]>;
   create: (data: F) => Promise<unknown>;
-  update: (id: CrudId, data: F, review?: { id: CrudId; revision?: string; set_revision?: string }) => Promise<unknown>;
-  delete: (id: CrudId, review?: { id: CrudId; revision?: string; set_revision?: string }) => Promise<unknown>;
+  update: (id: CrudId, data: F, review: T) => Promise<unknown>;
+  delete: (id: CrudId, review: T) => Promise<unknown>;
 }
 
 interface UseCrudResult<T, F> {
@@ -377,8 +377,7 @@ export function useCrud<T extends { id: CrudId }, F = Partial<T>>(
     try {
       let created: unknown;
       if (editing) {
-        if ('revision' in editing) await resource.update(editing.id, form, editing);
-        else await resource.update(editing.id, form);
+        await resource.update(editing.id, form, editing);
       } else created = await resource.create(form);
       setAdding(false);
       setEditing(null);
@@ -406,8 +405,8 @@ export function useCrud<T extends { id: CrudId }, F = Partial<T>>(
     try {
       const ok = await confirmDialog(deletePrompt('Delete this item?', label, 'This action cannot be undone.'));
       if (!ok) return false;
-      if (row && 'revision' in row) await resource.delete(id, row);
-      else await resource.delete(id);
+      if (!row) throw new Error('Refresh and review the current record.');
+      await resource.delete(id, row);
       await reload();
       return true;
     } catch (e) {

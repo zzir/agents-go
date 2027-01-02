@@ -115,7 +115,7 @@ func (s *AgentConfigStore) DeleteOwnedBy(ctx context.Context, id, expectOwner st
 		if err := deleteOwnedBy[AgentConfig](ctx, tx, s.label, id, expectOwner); err != nil {
 			return err
 		}
-		if _, err := tx.NewDelete().Model((*Trigger)(nil)).Where("agent_config_id = ?", id).Exec(ctx); err != nil {
+		if err := deleteTargetTriggers(ctx, tx, "agent_config_id", id); err != nil {
 			return fmt.Errorf("deleting triggers of agent config %s: %w", id, err)
 		}
 		if err := revokeIM(ctx, tx, "agent_config_id", id); err != nil {

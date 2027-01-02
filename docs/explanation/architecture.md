@@ -221,11 +221,14 @@ from handler annotations, DTOs and `internal/cmd/openapi`. The embedded
 document is the input to Hey API. The browser's `src/lib/api.ts` maps
 domain inputs to named operations. `src/lib/api/transport.ts` binds each
 request to a login and checks the account again before publishing data.
-An obsolete response cannot supply credentials to another account.
+An obsolete response cannot supply credentials to another account or
+sign out a newer login. Lint confines generated operations and clients
+to the adapter. Mutation callers pass the original row for review.
 
 For multipart uploads, workspace archives and Playground streaming, the
 adapter handles the browser boundary, blob or stream itself. It uses the
-same authentication and error handling. Run events and interactive approvals
+same authentication and error handling. The Playground reader checks
+each frame and requires a complete terminal response. Run events and interactive approvals
 use the separately maintained [WebSocket contract](../reference/protocol.md#websocket-protocol).
 Job state is opaque JSON until a workflow reader validates its step graph.
 Model input items, provider output and tool schemas also retain open JSON.

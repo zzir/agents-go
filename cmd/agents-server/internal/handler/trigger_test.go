@@ -126,7 +126,11 @@ func TestTriggerCreateValidatesAndMintsTheSecretOnce(t *testing.T) {
 	testdb.SkipOnPostgres(t)
 	engine, firer, wf, sess, sessions := triggerRigWithSessions(t)
 	body := func(kind, schedule, wfID, sessID string) string {
-		b, _ := json.Marshal(map[string]any{"target": "workflow", "workflow_id": wfID, "session_id": sessID, "kind": kind, "schedule": schedule, "brief": "go", "enabled": true})
+		fields := map[string]any{"target": "workflow", "workflow_id": wfID, "session_id": sessID, "kind": kind, "brief": "go", "enabled": true}
+		if kind == "cron" {
+			fields["schedule"] = schedule
+		}
+		b, _ := json.Marshal(fields)
 		return string(b)
 	}
 	hidden := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "task", Hidden: true}
@@ -134,11 +138,13 @@ func TestTriggerCreateValidatesAndMintsTheSecretOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, b := range map[string]string{
-		"unknown workflow": body("cron", "@hourly", "nope", sess.ID),
-		"unknown session":  body("cron", "@hourly", wf.ID, "nope"),
-		"hidden session":   body("cron", "@hourly", wf.ID, hidden.ID),
-		"bad schedule":     body("cron", "every morning", wf.ID, sess.ID),
-		"bad kind":         body("push", "", wf.ID, sess.ID),
+		"contradictory target": strings.Replace(body("webhook", "", wf.ID, sess.ID), "{", `{"agent_config_id":"",`, 1),
+		"schedule on webhook":  strings.Replace(body("webhook", "", wf.ID, sess.ID), "{", `{"schedule":"",`, 1),
+		"unknown workflow":     body("cron", "@hourly", "nope", sess.ID),
+		"unknown session":      body("cron", "@hourly", wf.ID, "nope"),
+		"hidden session":       body("cron", "@hourly", wf.ID, hidden.ID),
+		"bad schedule":         body("cron", "every morning", wf.ID, sess.ID),
+		"bad kind":             body("push", "", wf.ID, sess.ID),
 	} {
 		if w := doJSON(t, engine, "POST", server.APIPrefix+"/triggers", b); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400: %s", name, w.Code, w.Body.String())

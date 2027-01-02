@@ -316,7 +316,8 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
   // traces and tasks — so it confirms like every other one (invariant 41).
   const handleDelete = async (id: string, anchor: HTMLButtonElement | null) => {
     const row = sessions?.find(s => s.id === id);
-    const name = row?.name || id.slice(0, 8);
+    if (!row) return;
+    const name = row.name || id.slice(0, 8);
     const ok = await confirmDialog(deletePrompt('Delete session?', name,
       row?.im_kind === 'thread' ? IM_DELETE : 'This permanently deletes the session, messages, traces and tasks. This cannot be undone.'));
     // The selected menu item has unmounted by the time the dialog closes.
@@ -344,7 +345,7 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
       return;
     }
     try {
-      const forked = await api.sessions.fork(id) as Session;
+      const forked = await api.sessions.fork(id);
       onSelect(forked.id, 'chat');
       invalidate(SESSION_LISTS);
     } catch (e) {
@@ -354,7 +355,9 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
 
   const handlePin = async (id: string, pinned: boolean) => {
     try {
-      const saved = await api.sessions.pin(id, pinned, sessions?.find(s => s.id === id));
+      const row = sessions?.find(s => s.id === id);
+      if (!row) return;
+      const saved = await api.sessions.pin(id, pinned, row);
       mutateData(prev => prev?.map(s => s.id === id ? { ...s, pinned, revision: saved.revision } : s) ?? prev);
     } catch (e) {
       toast.error((e as Error).message || 'Could not update pin');

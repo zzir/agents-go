@@ -172,6 +172,8 @@ export function SettingsPanel() {
 
   // Confirms like every other delete (invariant 41).
   const handleDelete = async (key: string) => {
+    const original = settings?.find(s => s.key === key);
+    if (!original) return;
     if (!(await confirm({
       title: `Delete “${key}”?`,
       content: 'The stored value is removed. Nothing reads it, so nothing else changes.',
@@ -179,7 +181,7 @@ export function SettingsPanel() {
       confirmButtonType: 'danger',
     }))) return;
     try {
-      await api.settings.delete(key, settings?.find(s => s.key === key));
+      await api.settings.delete(key, original);
       reload();
     } catch (e) {
       toast.error((e as Error).message);
@@ -470,24 +472,25 @@ function StorageForm({ defs, getValue, onSaved, disabled, revision }: StoragePro
     return d.kind === 'bool' ? boolOf(d, next) !== boolOf(d, saved) : next !== saved;
   });
 
-  const body = (clear: boolean): Record<string, unknown> => {
-    if (clear) return {};
-    const out: Record<string, unknown> = {};
-    for (const d of defs) {
-      const field = STORAGE_FIELDS[d.key] ?? d.key;
-      out[field] = d.kind === 'bool' ? boolOf(d, draft[d.key] ?? '') : (draft[d.key] ?? '').trim();
-    }
-    return out;
+  const body = () => {
+    const value = (key: string) => (draft[key] ?? getValue(key)).trim();
+    const pathStyle = defs.find(d => d.key === 's3_path_style');
+    return {
+      endpoint: value('s3_endpoint'), region: value('s3_region'), bucket: value('s3_bucket'),
+      access_key_id: value('s3_access_key_id'), secret_access_key: value('s3_secret_access_key'),
+      public_base_url: value('s3_public_base_url'),
+      path_style: pathStyle ? boolOf(pathStyle, value(pathStyle.key)) : value('s3_path_style') === 'true',
+    };
   };
 
   const run = async (kind: keyof typeof storageProgress) => {
     setBusy(kind);
     try {
       if (kind === 'test') {
-        await api.attachments.storageTest(body(false), { revision });
+        await api.attachments.storageTest(body(), { revision });
         toast.success('Bucket verified — upload, anonymous read and delete all passed');
       } else {
-        await api.attachments.storageSave(kind === 'clear' ? { action: 'clear' } : { ...body(false), action: 'replace' }, { revision });
+        await api.attachments.storageSave(kind === 'clear' ? { action: 'clear' } : { ...body(), action: 'replace' }, { revision });
         toast.success(kind === 'clear' ? 'Attachment storage cleared — image input is off' : 'Attachment storage saved');
         onSaved();
       }

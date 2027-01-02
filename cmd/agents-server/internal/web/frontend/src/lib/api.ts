@@ -1,5 +1,6 @@
 import type { HandlerImPolicyInput, HandlerImScheduleInput, HandlerNewImConnection, HandlerImConnectionInput, HandlerMcpServerInput, HandlerProviderInput, HandlerSandboxReq, HandlerStorageReq, HandlerStorageWrite, HandlerWorkspaceReq, HandlerAgentInput, HandlerGuardrailInput, HandlerSkillReq, StoreSkillReview, HandlerRunWorkflowReq, HandlerTriggerReq, HandlerWorkflowInput } from '@/generated/api/types.gen';
 import type { WorkflowFormData } from '@/features/workflows/WorkflowForm';
+import { generateStream } from './api/playground';
 import * as sdk from '@/generated/api/sdk.gen';
 import { call, cascade, reviewed, type Review, identity, rawFetch, setToken, clearToken } from './api/transport';
 export { TOKEN_KEY, clearToken, getToken, setToken, tokenChanged } from './api/transport';
@@ -22,7 +23,10 @@ export type IMDefinitionFields = Pick<IMDefinition, 'name' | 'description' | 're
 export type ApproveAllRequest = HandlerApproveAllRequest;
 
 export async function login(token: string): Promise<boolean> {
-  await call(o => sdk.login({ ...o, body: { token } }), true);
+  const auth = identity();
+  const result = await call(o => sdk.login({ ...o, body: { token } }), true);
+  auth.check();
+  if (result?.ok !== true) throw new Error('Invalid sign-in response');
   setToken(token, { persist: false });
   return true;
 }
@@ -39,7 +43,10 @@ export async function authConfig(): Promise<AuthConfig> {
 // Trade the OAuth callback's one-time #auth_code for the session token and
 // store it. The token plaintext exists only in this response.
 export async function exchangeCode(code: string): Promise<AuthUser> {
+  const auth = identity();
   const body = await call(o => sdk.exchangeCode({ ...o, body: { code } }), true);
+  auth.check();
+  if (typeof body?.token !== 'string' || !body.token || !body.user?.id) throw new Error('Invalid sign-in response');
   setToken(body.token, { persist: true });
   return body.user;
 }
@@ -47,9 +54,11 @@ export async function exchangeCode(code: string): Promise<AuthUser> {
 // Revokes the session server-side (no-op in token mode), forgets the local copy
 // and reloads so no in-memory state survives; a dead server never blocks sign-out.
 export async function logout(): Promise<void> {
+  const auth = identity();
   try {
     await call(o => sdk.logout(o));
   } catch { /* the local clear below is the part that must happen */ }
+  try { auth.check(); } catch { return; }
   clearToken();
   window.location.reload();
 }
@@ -62,12 +71,14 @@ export interface MemoryScopeRef {
 // Collect one mount's metadata before showing directory actions. No file
 // bodies are read here, even for a recursive deletion.
 async function memoryFiles(scope: MemoryScopeRef) {
-  const files: Required<HandlerSessionMemoryInfo>[] = [];
+  const auth = identity();
+  const files: HandlerSessionMemoryInfo[] = [];
   let after: string | undefined;
   const keys = new Set<string>();
   const cursors = new Set<string>();
   for (;;) {
     const page = await call(o => sdk.listMemoryFiles({ ...o, query: { ...scope, limit: 100, after } }));
+    auth.check();
     for (const file of page.files) {
       if (!file.id || !file.key || !file.revision || keys.has(file.key)) throw new Error('Incomplete or duplicate file metadata');
       keys.add(file.key);
@@ -93,11 +104,13 @@ function workflowBody({ name, description, steps, budget }: WorkflowFormData): H
 }
 
 function triggerBody(t: HandlerTriggerReq): HandlerTriggerReq {
-  return {
-    target: t.target, session_id: t.session_id, brief: t.brief, kind: t.kind, enabled: t.enabled,
-    ...(t.target === 'agent' ? { agent_config_id: t.agent_config_id } : { workflow_id: t.workflow_id }),
-    ...(t.kind === 'cron' && { schedule: t.schedule }),
-  };
+  const fields = { session_id: t.session_id, brief: t.brief, enabled: t.enabled };
+  const target = t.target === 'agent'
+    ? { target: t.target, agent_config_id: t.agent_config_id }
+    : { target: t.target, workflow_id: t.workflow_id };
+  return t.kind === 'cron'
+    ? { ...fields, ...target, kind: 'cron', schedule: t.schedule }
+    : { ...fields, ...target, kind: 'webhook' };
 }
 
 // State is job-specific JSON. Only a workflow carries a step graph.
@@ -106,6 +119,10 @@ function workflowState(state: unknown): state is WorkflowState {
   if (!('steps' in state) || !Array.isArray(state.steps) || !state.steps.every(step => typeof step?.id === 'string')) return false;
   return !('step_runs' in state) || (Array.isArray(state.step_runs) &&
     state.step_runs.every(run => typeof run?.step_id === 'string' && typeof run?.run_id === 'string'));
+}
+
+function taskRow<T extends { kind?: string; state?: unknown }>({ state, ...row }: T) {
+  return { ...row, state: row.kind === 'workflow' && workflowState(state) ? state : undefined };
 }
 
 export const api = {
@@ -139,15 +156,15 @@ export const api = {
     create: (body: { name?: string; agent_config_id?: string } = {}) => call(o => sdk.createSession({ ...o, body })),
     update: (id: string, name: string, row: Review) =>
       call(o => sdk.patchSession({ ...o, path: { id }, body: { name }, headers: reviewed(row) })),
-    pin: (id: string, pinned: boolean, row?: Review) =>
+    pin: (id: string, pinned: boolean, row: Review) =>
       call(o => sdk.patchSession({ ...o, path: { id }, body: { pinned }, headers: reviewed(row) })),
-    delete: (id: string, row?: Review) => call(o => sdk.deleteSession({ ...o, path: { id }, headers: cascade(row) })),
+    delete: (id: string, row: Review) => call(o => sdk.deleteSession({ ...o, path: { id }, headers: cascade(row) })),
     messages: (id: string | number) => call(o => sdk.listSessionMessages({ ...o, path: { id: String(id) } })),
     messagePage: (id: string, cursor?: { before: string } | { after: string }) =>
       call(o => sdk.getSessionMessagePage({ ...o, path: { id }, query: cursor })),
     tasks: async (id: string | number) => {
       const rows = await call(o => sdk.listSessionTasks({ ...o, path: { id: String(id) } }));
-      return rows.map(({ state, ...row }) => ({ ...row, state: row.kind === 'workflow' && workflowState(state) ? state : undefined }));
+      return rows.map(taskRow);
     },
     traces: (id: string | number, opts?: { summary?: boolean; runLimit?: number; before?: string }) =>
       call(o => sdk.listSessionTraces({ ...o, path: { id: String(id) }, query: {
@@ -195,16 +212,16 @@ export const api = {
     list: () => call(o => sdk.listAgents(o)),
     get: (id: string | number) => call(o => sdk.getAgent({ ...o, path: { id: String(id) } })),
     create: (data: HandlerAgentInput) => call(o => sdk.createAgent({ ...o, body: data })),
-    update: (id: string | number, data: HandlerAgentInput, row?: Review) => call(o => sdk.replaceAgent({
+    update: (id: string | number, data: HandlerAgentInput, row: Review) => call(o => sdk.replaceAgent({
       ...o, path: { id: String(id) }, body: data, headers: reviewed(row),
     })),
-    delete: (id: string | number, row?: Review) => call(o => sdk.deleteAgent({
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteAgent({
       ...o, path: { id: String(id) }, headers: cascade(row),
     })).then(() => null),
-    setScope: (id: string | number, scope: 'global' | 'private', row?: Review) => call(o => sdk.setAgentScope({
+    setScope: (id: string | number, scope: 'global' | 'private', row: Review) => call(o => sdk.setAgentScope({
       ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
     })).then(() => null),
-    setOwner: (id: string, user_id: string, row?: Review) => call(o => sdk.setAgentOwner({
+    setOwner: (id: string, user_id: string, row: Review) => call(o => sdk.setAgentOwner({
       ...o, path: { id }, body: { user_id }, headers: reviewed(row),
     })).then(() => null),
     skills: (id: string) => call(o => sdk.listAgentSkills({ ...o, path: { id } })),
@@ -218,20 +235,20 @@ export const api = {
     list: () => call(o => sdk.listMcpServers(o)),
     get: (id: string | number) => call(o => sdk.getMcpServer({ ...o, path: { id: String(id) } })),
     create: (data: HandlerMcpServerInput) => call(o => sdk.createMcpServer({ ...o, body: mcpBody(data) })),
-    update: (id: string | number, data: HandlerMcpServerInput, row?: Review) => call(o => sdk.replaceMcpServer({
+    update: (id: string | number, data: HandlerMcpServerInput, row: Review) => call(o => sdk.replaceMcpServer({
       ...o, path: { id: String(id) }, body: mcpBody(data), headers: reviewed(row),
     })),
-    delete: (id: string | number, row?: Review) => call(o => sdk.deleteMcpServer({
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteMcpServer({
       ...o, path: { id: String(id) }, headers: reviewed(row),
     })).then(() => null),
-    setScope: (id: string | number, scope: 'global' | 'private', row?: Review) => call(o => sdk.setMcpServerScope({
+    setScope: (id: string | number, scope: 'global' | 'private', row: Review) => call(o => sdk.setMcpServerScope({
       ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
     })).then(() => null),
-    setOwner: (id: string, user_id: string, row?: Review) => call(o => sdk.setMcpServerOwner({
+    setOwner: (id: string, user_id: string, row: Review) => call(o => sdk.setMcpServerOwner({
       ...o, path: { id }, body: { user_id }, headers: reviewed(row),
     })).then(() => null),
-    connect: (id: string | number, row?: Review) => call(o => sdk.connectMcpServer({ ...o, path: { id: String(id) }, headers: reviewed(row) })),
-    clearOAuth: (id: string | number, row?: Review) => call(o => sdk.clearMcpOAuth({ ...o, path: { id: String(id) }, headers: reviewed(row) })),
+    connect: (id: string | number, row: Review) => call(o => sdk.connectMcpServer({ ...o, path: { id: String(id) }, headers: reviewed(row) })),
+    clearOAuth: (id: string | number, row: Review) => call(o => sdk.clearMcpOAuth({ ...o, path: { id: String(id) }, headers: reviewed(row) })),
     tools: (id: string | number) => call(o => sdk.listMcpTools({ ...o, path: { id: String(id) } })),
   },
   memories: {
@@ -246,55 +263,7 @@ export const api = {
     deleteDirectory: (scope: MemoryScopeRef, key: string, expected: { key: string; revision: string }[]) =>
       call(o => sdk.deleteMemoryDirectory({ ...o, body: { scope_kind: scope.scope_kind, scope_id: scope.scope_id, key, expected } })),
   },
-  playground: {
-    // One model call over SSE: onDelta/onReasoning fire per chunk, the promise resolves
-    // with the terminal `done` payload; `signal` aborts the model call server-side.
-    generateStream: async (
-      body: Record<string, unknown>,
-      handlers: { onDelta?: (text: string) => void; onReasoning?: (text: string) => void },
-      signal?: AbortSignal,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ): Promise<any> => {
-      const auth = identity();
-      const res = await rawFetch('/playground/generate', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, stream: true }), signal,
-      });
-      if (!res.body) throw new Error(res.statusText);
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let done: any = null;
-      for (;;) {
-        const { value, done: eof } = await reader.read();
-        auth.check();
-        if (eof) break;
-        buf += decoder.decode(value, { stream: true });
-        for (;;) {
-          const sep = buf.indexOf('\n\n');
-          if (sep < 0) break;
-          const frame = buf.slice(0, sep);
-          buf = buf.slice(sep + 2);
-          let event = '';
-          let data = '';
-          for (const line of frame.split('\n')) {
-            if (line.startsWith('event: ')) event = line.slice(7).trim();
-            else if (line.startsWith('data: ')) data += line.slice(6);
-          }
-          if (!event || !data) continue;
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          let parsed: any;
-          try { parsed = JSON.parse(data); } catch { continue; }
-          if (event === 'delta') handlers.onDelta?.(String(parsed.text ?? ''));
-          else if (event === 'reasoning') handlers.onReasoning?.(String(parsed.text ?? ''));
-          else if (event === 'done') done = parsed;
-          else if (event === 'error') throw new Error(String(parsed.message || 'model call failed'));
-        }
-      }
-      if (!done) throw new Error('stream ended unexpectedly');
-      return done;
-    },
-  },
+  playground: { generateStream },
   // What the command line decided: read-only, fixed for the process.
   server: async (signal?: AbortSignal) => {
     const result = await call(opts => sdk.getServer({ ...opts, signal }));
@@ -309,22 +278,22 @@ export const api = {
     create: (key: string, value: string) => call(o => sdk.createSetting({ ...o, body: { key, value } })),
     set: (key: string, value: string, row: Review) =>
       call(o => sdk.replaceSetting({ ...o, path: { key }, body: { value }, headers: reviewed(row) })),
-    delete: (key: string, row?: Review) => call(o => sdk.deleteSetting({ ...o, path: { key }, headers: reviewed(row) })),
+    delete: (key: string, row: Review) => call(o => sdk.deleteSetting({ ...o, path: { key }, headers: reviewed(row) })),
   },
   skills: {
     list: () => call(o => sdk.listSkills(o)),
     get: (id: string | number) => call(o => sdk.getSkill({ ...o, path: { id: String(id) } })),
     create: (data: HandlerSkillReq) => call(o => sdk.createSkill({ ...o, body: data })),
-    update: (id: string | number, data: HandlerSkillReq, row?: Review) => call(o => sdk.replaceSkill({
+    update: (id: string | number, data: HandlerSkillReq, row: Review) => call(o => sdk.replaceSkill({
       ...o, path: { id: String(id) }, body: data, headers: reviewed(row),
     })),
-    delete: (id: string | number, row?: Review) => call(o => sdk.deleteSkill({
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteSkill({
       ...o, path: { id: String(id) }, headers: reviewed(row),
     })).then(() => null),
-    setScope: (id: string | number, scope: 'global' | 'private', row?: Review) => call(o => sdk.setSkillScope({
+    setScope: (id: string | number, scope: 'global' | 'private', row: Review) => call(o => sdk.setSkillScope({
       ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
     })).then(() => null),
-    setOwner: (id: string, user_id: string, row?: Review & { expected?: StoreSkillReview[] }) =>
+    setOwner: (id: string, user_id: string, row: Review & { expected?: StoreSkillReview[] }) =>
       call(o => sdk.setSkillOwner({ ...o, path: { id }, headers: reviewed(row), body: { user_id, expected: row?.expected ?? [] } })).then(() => null),
     setRepoScope: (repo: string, scope: 'global' | 'private', expected: StoreSkillReview[], owner_id?: string) =>
       call(o => sdk.setSkillRepoScope({ ...o, body: { repo, scope, owner_id, expected } })),
@@ -335,10 +304,10 @@ export const api = {
     list: () => call(o => sdk.listGuardrails(o)),
     get: (id: string | number) => call(o => sdk.getGuardrail({ ...o, path: { id: String(id) } })),
     create: (data: HandlerGuardrailInput) => call(o => sdk.createGuardrail({ ...o, body: guardrailBody(data) })),
-    update: (id: string | number, data: HandlerGuardrailInput, row?: Review) => call(o => sdk.replaceGuardrail({
+    update: (id: string | number, data: HandlerGuardrailInput, row: Review) => call(o => sdk.replaceGuardrail({
       ...o, path: { id: String(id) }, body: guardrailBody(data), headers: reviewed(row),
     })),
-    delete: (id: string | number, row?: Review) => call(o => sdk.deleteGuardrail({
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteGuardrail({
       ...o, path: { id: String(id) }, headers: reviewed(row),
     })).then(() => null),
   },
@@ -346,22 +315,22 @@ export const api = {
     list: () => call(o => sdk.listProviders(o)),
     get: (id: string | number) => call(o => sdk.getProvider({ ...o, path: { id: String(id) } })),
     create: (data: HandlerProviderInput) => call(o => sdk.createProvider({ ...o, body: data })),
-    update: (id: string | number, data: HandlerProviderInput, row?: Review) => call(o => sdk.replaceProvider({
+    update: (id: string | number, data: HandlerProviderInput, row: Review) => call(o => sdk.replaceProvider({
       ...o, path: { id: String(id) }, body: data, headers: reviewed(row),
     })),
-    delete: (id: string | number, row?: Review) => call(o => sdk.deleteProvider({
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteProvider({
       ...o, path: { id: String(id) }, headers: reviewed(row),
     })).then(() => null),
-    setScope: (id: string | number, scope: 'global' | 'private', row?: Review) => call(o => sdk.setProviderScope({
+    setScope: (id: string | number, scope: 'global' | 'private', row: Review) => call(o => sdk.setProviderScope({
       ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
     })).then(() => null),
-    setOwner: (id: string, user_id: string, row?: Review) => call(o => sdk.setProviderOwner({
+    setOwner: (id: string, user_id: string, row: Review) => call(o => sdk.setProviderOwner({
       ...o, path: { id }, body: { user_id }, headers: reviewed(row),
     })).then(() => null),
     models: (id: string) => call(o => sdk.listProviderModels({ ...o, path: { id } })),
-    testDecision: (id: string, model: string, row?: Review) =>
+    testDecision: (id: string, model: string, row: Review) =>
       call(o => sdk.testProvider({ ...o, path: { id }, body: { model, decision: true }, headers: reviewed(row) })),
-    test: (id: string, row?: Review) => call(o => sdk.testProvider({ ...o, path: { id }, body: {}, headers: reviewed(row) })),
+    test: (id: string, row: Review) => call(o => sdk.testProvider({ ...o, path: { id }, body: {}, headers: reviewed(row) })),
   },
   workspaces: {
     list: () => call(o => sdk.listWorkspaces(o)),
@@ -402,19 +371,19 @@ export const api = {
     list: () => call(o => sdk.listWorkflows(o)),
     get: (id: string) => call(o => sdk.getWorkflow({ ...o, path: { id } })),
     create: (data: WorkflowFormData) => call(o => sdk.createWorkflow({ ...o, body: workflowBody(data) })),
-    update: (id: string | number, data: WorkflowFormData, row?: Review) => call(o => sdk.replaceWorkflow({
+    update: (id: string | number, data: WorkflowFormData, row: Review) => call(o => sdk.replaceWorkflow({
       ...o, path: { id: String(id) }, headers: reviewed(row), body: workflowBody(data),
     })),
-    delete: (id: string | number, row?: Review) => call(o => sdk.deleteWorkflow({
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteWorkflow({
       ...o, path: { id: String(id) }, headers: cascade(row),
     })).then(() => null),
-    setScope: (id: string | number, scope: 'global' | 'private', row?: Review) => call(o => sdk.setWorkflowScope({
+    setScope: (id: string | number, scope: 'global' | 'private', row: Review) => call(o => sdk.setWorkflowScope({
       ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
     })).then(() => null),
-    setOwner: (id: string, user_id: string, row?: Review) => call(o => sdk.setWorkflowOwner({
+    setOwner: (id: string, user_id: string, row: Review) => call(o => sdk.setWorkflowOwner({
       ...o, path: { id }, body: { user_id }, headers: reviewed(row),
     })).then(() => null),
-    run: (id: string, body: HandlerRunWorkflowReq, row?: Review) =>
+    run: (id: string, body: HandlerRunWorkflowReq, row: Review) =>
       call(o => sdk.runWorkflow({ ...o, path: { id }, body, headers: reviewed(row) })),
   },
   triggers: {
@@ -485,8 +454,10 @@ export const api = {
       call(o => sdk.injectRun({ ...o, path: { id: runId }, body })),
   },
   tasks: {
-    list: (query: { kind?: string; live?: boolean; limit?: number; offset?: number } = {}) =>
-      call(o => sdk.listTasks({ ...o, query })),
+    list: async (query: { kind?: string; live?: boolean; limit?: number; offset?: number } = {}) => {
+      const page = await call(o => sdk.listTasks({ ...o, query }));
+      return { ...page, items: page.items.map(taskRow) };
+    },
     stop: (id: string | number, graceful = false) => call(o => sdk.stopTask({ ...o, path: { id: String(id) }, body: { graceful } })),
     retry: (id: string | number) => call(o => sdk.retryTask({ ...o, path: { id: String(id) } })),
     dismiss: (id: string | number) => call(o => sdk.dismissTask({ ...o, path: { id: String(id) } })),
@@ -495,18 +466,18 @@ export const api = {
     list: () => call(o => sdk.listSandboxes(o)),
     get: (id: string | number) => call(o => sdk.getSandbox({ ...o, path: { id: String(id) } })),
     create: (data: HandlerSandboxReq) => call(o => sdk.createSandbox({ ...o, body: data })),
-    update: (id: string | number, data: HandlerSandboxReq, row?: Review) => call(o => sdk.replaceSandbox({
+    update: (id: string | number, data: HandlerSandboxReq, row: Review) => call(o => sdk.replaceSandbox({
       ...o, path: { id: String(id) }, body: data, headers: reviewed(row),
     })),
-    delete: (id: string | number, row?: Review) => call(o => sdk.deleteSandbox({
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteSandbox({
       ...o, path: { id: String(id) }, headers: reviewed(row),
     })).then(() => null),
     test: (id: string | number, row: Review) => call(o => sdk.testSandbox({ ...o, path: { id: String(id) }, headers: reviewed(row) })),
   },
   chatgpt: {
-    login: (id: string, row?: Review) => call(o => sdk.startChatGpt({ ...o, path: { id }, headers: reviewed(row) })),
-    complete: (id: string, redirect_url: string, row?: Review) =>
+    login: (id: string, row: Review) => call(o => sdk.startChatGpt({ ...o, path: { id }, headers: reviewed(row) })),
+    complete: (id: string, redirect_url: string, row: Review) =>
       call(o => sdk.completeChatGpt({ ...o, path: { id }, body: { redirect_url }, headers: reviewed(row) })),
-    logout: (id: string, row?: Review) => call(o => sdk.logoutChatGpt({ ...o, path: { id }, headers: reviewed(row) })),
+    logout: (id: string, row: Review) => call(o => sdk.logoutChatGpt({ ...o, path: { id }, headers: reviewed(row) })),
   },
 };

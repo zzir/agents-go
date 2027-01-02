@@ -314,17 +314,12 @@ func (h *AttachmentHandler) checkStorage(ctx context.Context, cfg settings.S3Con
 	return nil
 }
 
-// isStorageClear reports an all-empty submission — the form's Clear.
-func (req storageReq) isStorageClear() bool {
-	return strings.TrimSpace(req.Endpoint) == "" && strings.TrimSpace(req.Bucket) == "" &&
-		strings.TrimSpace(req.AccessKeyID) == "" && strings.TrimSpace(req.SecretAccessKey) == "" &&
-		strings.TrimSpace(req.PublicBaseURL) == ""
-}
+var storageFields = []string{"endpoint", "bucket", "access_key_id", "secret_access_key", "public_base_url", "path_style"}
 
 // SaveStorage writes the attachment-storage section as one group — invariant 58.
 //
 //	@Summary		Save attachment storage
-//	@Description	Saves the whole attachment-storage section atomically. A non-empty section is probed end to end first (signed upload, anonymous public read, delete) and refused with 400 if any stage fails — so changing one field is validated against the section it will actually be stored with. The clear action clears the section and turns image input off. A masked secret_access_key ("********") keeps the stored secret.
+//	@Description	Saves the whole attachment-storage section atomically. A non-empty section is probed end to end first (signed upload, anonymous public read, delete) and refused with 400 if any stage fails — so changing one field is validated against the section it will actually be stored with. Send clear alone to remove the section and turn image input off. Replacement requires every field except region. A masked secret_access_key ("********") keeps the stored secret.
 //	@Tags			attachments
 //	@Accept			json
 //	@Produce		json
@@ -339,7 +334,8 @@ func (req storageReq) isStorageClear() bool {
 //	@Router			/attachments/storage [put]
 func (h *AttachmentHandler) SaveStorage(c *gin.Context) error {
 	var req storageWrite
-	if err := decodeObject(c, &req, "action"); err != nil {
+	keys := make(map[string]bool)
+	if err := readFields(c, &req, false, keys, "action"); err != nil {
 		return badRequest(err.Error())
 	}
 	kv := map[string]string{
@@ -347,8 +343,19 @@ func (h *AttachmentHandler) SaveStorage(c *gin.Context) error {
 		settings.KeyS3AccessKeyID: "", settings.KeyS3SecretAccessKey: "",
 		settings.KeyS3PublicBaseURL: "", settings.KeyS3PathStyle: "",
 	}
-	if req.Action != "replace" && req.Action != "clear" || req.Action == "clear" && !req.isStorageClear() {
-		return badRequest("use replace or clear without credentials")
+	switch req.Action {
+	case "clear":
+		if len(keys) != 1 {
+			return badRequest("clear accepts only the action field")
+		}
+	case "replace":
+		for _, key := range storageFields {
+			if !keys[key] {
+				return badRequest(key + " is required")
+			}
+		}
+	default:
+		return badRequest("choose replace or clear")
 	}
 	cfg, err := h.resolve(c, req.storageReq)
 	if err != nil {
@@ -394,7 +401,7 @@ func (h *AttachmentHandler) SaveStorage(c *gin.Context) error {
 //	@Router			/attachments/storage/test [post]
 func (h *AttachmentHandler) TestStorage(c *gin.Context) error {
 	var req storageReq
-	if err := decodeObject(c, &req); err != nil {
+	if err := decodeObject(c, &req, storageFields...); err != nil {
 		return badRequest(err.Error())
 	}
 	ctx := c.Request.Context()

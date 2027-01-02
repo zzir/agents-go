@@ -66,6 +66,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const taskDefaults = {
+  parent_session_id: '', child_session_id: 'child', session_name: '', state: undefined,
+  created_at: '2026-10-04T08:00:00Z', updated_at: '2026-10-04T08:00:03Z',
+};
+
 describe('Workflow runs', () => {
   it('labels the skeleton, disables refresh during load and links to Workflow when empty', async () => {
     let finish!: (page: Awaited<ReturnType<typeof api.tasks.list>>) => void;
@@ -120,9 +125,9 @@ describe('Workflow runs', () => {
 
   it('keeps navigation on the displayed rows after a failed request and retries the same offset', async () => {
     const list = vi.spyOn(api.tasks, 'list')
-      .mockResolvedValueOnce({ total: 51, items: [{ task_id: 'a', label: 'Latest', status: 'completed' }] })
+      .mockResolvedValueOnce({ total: 51, items: [{ ...taskDefaults, task_id: 'a', label: 'Latest', status: 'completed' }] })
       .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce({ total: 51, items: [{ task_id: 'b', label: 'Earlier', status: 'completed' }] });
+      .mockResolvedValueOnce({ total: 51, items: [{ ...taskDefaults, task_id: 'b', label: 'Earlier', status: 'completed' }] });
     await render();
     await move('next');
     expect(host.textContent).toContain('offline');
@@ -138,7 +143,7 @@ describe('Workflow runs', () => {
     const list = vi.spyOn(api.tasks, 'list')
       .mockResolvedValueOnce({ total: 51, items: [] })
       .mockResolvedValueOnce({ total: 50, items: [] })
-      .mockResolvedValueOnce({ total: 50, items: [{ task_id: 'a', label: 'Latest', status: 'completed' }] });
+      .mockResolvedValueOnce({ total: 50, items: [{ ...taskDefaults, task_id: 'a', label: 'Latest', status: 'completed' }] });
     await render();
     await move('next');
     expect(list).toHaveBeenLastCalledWith({ kind: 'workflow', limit: 50, offset: 0 });
@@ -157,11 +162,11 @@ describe('Workflow runs', () => {
     });
     const list = vi.spyOn(api.tasks, 'list').mockResolvedValue({ total: 2, items: [
       {
-        task_id: 'run-1', kind: 'workflow', label: 'Release', status: 'failed', summary: 'Step failed',
+        ...taskDefaults, task_id: 'run-1', kind: 'workflow', label: 'Release', status: 'failed', summary: 'Step failed',
         parent_session_id: 'session-1', session_name: 'Daily', attempt: 2,
         created_at: '2026-10-04T08:00:00Z', updated_at: '2026-10-04T08:00:03Z',
       },
-      { task_id: 'lost', kind: 'workflow', label: 'No session', status: 'completed' },
+      { ...taskDefaults, task_id: 'lost', created_at: '', updated_at: '', kind: 'workflow', label: 'No session', status: 'completed' },
     ] });
     await render();
     for (const pane of ['table', 'ul']) {
@@ -204,8 +209,8 @@ describe('Workflow runs', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     vi.spyOn(api.tasks, 'list').mockResolvedValue({ total: 2, items: [
-      { task_id: 'a', status: 'failed', summary: message },
-      { task_id: 'b', status: 'failed' },
+      { ...taskDefaults, task_id: 'a', status: 'failed', summary: message },
+      { ...taskDefaults, task_id: 'b', status: 'failed' },
     ] });
     await render();
     expect(host.querySelectorAll('button.hub-run-badge')).toHaveLength(1);
@@ -221,7 +226,7 @@ describe('Workflow runs', () => {
   it('retries a failed request and ticks live work only while active', async () => {
     vi.useFakeTimers();
     vi.spyOn(api.tasks, 'list').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ total: 1, items: [{
-      task_id: 'working', kind: 'workflow', status: 'working', created_at: new Date(Date.now() - 5000).toISOString(),
+      ...taskDefaults, task_id: 'working', kind: 'workflow', status: 'working', created_at: new Date(Date.now() - 5000).toISOString(),
       state: { steps: [{ id: 'a', name: 'Plan' }], step_id: 'a' },
     }] });
     await render();

@@ -153,7 +153,7 @@ func (d *IMDefinition) advance(ctx context.Context, q *bun.UpdateQuery) error {
 		return err
 	}
 	if err := requireRows(res); err != nil {
-		return ErrIMConflict
+		return errIMRevision
 	}
 	d.Version++
 	d.Revision = Revision{d.ID, int64(d.Version)}.String()
@@ -168,7 +168,7 @@ func (s *IMStore) DeleteDefinition(ctx context.Context, d *IMDefinition) error {
 			return err
 		}
 		if err := requireRows(res); err != nil {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		return nil
 	})
@@ -185,7 +185,7 @@ func lockIMDefinition(ctx context.Context, tx bun.Tx, id string, version int, ow
 		return nil, ErrNotFound
 	}
 	if d.Version != version {
-		return nil, ErrIMConflict
+		return nil, errIMRevision
 	}
 	if err := d.checkAgent(ctx, tx); err != nil {
 		return nil, err
@@ -194,8 +194,11 @@ func lockIMDefinition(ctx context.Context, tx bun.Tx, id string, version int, ow
 	if err := shareRow(ctx, tx, &current, "id=?", id); err != nil {
 		return nil, err
 	}
+	if !Visible(current.Scope, current.OwnerID, owner, false) {
+		return nil, ErrNotFound
+	}
 	if current.Version != version {
-		return nil, ErrIMConflict
+		return nil, errIMRevision
 	}
 	return &current, nil
 }

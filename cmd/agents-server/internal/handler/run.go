@@ -81,12 +81,17 @@ func (h *RunHandler) Create(c *gin.Context) error {
 		return badRequest(err.Error())
 	}
 
+	sess, err := gatedSession(c, h.runner.Deps.Sessions)
+	if err != nil {
+		return err
+	}
+	input := bridge.RunInput{Admission: sess, Direct: true, Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}
 	if wait, ok := preferWait(c.Request); ok {
 		c.Header("Preference-Applied", "wait="+strconv.Itoa(int(wait/time.Second)))
-		return h.createAndWait(c, sessionID, req, wait)
+		return h.createAndWait(c, sessionID, req, input, wait)
 	}
 
-	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Direct: true, Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}, nil)
+	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, input, nil)
 	if err != nil {
 		return err // busy, deleting, a bad binding, draining: classify
 	}
@@ -122,10 +127,10 @@ func preferWait(r *http.Request) (time.Duration, bool) {
 
 // createAndWait starts a run and holds the request up to wait for its
 // outcome; when the wait passes first the answer is 202 and the run keeps executing.
-func (h *RunHandler) createAndWait(c *gin.Context, sessionID string, req createRunReq, wait time.Duration) error {
+func (h *RunHandler) createAndWait(c *gin.Context, sessionID string, req createRunReq, input bridge.RunInput, wait time.Duration) error {
 	// Buffered so onDone never blocks if the client hangs up first.
 	done := make(chan *bridge.RunOutcome, 1)
-	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Direct: true, Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}, func(res *bridge.RunOutcome) {
+	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, input, func(res *bridge.RunOutcome) {
 		done <- res
 	})
 	if err != nil {

@@ -118,10 +118,15 @@ func (r *triggerReq) toModel() *store.Trigger {
 // session it names. The target is checked by the store, in the writing transaction.
 func (h *TriggerHandler) bind(c *gin.Context) (*store.Trigger, error) {
 	var req triggerReq
-	if err := decodeObject(c, &req, "target", "kind", "session_id", "enabled"); err != nil {
+	keys := make(map[string]bool)
+	if err := readFields(c, &req, false, keys, "target", "kind", "session_id", "enabled"); err != nil {
 		return nil, badRequest(err.Error())
 	}
-	if req.Target == "" || req.Kind == store.TriggerKindWebhook && req.Schedule != "" {
+	if req.Target != store.TriggerTargetAgent && req.Target != store.TriggerTargetWorkflow ||
+		req.Kind != store.TriggerKindCron && req.Kind != store.TriggerKindWebhook ||
+		keys["workflow_id"] != (req.Target == store.TriggerTargetWorkflow) ||
+		keys["agent_config_id"] != (req.Target == store.TriggerTargetAgent) ||
+		keys["schedule"] != (req.Kind == store.TriggerKindCron) {
 		return nil, badRequest("Choose a target and a schedule only for cron triggers.")
 	}
 	t := req.toModel()

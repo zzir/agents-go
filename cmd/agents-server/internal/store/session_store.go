@@ -350,12 +350,29 @@ func (s *SessionStore) BindWorkspaceIfEmpty(ctx context.Context, id, workspaceID
 	if workspaceID == "" {
 		return false, nil
 	}
-	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := shareRow(ctx, tx, new(Workspace), "id = ?", workspaceID); err != nil {
+	err = writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		var session Session
+		if err := lockRow(ctx, tx, &session, "id=?", id); err != nil {
 			if errors.Is(err, ErrNotFound) {
 				return nil
 			}
 			return err
+		}
+		if session.WorkspaceID != "" || session.IsIM() {
+			return nil
+		}
+		if err := checkAutomation(ctx, tx, id); err != nil {
+			return err
+		}
+		var workspace Workspace
+		if err := shareRow(ctx, tx, &workspace, "id = ?", workspaceID); err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return nil
+			}
+			return err
+		}
+		if workspace.OwnerID != session.OwnerID {
+			return ErrNotFound
 		}
 		res, err := tx.NewUpdate().Model((*Session)(nil)).
 			Set("workspace_id = ?", workspaceID).Set("edit_version=edit_version+1").Where("delete_claim=''").
@@ -435,8 +452,22 @@ func (s *SessionStore) SetOwner(ctx context.Context, id, ownerID string) error {
 			if member.DeleteClaim != "" || member.IsIM() {
 				return ErrRevisionConflict
 			}
+			if member.WorkspaceID != "" {
+				var ws Workspace
+				if err := shareRow(ctx, tx, &ws, "id=?", member.WorkspaceID); err != nil {
+					return linkError(err)
+				}
+				if ws.OwnerID != ownerID {
+					return ErrRevisionConflict
+				}
+			}
 			if Protected(ctx, tx, sid) {
 				return ErrPrivateContext
+			}
+			if member.OwnerID != ownerID {
+				if err := suspendTransferredTriggers(ctx, tx, sid); err != nil {
+					return err
+				}
 			}
 		}
 		res, err := tx.NewUpdate().Model((*Session)(nil)).
@@ -526,23 +557,8 @@ func deleteSessionRows(ctx context.Context, tx bun.Tx, id string, mustExist bool
 	if err != nil {
 		return err
 	}
-	var agentIDs []string
-	if err := tx.NewSelect().Model((*Trigger)(nil)).Column("agent_config_id").Distinct().Where("session_id = ? AND agent_config_id IS NOT NULL", id).Order("agent_config_id").Scan(ctx, &agentIDs); err != nil {
+	if err := rotateTriggerParents(ctx, tx, id); err != nil {
 		return err
-	}
-	for _, aid := range agentIDs {
-		if err := rotateAgentSet(ctx, tx, aid); err != nil {
-			return err
-		}
-	}
-	var workflows []string
-	if err := tx.NewSelect().Model((*Trigger)(nil)).Column("workflow_id").Distinct().Where("session_id = ? AND workflow_id IS NOT NULL", id).Order("workflow_id").Scan(ctx, &workflows); err != nil {
-		return err
-	}
-	for _, wid := range workflows {
-		if err := rotateTriggerSet(ctx, tx, wid); err != nil {
-			return err
-		}
 	}
 	// Match TriggerStore.UpdateSettings when a trigger is being moved away.
 	for _, model := range []any{

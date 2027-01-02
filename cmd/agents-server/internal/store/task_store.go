@@ -44,11 +44,14 @@ func (s *TaskStore) Create(ctx context.Context, t *Task) error {
 		return s.createIMTask(ctx, t)
 	}
 	// The generations are read and the row written in ONE statement.
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if t.ChildSessionID != "" {
 			if err := rotateSessionAncestors(ctx, tx, t.ParentSessionID, true); err != nil {
 				return err
 			}
+		}
+		if err := checkAutomation(ctx, tx, t.ParentSessionID); err != nil {
+			return err
 		}
 		if _, err := tx.NewInsert().Model(t).
 			Value("parent_session_gen", genOf, t.ParentSessionID).

@@ -237,7 +237,7 @@ func (s *IMStore) saveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 			return ErrNotFound
 		}
 		if a.Version != accountVersion {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		if !a.ValidAccess() {
 			return ErrIMAccess
@@ -359,7 +359,7 @@ func lockSchedule(ctx context.Context, tx bun.Tx, current, expected *IMSchedule)
 		return ErrNotFound
 	}
 	if current.Version != expected.Version {
-		return ErrIMConflict
+		return errIMRevision
 	}
 	return nil
 }
@@ -414,7 +414,7 @@ func (s *IMStore) EnqueueSchedule(ctx context.Context, expected *IMSchedule, due
 	}
 	var run IMScheduleRun
 	created := false
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var a IMAccount
 		if err := shareRow(ctx, tx, &a, "id=?", expected.AccountID); err != nil {
 			return err
@@ -444,12 +444,15 @@ func (s *IMStore) EnqueueSchedule(ctx context.Context, expected *IMSchedule, due
 		// A committed manual request can still be acknowledged after an
 		// edit. It must refer to the revision the caller originally saw.
 		if err == nil && requestID != "" && run.ScheduleVersion != expected.Version {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if state != nil || !t.Enabled {
+		if state != nil {
+			return state
+		}
+		if !t.Enabled {
 			return ErrIMConflict
 		}
 		now := time.Now().UTC().Truncate(time.Microsecond)

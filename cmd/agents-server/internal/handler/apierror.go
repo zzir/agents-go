@@ -78,6 +78,9 @@ func classify(err error) *apiError {
 	if e, ok := errors.AsType[*apiError](err); ok {
 		return e
 	}
+	if errors.Is(err, store.ErrRevisionConflict) {
+		return &apiError{status: http.StatusConflict, code: protocol.CodeRevisionConflict, message: "The record changed. Review it again."}
+	}
 	if e := lifecycle(err); e != nil {
 		return e
 	}
@@ -97,8 +100,6 @@ func classify(err error) *apiError {
 		return conflict(err.Error())
 	case errors.Is(err, store.ErrNotFound):
 		return errNotFound
-	case errors.Is(err, store.ErrRevisionConflict):
-		return &apiError{status: http.StatusConflict, code: protocol.CodeRevisionConflict, message: "The record changed. Review it again."}
 	case store.IsMalformedID(err):
 		return badRequest("malformed id")
 	}

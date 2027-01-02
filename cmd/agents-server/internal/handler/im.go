@@ -274,7 +274,7 @@ func (h *IMHandler) bindVision(ctx context.Context, a *store.IMAccount, req *imC
 			return errNotFound
 		}
 		if prev.Version != a.Version {
-			return store.ErrIMConflict
+			return store.ErrRevisionConflict
 		}
 		if !req.VerifyImageModel && prev.ImageReading && prev.AgentConfigID == a.AgentConfigID {
 			a.ImageProviderID, a.ImageModel, a.ImageProviderUpdatedAt = prev.ImageProviderID, prev.ImageModel, prev.ImageProviderUpdatedAt
@@ -647,9 +647,10 @@ func (h *IMHandler) Intervene(c *gin.Context) error {
 	}
 	ctx := c.Request.Context()
 	u, _ := server.CurrentUser(c)
-	if store.IsID(d.ID) && (d.Action == "suspend" || d.Action == "release" || d.Action == "lift") {
-		server.SetAuditDetail(c, d.Action+" "+d.ID+" "+strings.TrimSpace(d.Reason))
+	if !store.IsID(d.ID) || (d.Action != "suspend" && d.Action != "release" && d.Action != "lift") {
+		return badRequest("choose a connection and suspend, release or lift")
 	}
+	server.SetAuditDetail(c, d.Action+" "+d.ID+" "+strings.TrimSpace(d.Reason))
 	v, err := commandVersion(c, d.ID)
 	if err != nil {
 		return err
@@ -816,7 +817,10 @@ func (h *IMHandler) Resolve(c *gin.Context) error {
 		if p.AccountID != a.ID {
 			return errNotFound
 		}
-		if p.Status != "unknown" || p.Version != v {
+		if p.Version != v {
+			return store.ErrRevisionConflict
+		}
+		if p.Status != "unknown" {
 			return store.ErrIMConflict
 		}
 		if (p.Root || p.Kind == "approval_dm") && !h.svc.VerifyRootReceipt(c.Request.Context(), a, p, req.PostedTS) {

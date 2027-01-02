@@ -249,7 +249,7 @@ export const getStorage = <ThrowOnError extends boolean = false>(options?: Optio
 /**
  * Save attachment storage
  *
- * Saves the whole attachment-storage section atomically. A non-empty section is probed end to end first (signed upload, anonymous public read, delete) and refused with 400 if any stage fails — so changing one field is validated against the section it will actually be stored with. The clear action clears the section and turns image input off. A masked secret_access_key ("********") keeps the stored secret.
+ * Saves the whole attachment-storage section atomically. A non-empty section is probed end to end first (signed upload, anonymous public read, delete) and refused with 400 if any stage fails — so changing one field is validated against the section it will actually be stored with. Send clear alone to remove the section and turn image input off. Replacement requires every field except region. A masked secret_access_key ("********") keeps the stored secret.
  */
 export const saveStorage = <ThrowOnError extends boolean = false>(options: Options<SaveStorageData, ThrowOnError>): RequestResult<SaveStorageResponses, SaveStorageErrors, ThrowOnError> => (options.client ?? client).put<SaveStorageResponses, SaveStorageErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -1978,7 +1978,7 @@ export const setWorkflowOwner = <ThrowOnError extends boolean = false>(options: 
 /**
  * Run a workflow (optionally binding the session's workspace first)
  *
- * Starts a background task in a child session using the supplied brief. The parent conversation receives a notification with the result and may already have a run in progress. Returns 400 for a Slack session, a workflow without steps or a missing step agent, 404 for an unknown workflow or session, 409 at the task limit or during session deletion, and 503 during shutdown.
+ * Starts a background task in a child session using the supplied brief. The parent conversation receives a notification with the result and may already have a run in progress. Returns 400 for a Slack session, a workflow without steps or an unavailable step agent, 403 for running another owner’s private workflow as an administrator, 404 for an unknown workflow or session, 409 at the task limit or during session deletion, and 503 during shutdown.
  */
 export const runWorkflow = <ThrowOnError extends boolean = false>(options: Options<RunWorkflowData, ThrowOnError>): RequestResult<RunWorkflowResponses, RunWorkflowErrors, ThrowOnError> => (options.client ?? client).post<RunWorkflowResponses, RunWorkflowErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

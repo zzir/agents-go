@@ -165,7 +165,7 @@ cite it as `invariant 42`. For public contracts see the
 |---|---|
 | 84 | Work started by a trigger, including its child tasks, workflow steps and wake-ups, starts without standing command trust. Honor each run's own command grants. Record applicable grants for subsequent personal turns. |
 | 85 | Mark trigger payloads and task notifications as external data. Escape the closing tag in `<external>` blocks after the author's brief. Models cannot resolve approvals. |
-| 110 | Reject IM and hidden task sessions for ordinary triggers and manual workflow starts before binding a workspace. Persist a unique trigger wake-up with the session and target before launch. Disabling or retargeting retires pending work but keeps replay keys. Busy sessions defer automatic agent turns and reject manual ones. Workflows start as tasks. |
+| 110 | Reject IM and hidden sessions before binding a workspace for automation. Recheck the session owner, generation and executable target at launch. Persist trigger wake-ups before launch. Disable or retarget retires pending work and retains replay keys. A transfer also disables triggers and rotates webhook secrets. Busy sessions defer automatic agent turns and reject manual ones. Workflows start as tasks. |
 | 111 | At startup make up at most one due cron tick since `updated_at`, keyed by tick time. Edits and recorded fires advance the cutoff. Skip disabled triggers. |
 
 ## Workspaces and sandboxes

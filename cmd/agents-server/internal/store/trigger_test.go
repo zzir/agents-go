@@ -146,14 +146,14 @@ func TestTriggerStoreRoundTripAndFireRecord(t *testing.T) {
 	// The fire record and the settings update both write uuid columns by raw
 	// SET: an empty id must land as NULL, not "" (a syntax error on PostgreSQL).
 	started := NewID()
-	if err := s.RecordFire(ctx, trg.ID, started, ""); err != nil {
+	if err := s.RecordFire(ctx, got, started, ""); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.Get(ctx, trg.ID)
 	if got.LastStartedID != started || got.LastError != "" || time.Since(got.LastFiredAt) > time.Minute {
 		t.Fatalf("fire record = %+v", got)
 	}
-	if err := s.RecordFire(ctx, trg.ID, "", "session at its cap"); err != nil {
+	if err := s.RecordFire(ctx, got, "", "session at its cap"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.Get(ctx, trg.ID)
@@ -191,7 +191,7 @@ func TestTriggerDeliveryAcrossConcurrentEdits(t *testing.T) {
 	}
 	edited.Brief = "updated"
 	save(&edited)
-	if err := triggers.RecordFire(ctx, edited.ID, NewID(), ""); err != nil {
+	if err := triggers.RecordFire(ctx, &edited, NewID(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if won, err := wakeups.Settle(ctx, id, "sig", WakeDelivered); err != nil || !won {
@@ -254,8 +254,7 @@ type triggerLockBarrier struct {
 }
 
 func (h *triggerLockBarrier) BeforeQuery(ctx context.Context, e *bun.QueryEvent) context.Context {
-	// Hold the trigger lock until deletion enumerates the target parents.
-	// It now takes the workflow lock before deleting triggers or wake-ups.
+	// Hold the trigger lock until deletion attempts to lock the original session.
 	if e.Operation() == "UPDATE" && strings.Contains(e.Query, "wakeups") {
 		close(h.moving)
 		select {
@@ -263,8 +262,16 @@ func (h *triggerLockBarrier) BeforeQuery(ctx context.Context, e *bun.QueryEvent)
 		case <-ctx.Done():
 		}
 	}
-	if e.Operation() == "SELECT" && strings.Contains(e.Query, "DISTINCT") && strings.Contains(e.Query, "triggers") && strings.Contains(e.Query, "workflow_id") {
-		close(h.deleting)
+	if e.Operation() == "SELECT" && strings.Contains(e.Query, "sessions") && strings.Contains(e.Query, "FOR UPDATE") {
+		select {
+		case <-h.moving:
+			select {
+			case <-h.deleting:
+			default:
+				close(h.deleting)
+			}
+		default:
+		}
 	}
 	return ctx
 }
@@ -431,5 +438,69 @@ func TestAgentDeleteCascadesItsTriggers(t *testing.T) {
 	}
 	if _, err := triggers.Get(ctx, stays.ID); err != nil {
 		t.Fatalf("the other agent's trigger should stay: %v", err)
+	}
+}
+
+func TestPGTransfersSuspendAutomationAndInvalidateReviews(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	wf, sess := seedRefs(t, db)
+	sessions, hooks := NewSessionStore(db), NewTriggerStore(db)
+	tr := &Trigger{SessionID: sess.ID, Target: TriggerTargetWorkflow, WorkflowID: wf.ID, Kind: TriggerKindWebhook, Enabled: true, Secret: NewTriggerSecret()}
+	if err := hooks.Create(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
+	reviewed := WithReview(ctx, Review{Target: Revision{sess.Instance, sess.EditVersion}, Set: sess.SetRevision})
+	if _, _, err := sessions.ClaimDeletion(reviewed, sess.ID, false); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("deletion missed a new trigger: %v", err)
+	}
+	if _, _, _, err := hooks.QueueDelivery(ctx, tr, "old payload", "first", 1); err != nil {
+		t.Fatal(err)
+	}
+	parent, err := NewWorkflowStore(db).Get(ctx, wf.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions.SetOwner(ctx, sess.ID, NewID()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := NewWorkflowStore(db).Get(ctx, wf.ID)
+	if err != nil || after.SetRevision == parent.SetRevision {
+		t.Fatal("transfer did not invalidate the workflow cascade", err)
+	}
+	if err := hooks.RecordFire(ctx, tr, NewID(), "prior owner"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := hooks.Get(ctx, tr.ID)
+	if err != nil || got.Revision == tr.Revision || got.Enabled || got.Secret == tr.Secret || got.LastError != "" {
+		t.Fatalf("transfer did not retire the old authority: %v", err)
+	}
+	got.Enabled = true
+	if err := hooks.UpdateSettings(ctx, tr.ID, got); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := hooks.QueueDelivery(ctx, tr, "late", "late", 1); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("old signature admitted: %v", err)
+	}
+	if _, batch, _, err := hooks.QueueDelivery(ctx, got, "new", "next", 1); err != nil || len(batch) != 1 || batch[0].Payload != "new" {
+		t.Fatalf("old payload survived: %v", err)
+	}
+	current, err := sessions.Get(ctx, sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, release, err := sessions.ClaimDeletion(ctx, sess.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if err := hooks.UpdateSettings(ctx, tr.ID, got); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("edit raced a claim: %v", err)
+	}
+	if err := NewWorkflowStore(db).DeleteOwnedBy(ctx, wf.ID, wf.OwnerID); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("cascade raced a claim: %v", err)
+	}
+	if err := sessions.Delete(claim, current.ID); err != nil {
+		t.Fatal(err)
 	}
 }

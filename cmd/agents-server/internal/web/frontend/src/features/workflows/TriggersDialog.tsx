@@ -68,13 +68,12 @@ interface TriggerFields {
 }
 
 // Switching back to the original target should ignore a pick now hidden.
-function triggerValues(form: TriggerFields) {
-  return {
-    ...form,
-    workflow_id: form.target === 'workflow' ? form.workflow_id : undefined,
-    agent_config_id: form.target === 'agent' ? form.agent_config_id : undefined,
-    schedule: form.kind === 'cron' ? form.schedule : '',
-  };
+function triggerValues(form: TriggerFields | Trigger) {
+  const target = form.target === 'agent'
+    ? { target: form.target, agent_config_id: form.agent_config_id ?? '' }
+    : { target: form.target, workflow_id: form.workflow_id ?? '' };
+  const kind = form.kind === 'cron' ? { kind: form.kind, schedule: form.schedule ?? '' } : { kind: form.kind };
+  return { ...target, ...kind, session_id: form.session_id, brief: form.brief };
 }
 
 // SecretBox shows a freshly minted webhook secret, once, with what a caller
@@ -144,7 +143,7 @@ export function useTriggerActions(reload: () => void, sessionName: (id: string) 
       setEditing(null);
       reload();
     },
-    toggle: (t: Trigger) => run(t.id, () => api.triggers.update(t.id, { ...t, enabled: !t.enabled })),
+    toggle: (t: Trigger) => run(t.id, () => api.triggers.update(t.id, { ...triggerValues(t), enabled: !t.enabled, revision: t.revision })),
     fire: (t: Trigger) => run(t.id, async () => {
       const fired = await api.triggers.fire(t.id, t);
       const what = fired.task_id ? `task ${fired.task_id.slice(0, 8)}` : `run ${(fired.run_id || '').slice(0, 8)}`;
@@ -314,7 +313,7 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
       const saved = await withPickedSession(form.session_id, newSession, sessionId => {
         const fields = { ...triggerValues(form), session_id: sessionId };
         return (initial
-          ? api.triggers.update(initial.id, { ...initial, ...fields })
+          ? api.triggers.update(initial.id, { ...fields, enabled: initial.enabled, revision: initial.revision })
           : api.triggers.create({ ...fields, enabled: true }));
       });
       onSaved(saved, !initial);

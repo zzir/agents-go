@@ -100,8 +100,10 @@ Hidden resources return `404`. Unauthorized changes to visible ones return
 | Transfer ownership | Forbidden | All |
 | Run, list agent tools or use Replay | Own and global | Own and global |
 
-- Another user's private agent returns `403` for an admin attempting to
-  run it. Members get `404` listing its tools or `400` binding or replaying it.
+- Administrators can inspect another owner's private agent or workflow.
+  Attempting to run it returns `403`. Other members get `404` for a private
+  workflow or tool list and `400` for an unavailable binding or replay input.
+  A workflow start also checks each step against the workflow's current scope.
 - `POST /<entity>/:id/scope` takes `{"scope":"global"}` or
   `{"scope":"private"}` and returns `204`. [Imported skills](#skills--apiv1skills)
   change scope as a group. `PUT /<entity>/:id/owner` takes `{"user_id":"…"}`.
@@ -241,8 +243,15 @@ completed receipts. Synchronization is separate from the saved change.
 pin. Supply the original `Expected-Revision` and send only changed fields
 (`name` or `pinned`, including `false`). To delete or transfer a tree, include
 `Expected-Set-Revision` from `set_revision` as well. Attaching or removing a
-task session invalidates confirmation. A stale confirmation returns `409`
-before any work is stopped. Refresh the tree and confirm again.
+task session or editing the attached triggers invalidates confirmation.
+A stale confirmation returns `409` before any work is stopped. Refresh the
+tree and confirm again.
+
+Transferring a session disables its triggers, invalidates their revisions,
+rotates webhook secrets and retires queued payloads. Replay receipts remain.
+The new owner must review the destination and target before enabling a
+trigger and obtain a fresh secret for each webhook. A run request admitted
+before transfer cannot start under the new owner or a recreated session.
 
 The first [run with a workspace](#runs--apiv1runs) binds the session
 permanently. Start a new session to change workspaces.
@@ -943,12 +952,15 @@ data. Keep a new session if a later request fails or loses its response.
 Check the session and execution lists before another start.
 
 Workflow runs and manual trigger fires use the reviewed definition.
+If admission expires before task insertion, the server removes only the
+unattached child session created for that attempt.
 Rotating a webhook secret invalidates any existing trigger draft.
 Deleting a workflow also requires `Expected-Set-Revision` from its
 `set_revision`. Adding, moving, changing or removing a trigger changes
 this token, including removal through session deletion. Execution history
 does not change either configuration version. A trigger specifies
-`target` and exactly one matching target ID. Only cron uses `schedule`.
+`target` and exactly one matching target ID. Cron requires `schedule`.
+Omit it for webhooks. An unused field is invalid even when empty.
 
 Provider and MCP updates, tests, login, logout and connect use the same
 header. The OAuth callback keeps the original authorization target.
@@ -1237,9 +1249,11 @@ Unavailable attachment storage returns `503`.
 Admins [configure the bucket](../howto/attachments.md#configuring-the-bucket)
 using a masked snapshot from `GET /attachments/storage`. Send its
 `Expected-Revision` for both test and save. Use `PUT /attachments/storage`
-with `"action":"replace"` and all fields or `{"action":"clear"}`. Changing
-the endpoint or access key requires entering a new secret. Saving requires a
-successful upload, anonymous read and delete probe.
+with `"action":"replace"` and the complete test input. Include `path_style`
+even when false. Only `region` can be omitted. To clear, send exactly
+`{"action":"clear"}`. Changing the endpoint or access key requires entering
+a new secret. Replacement requires a successful upload, anonymous read and
+delete probe.
 `POST /attachments/storage/test` runs the probe without saving (`204`).
 
 ### Playground — `/api/v1/playground`
@@ -1962,7 +1976,9 @@ use `dm: true` and `user_id` in place of `channel_id`.
 Optional `deadline` uses RFC 3339. `POST /{id}/fire` takes a
 fresh UUID `request_id` and the schedule's `Expected-Revision`. On deliberate
 retry send both original values, even after an edit. Matching retries
-return the existing execution. Reusing the ID with another revision fails.
+return the existing execution. Reusing the ID with another revision or
+sending a new ID with a stale revision returns `409 revision_conflict`.
+A disabled schedule at the current revision returns `409 conflict`.
 Manual runs leave the cron baseline unchanged.
 
 A `schedule` run targets `root`. The first confirmed post exposes the

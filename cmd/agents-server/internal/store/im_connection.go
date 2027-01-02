@@ -37,7 +37,7 @@ func lockConnection(ctx context.Context, tx bun.Tx, id, owner string, version in
 		return nil, ErrNotFound
 	}
 	if a.Version != version {
-		return nil, ErrIMConflict
+		return nil, errIMRevision
 	}
 	if !a.ValidAccess() {
 		return nil, ErrIMAccess
@@ -114,7 +114,10 @@ func (s *IMStore) ApplyDefinition(ctx context.Context, owner, id string, version
 	if current.OwnerID != owner {
 		return ErrNotFound
 	}
-	if version != current.Version || revision <= current.DefinitionVersion {
+	if version != current.Version {
+		return errIMRevision
+	}
+	if revision <= current.DefinitionVersion {
 		return ErrIMConflict
 	}
 	if !IsID(current.DefinitionID) {
@@ -130,7 +133,7 @@ func (s *IMStore) ApplyDefinition(ctx context.Context, owner, id string, version
 			return err
 		}
 		if !prev.sameDefinition(current) {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		if err := pinDefinition(ctx, tx, current, d); err != nil {
 			return err

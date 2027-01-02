@@ -493,7 +493,7 @@ export function McpServerPanel() {
     // row expected to authorize opens one now and points it once the URL is known.
     let popup = AUTH_PENDING.has(s.status) ? window.open('', 'mcp_oauth', OAUTH_POPUP) : null;
     try {
-      const res = await api.mcpServers.connect(id, servers.find(s => s.id === id)) as { status?: string; authorize_url?: string } | null;
+      const res = await api.mcpServers.connect(id, s);
       if (res && res.status === 'authorization_required' && res.authorize_url) {
         setAuthorizeLink(prev => ({ ...prev, [id]: { url: res.authorize_url!, at: Date.now() } }));
         if (popup) popup.location.href = res.authorize_url;
@@ -510,6 +510,8 @@ export function McpServerPanel() {
     reload();
   };
   const handleClearAuth = async (id: string | number): Promise<boolean> => {
+    const row = editing?.id === id ? editing : servers.find(s => s.id === id);
+    if (!row) return false;
     const ok = await confirmDialog({
       title: 'Clear the saved authorization?',
       content: 'The server disconnects and its OAuth token is deleted; the next connect asks for authorization again.',
@@ -518,7 +520,7 @@ export function McpServerPanel() {
     });
     if (!ok) return false;
     try {
-      await api.mcpServers.clearOAuth(id, editing ?? servers.find(s => s.id === id));
+      await api.mcpServers.clearOAuth(id, row);
       toast.success('Authorization cleared');
       await reload();
       return true;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TOKEN_KEY, api, clearToken, getToken, setToken, tokenChanged } from '@/lib/api';
+import { TOKEN_KEY, api, clearToken, exchangeCode, getToken, login, logout, setToken, tokenChanged } from '@/lib/api';
 
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -126,5 +126,33 @@ describe('generated server request', () => {
     await expect(api.server()).rejects.toThrow('unauthorized');
     expect(send).toHaveBeenCalledOnce();
     expect(localStorage.getItem(TOKEN_KEY)).toBe('second');
+  });
+});
+
+describe('authentication responses', () => {
+  it('does not clear a newer login when an old logout finishes', async () => {
+    setToken('first', { persist: true });
+    let finish!: (res: Response) => void;
+    vi.stubGlobal('fetch', () => new Promise<Response>(resolve => { finish = resolve; }));
+    const pending = logout();
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    setToken('second', { persist: true });
+    finish(new Response(null, { status: 204 }));
+    await pending;
+    expect(getToken()).toBe('second');
+  });
+
+  it('refuses missing or incomplete success responses without changing identity', async () => {
+    setToken('first', { persist: true });
+    const send = vi.fn()
+      .mockResolvedValueOnce(new Response(null))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ token: 'another' }));
+    vi.stubGlobal('fetch', send);
+    await expect(login('second')).rejects.toThrow('Missing API response');
+    await expect(login('second')).rejects.toThrow('Invalid sign-in');
+    await expect(exchangeCode('code')).rejects.toThrow('Invalid sign-in');
+    expect(getToken()).toBe('first');
+    expect(send).toHaveBeenCalledTimes(3);
   });
 });

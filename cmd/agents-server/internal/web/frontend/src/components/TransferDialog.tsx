@@ -63,7 +63,7 @@ export function OwnerDialog({ title, action, caption, failure, users, move, onCl
 // dialog, `dialog` is what the panel renders beside its list.
 export function useTransfer({ kindLabel, setOwner, onDone, note }: {
   kindLabel: string;
-  setOwner: (id: string, userId: string, review?: TransferRow) => Promise<null>;
+  setOwner: (id: string, userId: string, review: TransferRow) => Promise<null>;
   onDone: () => void;
   // One more sentence for the caption, e.g. what moves along with the row.
   note?: (row: TransferRow) => string | undefined;
@@ -85,7 +85,7 @@ export function useTransfer({ kindLabel, setOwner, onDone, note }: {
         {row.owner_id === me?.id ? ' You will no longer be its author.' : ''}
       </>}
       users={users.filter(u => u.id !== LOCAL_USER_ID && u.id !== row.owner_id)}
-      move={userId => row.revision ? setOwner(String(row.id), userId, row) : setOwner(String(row.id), userId)}
+      move={userId => setOwner(String(row.id), userId, row)}
       onClose={() => setRow(null)}
       onDone={() => { setRow(null); onDone(); }}
     />

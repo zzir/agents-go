@@ -172,7 +172,7 @@ func (s *IMStore) SetPolicy(ctx context.Context, admin string, p IMSitePolicy) (
 			return err
 		}
 		if current.Version != p.Version {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		p.Instance = current.Instance
 		p.ID = 1
@@ -182,7 +182,7 @@ func (s *IMStore) SetPolicy(ctx context.Context, admin string, p IMSitePolicy) (
 			return err
 		}
 		if n, _ := res.RowsAffected(); n != 1 {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		var accounts []IMAccount
 		// An owner can be enabling a disabled row against the previous policy.
@@ -275,7 +275,7 @@ func (s *IMStore) Intervene(ctx context.Context, admin, id string, version int, 
 				return err
 			}
 			if n, _ := res.RowsAffected(); n != 1 {
-				return ErrIMConflict
+				return errIMRevision
 			}
 			return nil
 		}
@@ -287,7 +287,7 @@ func (s *IMStore) Intervene(ctx context.Context, admin, id string, version int, 
 			return err
 		}
 		if a.Version != version {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		hold := IMSuspension{AccountID: id, Version: version, TeamID: a.TeamID, AppID: a.AppID}
 		if _, err := tx.NewInsert().Model(&hold).Exec(ctx); err != nil {

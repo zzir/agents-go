@@ -387,9 +387,15 @@ func refRefusal(c *gin.Context, kind, name, refScope, refOwner, holderScope, hol
 // runnableRow gates the RUN surface of an agent (a bound session, its tool
 // listing, a playground call): an admin does not run a member's private row (403).
 func runnableRow(c *gin.Context, scope, rowOwner string) error {
+	return executionGate(c, scope, rowOwner, "agent")
+}
+
+func executionGate(c *gin.Context, scope, rowOwner, kind string) error {
+	// Each caller hides a foreign private reference exactly like a missing
+	// one. Only administrators can see a row that they cannot execute.
 	u, ok := server.CurrentUser(c)
-	if ok && u.Role == store.RoleAdmin && !store.Visible(scope, rowOwner, u.ID, false) {
-		return forbidden("an admin does not run a member's private agent")
+	if ok && u.Role == store.RoleAdmin && !(authz.Actor{ID: u.ID, Role: u.Role}).Scoped(authz.Execute, scope, rowOwner) {
+		return forbidden("an admin does not run a member's private " + kind)
 	}
 	return nil
 }
