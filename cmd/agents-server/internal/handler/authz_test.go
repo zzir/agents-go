@@ -513,7 +513,7 @@ func TestSessionsArePrivateToTheirOwner(t *testing.T) {
 	if rec := serve(engine, as(otherUser, http.MethodDelete, "/api/v1/sessions/"+sess.ID, "")); rec.Code != http.StatusNotFound {
 		t.Fatalf("other delete = %d, want 404", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodDelete, "/api/v1/sessions/"+sess.ID, "")); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodDelete, "/api/v1/sessions/"+sess.ID, ""))); rec.Code != http.StatusNoContent {
 		t.Fatalf("admin delete = %d, want 204 (%s)", rec.Code, rec.Body.String())
 	}
 }
@@ -549,13 +549,13 @@ func TestSessionReassignIsAdminManagement(t *testing.T) {
 	if rec := serve(engine, as(memberUser, http.MethodPut, "/api/v1/sessions/"+sess.ID+"/owner", body)); rec.Code != http.StatusForbidden {
 		t.Fatalf("member reassign = %d, want 403", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+sess.ID+"/owner", `{"user_id":"nobody"}`)); rec.Code != http.StatusBadRequest {
+	if rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+sess.ID+"/owner", `{"user_id":"nobody"}`))); rec.Code != http.StatusBadRequest {
 		t.Fatalf("reassign to no account = %d, want 400", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+store.NewID()+"/owner", body)); rec.Code != http.StatusNotFound {
+	if rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+store.NewID()+"/owner", body))); rec.Code != http.StatusNotFound {
 		t.Fatalf("reassign a missing session = %d, want 404", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+sess.ID+"/owner", body)); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+sess.ID+"/owner", body))); rec.Code != http.StatusNoContent {
 		t.Fatalf("admin reassign = %d (%s)", rec.Code, rec.Body.String())
 	}
 	if rec := serve(engine, as(otherUser, http.MethodGet, "/api/v1/sessions/"+sess.ID, "")); rec.Code != http.StatusOK {
@@ -595,12 +595,12 @@ func TestSessionReassignRespectsWorkspaceBinding(t *testing.T) {
 	}
 
 	toOther := `{"user_id":"` + otherUser.ID + `"}`
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+unbound.ID+"/owner", toOther)); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+unbound.ID+"/owner", toOther))); rec.Code != http.StatusNoContent {
 		t.Fatalf("reassign unbound = %d (%s)", rec.Code, rec.Body.String())
 	}
 	// Bound: neither the current owner nor the admin owns the workspace.
 	for _, target := range []string{otherUser.ID, adminUser.ID} {
-		rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+bound.ID+"/owner", `{"user_id":"`+target+`"}`))
+		rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+bound.ID+"/owner", `{"user_id":"`+target+`"}`)))
 		if rec.Code != http.StatusConflict {
 			t.Fatalf("reassign bound to non-owner %s = %d, want 409 (%s)", target, rec.Code, rec.Body.String())
 		}
@@ -608,7 +608,7 @@ func TestSessionReassignRespectsWorkspaceBinding(t *testing.T) {
 	if got, _ := sessions.Get(ctx, bound.ID); got.OwnerID != otherUser.ID {
 		t.Fatalf("a refused reassign moved the session to %s", got.OwnerID)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+bound.ID+"/owner", `{"user_id":"`+memberUser.ID+`"}`)); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+bound.ID+"/owner", `{"user_id":"`+memberUser.ID+`"}`))); rec.Code != http.StatusNoContent {
 		t.Fatalf("reassign bound to the workspace's owner = %d (%s)", rec.Code, rec.Body.String())
 	}
 	if got, _ := sessions.Get(ctx, bound.ID); got.OwnerID != memberUser.ID {
@@ -659,10 +659,11 @@ func TestSessionReassignRefusesALiveTaskInTheTree(t *testing.T) {
 	}
 	h := NewSessionHandler(testSessionDeps(db, func(d *SessionDeps) { d.Sessions, d.Stopper = sessions, runner }))
 	engine := newTestEngine()
+	engine.GET("/sessions/:id", wrap(h.Get))
 	engine.PUT("/sessions/:id/owner", wrap(h.SetOwner))
 
 	toOther := `{"user_id":"` + otherUser.ID + `"}`
-	if w := doJSON(t, engine, http.MethodPut, "/sessions/"+parent.ID+"/owner", toOther); w.Code != http.StatusConflict {
+	if w := reviewedJSON(t, engine, http.MethodPut, "/sessions/"+parent.ID+"/owner", toOther); w.Code != http.StatusConflict {
 		t.Fatalf("reassign with a task at work = %d, want 409 (%s)", w.Code, w.Body.String())
 	}
 	if got, _ := sessions.Get(ctx, parent.ID); got.OwnerID != memberUser.ID {
@@ -680,7 +681,7 @@ func TestSessionReassignRefusesALiveTaskInTheTree(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if w := doJSON(t, engine, http.MethodPut, "/sessions/"+parent.ID+"/owner", toOther); w.Code != http.StatusNoContent {
+	if w := reviewedJSON(t, engine, http.MethodPut, "/sessions/"+parent.ID+"/owner", toOther); w.Code != http.StatusNoContent {
 		t.Fatalf("reassign at rest = %d, want 204 (%s)", w.Code, w.Body.String())
 	}
 	for _, id := range []string{parent.ID, child.ID} {

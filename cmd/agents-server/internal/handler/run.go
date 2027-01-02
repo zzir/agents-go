@@ -243,7 +243,7 @@ func injectRefusal(status bridge.RunStatus) string {
 //	@Router			/runs/{id}/inject [post]
 func (h *RunHandler) Inject(c *gin.Context) error {
 	var req injectReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, "queue", "input"); err != nil {
 		return badRequest(err.Error())
 	}
 	switch req.Queue {

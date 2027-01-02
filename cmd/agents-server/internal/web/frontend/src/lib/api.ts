@@ -4,12 +4,7 @@ import * as sdk from '@/generated/api/sdk.gen';
 import { BASE, call, cascade, reviewed, type Review, identity, rawFetch, setToken, clearToken } from './api/transport';
 export { TOKEN_KEY, clearToken, getToken, setToken, tokenChanged } from './api/transport';
 import type {
-  BridgeNoteReview,
-  BridgePendingCall,
-  BridgeSummaryView,
-  BridgeTaskInfo,
   HandlerApproveAllRequest,
-  HandlerApproveAllResp,
   HandlerImAccount,
   HandlerImHistory,
   HandlerImIntervention,
@@ -17,11 +12,8 @@ import type {
   HandlerImOverview,
   HandlerImResolution,
   HandlerImScheduleView,
-  HandlerMemoryFile,
   HandlerMemoryReq,
-  HandlerSessionDetail,
   HandlerSessionMemoryInfo,
-  HandlerSessionView,
   ProtocolAuthConfig,
   ProtocolAuthSession,
   ProtocolPatCreated,
@@ -33,9 +25,6 @@ import type {
   StoreImOutbound,
   StoreImScheduleRun,
   StoreImSitePolicy,
-  StoreMessagePage,
-  StoreSession,
-  StoreTask,
   StoreUser,
 } from '@/lib/api/types';
 import type { InjectQueue } from '@/lib/protocol';
@@ -196,70 +185,49 @@ export const api = {
       delete: (id: string) => request<null>(`/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     },
   },
-  approvals: () => request<BridgePendingCall[]>('/approvals'),
+  approvals: () => call(o => sdk.listApprovals(o)),
   sessions: {
-    ...crud<StoreSession>('/sessions'),
-    get: (id: string | number) => request<HandlerSessionDetail>(`/sessions/${id}`),
-    // One page of the caller's sessions (lib/sessionPages.ts): limit unpinned
-    // rows after `before`, matching q and origin; no options is the whole list.
-    list: (opts: { limit?: number; before?: string; q?: string; origin?: SessionOrigin; attention?: boolean } = {}) => {
-      const p = new URLSearchParams();
-      if (opts.attention) p.set('attention', 'true');
-      if (opts.limit) p.set('limit', String(opts.limit));
-      if (opts.before) p.set('before', opts.before);
-      if (opts.q) p.set('q', opts.q);
-      if (opts.origin && opts.origin !== 'all') p.set('origin', opts.origin);
-      const qs = p.toString();
-      return request<HandlerSessionView[]>('/sessions' + (qs ? '?' + qs : ''));
-    },
-    // Admin: every owner's sessions — existence and recency, never content —
-    // and reassigning one (its task sessions follow) to another account.
-    listAll: () => request<StoreSession[]>('/sessions?all=true'),
-    setOwner: (id: string, userId: string) =>
-      request<StoreSession>(`/sessions/${id}/owner`, { method: 'PUT', body: JSON.stringify({ user_id: userId }) }),
-    // Both optional: an unnamed conversation is "New Session" until its first
-    // message titles it.
-    create: (body: { name?: string; agent_config_id?: string } = {}) => request<StoreSession>('/sessions', { method: 'POST', body: JSON.stringify(body) }),
-    update: (id: string | number, name: string) => request(`/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
-    // The session's entries, all of them, oldest first.
-    messages: (id: string | number) => request(`/sessions/${id}/messages`),
-    messagePage: (id: string, cursor?: { before: string } | { after: string }) => {
-      const query = cursor ? '?' + new URLSearchParams(cursor) : '';
-      return request<StoreMessagePage>(`/sessions/${id}/messages/page${query}`);
-    },
-    // The session's background work — tasks and workflow executions — newest first.
-    tasks: (id: string | number) => request(`/sessions/${id}/tasks`),
-    // summary leaves the payload fields (model request and reply, tool arguments
-    // and result) out of each row, marked payload_omitted; traceSpan fetches one
-    // whole — invariant 22.
-    traces: (id: string | number, opts?: { summary?: boolean; runLimit?: number; before?: string }) => {
-      const query = new URLSearchParams();
-      if (opts?.summary) query.set('summary', 'true');
-      if (opts?.runLimit) query.set('run_limit', String(opts.runLimit));
-      if (opts?.before) query.set('before_id', opts.before);
-      return request(`/sessions/${id}/traces` + (query.size ? '?' + query : ''));
-    },
-    traceSpan: (id: string | number, spanId: string) => request(`/sessions/${id}/traces/${encodeURIComponent(spanId)}`),
-    // What the active branch occupies of the context window, recomputed per
-    // call from the entries; no live event carries it, so the panel refetches
-    // when a run ends.
-    context: (id: string | number) => request(`/sessions/${id}/context`),
-    // Forces one compaction pass now; {compacted:false} means nothing to fold.
-    notes: (id: string, scope?: 'session' | 'user') => request<BridgeNoteReview>('/sessions/' + id + '/memory-proposal' + (scope ? '?scope=' + scope : ''), { method: scope ? 'POST' : 'GET' }),
-    decideNotes: (id: string, proposal: string, approve: boolean, scope: 'session' | 'user') => request('/sessions/' + id + '/memory-proposal/' + proposal + '/decision', { method: 'POST', body: JSON.stringify({ approve, scope }) }),
-    summary: (id: string, generate = false) => request<BridgeSummaryView>('/sessions/' + id + '/summary', { method: generate ? 'POST' : 'GET' }),
-    compact: (id: string | number) => request(`/sessions/${id}/compact`, { method: 'POST' }),
-    memoryKey: (id: string | number, key: string) => request<HandlerMemoryFile>(`/sessions/${id}/memory/${key.split('/').map(encodeURIComponent).join('/')}`),
-    approvals: (id: string | number) => request(`/sessions/${id}/approvals`),
-    // Approves every call of the session's own pause at once (the per-call
-    // kinds excepted, see PER_CALL_APPROVALS) and resumes the run once.
-    approveAll: (id: string | number, batch: ApproveAllRequest) =>
-      request<HandlerApproveAllResp>(`/sessions/${id}/approvals/approve-all`, { method: 'POST', body: JSON.stringify(batch) }),
-    // Moves the session's active branch to an entry. Append-only: the
-    // abandoned attempt stays recorded and can be switched back to.
-    branch: (id: string | number, entryId: string) => request<{ leaf: string; previous_leaf: string }>(`/sessions/${id}/branch`, { method: 'POST', body: JSON.stringify({ entry_id: entryId }) }),
-    fork: (id: string | number, messageId?: string, opts?: { exclusive?: boolean; label?: string }) => request<StoreSession>(`/sessions/${id}/fork`, { method: 'POST', body: JSON.stringify({ ...(messageId ? { message_id: messageId } : {}), ...opts }) }),
-    pin: (id: string | number, pinned: boolean) => request(`/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ pinned }) }),
+    get: (id: string | number) => call(o => sdk.getSession({ ...o, path: { id: String(id) } })),
+    list: (opts: { limit?: number; before?: string; q?: string; origin?: SessionOrigin; attention?: boolean } = {}) =>
+      call(o => sdk.listSessions({ ...o, query: {
+        limit: opts.limit, before: opts.before, q: opts.q || undefined,
+        origin: opts.origin === 'all' ? undefined : opts.origin, attention: opts.attention || undefined,
+      } })),
+    listAll: () => call(o => sdk.listSessions({ ...o, query: { all: true } })),
+    setOwner: (id: string, user_id: string, row: Review) =>
+      call(o => sdk.setSessionOwner({ ...o, path: { id }, body: { user_id }, headers: cascade(row) })),
+    create: (body: { name?: string; agent_config_id?: string } = {}) => call(o => sdk.createSession({ ...o, body })),
+    update: (id: string, name: string, row: Review) =>
+      call(o => sdk.patchSession({ ...o, path: { id }, body: { name }, headers: reviewed(row) })),
+    pin: (id: string, pinned: boolean, row?: Review) =>
+      call(o => sdk.patchSession({ ...o, path: { id }, body: { pinned }, headers: reviewed(row) })),
+    delete: (id: string, row?: Review) => call(o => sdk.deleteSession({ ...o, path: { id }, headers: cascade(row) })),
+    messages: (id: string | number) => call(o => sdk.listSessionMessages({ ...o, path: { id: String(id) } })),
+    messagePage: (id: string, cursor?: { before: string } | { after: string }) =>
+      call(o => sdk.getSessionMessagePage({ ...o, path: { id }, query: cursor })),
+    tasks: (id: string | number) => call(o => sdk.listSessionTasks({ ...o, path: { id: String(id) } })),
+    traces: (id: string | number, opts?: { summary?: boolean; runLimit?: number; before?: string }) =>
+      call(o => sdk.listSessionTraces({ ...o, path: { id: String(id) }, query: {
+        summary: opts?.summary, run_limit: opts?.runLimit, before_id: opts?.before,
+      } })),
+    traceSpan: (id: string | number, span_id: string) => call(o => sdk.getTraceSpan({ ...o, path: { id: String(id), span_id } })),
+    context: (id: string | number) => call(o => sdk.getSessionContext({ ...o, path: { id: String(id) } })),
+    notes: (id: string, scope?: 'session' | 'user') => scope
+      ? call(o => sdk.generateSessionMemoryProposal({ ...o, path: { id }, query: { scope } }))
+      : call(o => sdk.getSessionMemoryProposal({ ...o, path: { id } })),
+    decideNotes: (id: string, proposal: string, approve: boolean, scope: 'session' | 'user') =>
+      call(o => sdk.decideSessionMemoryProposal({ ...o, path: { id, proposal }, body: { approve, scope } })),
+    summary: (id: string, generate = false) => generate
+      ? call(o => sdk.refreshSessionSummary({ ...o, path: { id } }))
+      : call(o => sdk.getSessionSummary({ ...o, path: { id } })),
+    compact: (id: string | number) => call(o => sdk.compactSession({ ...o, path: { id: String(id) } })),
+    memoryKey: (id: string | number, key: string) => call(o => sdk.getSessionMemory({ ...o, path: { id: String(id), key } })),
+    approvals: (id: string | number) => call(o => sdk.listSessionApprovals({ ...o, path: { id: String(id) } })),
+    approveAll: (id: string | number, body: ApproveAllRequest) =>
+      call(o => sdk.approveBatch({ ...o, path: { id: String(id) }, body })),
+    branch: (id: string | number, entry_id: string) => call(o => sdk.branchSession({ ...o, path: { id: String(id) }, body: { entry_id } })),
+    fork: (id: string | number, message_id?: string, opts?: { exclusive?: boolean; label?: string }) =>
+      call(o => sdk.forkSession({ ...o, path: { id: String(id) }, body: { message_id, ...opts } })),
   },
   attachments: {
     config: () => call(o => sdk.getAttachmentConfig(o)),
@@ -575,26 +543,14 @@ export const api = {
   runs: {
     // Queues input on a live run; 409 when the run is paused, starting or over.
     inject: (runId: string, body: { queue: InjectQueue; input: string; intent?: 'local' | 'slack'; input_id?: string }) =>
-      request<{ run_id: string; queue: string }>(`/runs/${runId}/inject`, { method: 'POST', body: JSON.stringify(body) }),
+      call(o => sdk.injectRun({ ...o, path: { id: runId }, body })),
   },
   tasks: {
-    // One page across every session, newest first ({items, total}), for the
-    // hub's Runs view: kind narrows, live keeps working / input_required rows,
-    // limit/offset page.
-    list: (q: { kind?: string; live?: boolean; limit?: number; offset?: number } = {}) => {
-      const p = new URLSearchParams();
-      if (q.kind) p.set('kind', q.kind);
-      if (q.live) p.set('live', 'true');
-      if (q.limit) p.set('limit', String(q.limit));
-      if (q.offset) p.set('offset', String(q.offset));
-      const qs = p.toString();
-      return request(`/tasks${qs ? '?' + qs : ''}`);
-    },
-    stop: (id: string | number, graceful = false) => request<BridgeTaskInfo>(`/tasks/${id}/stop`, { method: 'POST', body: JSON.stringify({ graceful }) }),
-    retry: (id: string | number) => request<BridgeTaskInfo>(`/tasks/${id}/retry`, { method: 'POST' }),
-    // Hides a finished task from the chat strip; the panel keeps it, a retry
-    // brings it back.
-    dismiss: (id: string | number) => request<StoreTask>(`/tasks/${id}/dismiss`, { method: 'POST' }),
+    list: (query: { kind?: string; live?: boolean; limit?: number; offset?: number } = {}) =>
+      call(o => sdk.listTasks({ ...o, query })),
+    stop: (id: string | number, graceful = false) => call(o => sdk.stopTask({ ...o, path: { id: String(id) }, body: { graceful } })),
+    retry: (id: string | number) => call(o => sdk.retryTask({ ...o, path: { id: String(id) } })),
+    dismiss: (id: string | number) => call(o => sdk.dismissTask({ ...o, path: { id: String(id) } })),
   },
   sandboxes: {
     list: () => call(o => sdk.listSandboxes(o)),

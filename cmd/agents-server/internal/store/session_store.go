@@ -263,7 +263,7 @@ func ClipRunes(s string, n int) string {
 // default one, the same generation and the same owner.
 func (s *SessionStore) NameIfDefault(ctx context.Context, sess *Session, name string) (bool, error) {
 	res, err := s.db.NewUpdate().Model((*Session)(nil)).
-		Set("name = ?", name).
+		Set("name = ?", name).Set("edit_version=edit_version+1").Where("delete_claim=''").
 		Where("id = ? AND gen = ? AND owner_id = ?", sess.ID, sess.Gen, sess.OwnerID).
 		Where("name = ?", DefaultSessionName).Where("origin <> 'im'").
 		Exec(ctx)
@@ -281,37 +281,45 @@ func (s *SessionStore) NameIfDefault(ctx context.Context, sess *Session, name st
 // Name and pin are metadata: updated_at, which orders the listing, stays
 // (invariant 76). ErrNotFound-wrapping error when absent.
 func (s *SessionStore) UpdateFields(ctx context.Context, id string, name *string, pinned *bool) error {
-	update := func(db bun.IDB) error {
-		q := db.NewUpdate().Model((*Session)(nil)).
-			Where("id = ?", id).Where("origin <> 'im' OR im_kind IN ('thread','derived')")
-		if name != nil {
-			q = q.Set("name = ?", *name)
-		}
-		if pinned != nil {
-			q = q.Set("pinned = ?", *pinned)
-		}
-		res, err := q.Exec(ctx)
-		if err == nil {
-			err = requireRows(res)
-		}
-		if err != nil {
-			return fmt.Errorf("updating session %s: %w", id, err)
-		}
-		return nil
-	}
-	if name == nil {
-		return update(s.db)
-	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := update(tx); err != nil {
+	_, err := s.Patch(ctx, id, name, pinned)
+	return err
+}
+
+// Patch writes metadata and reads its new revision under the same row lock.
+func (s *SessionStore) Patch(ctx context.Context, id string, name *string, pinned *bool) (*Session, error) {
+	var saved Session
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := lockRow(ctx, tx, &saved, "id=?", id); err != nil {
 			return err
 		}
-		// A user may deliberately pick exactly the generated title.
-		_, err := tx.ExecContext(ctx, `INSERT INTO im_session_titles (session_id, session_gen, account_id, manual)
-			SELECT id, gen, im_account_id, TRUE FROM sessions WHERE id=? AND origin='im'
-			ON CONFLICT (session_id, session_gen) DO UPDATE SET manual=TRUE`, id)
-		return err
+		if err := reviewSession(ctx, &saved); err != nil {
+			return err
+		}
+		q := tx.NewUpdate().Model((*Session)(nil)).Set("edit_version=edit_version+1").Where("id=?", id).Where("origin <> 'im' OR im_kind IN ('thread','derived')")
+		if name != nil {
+			q = q.Set("name=?", *name)
+		}
+		if pinned != nil {
+			q = q.Set("pinned=?", *pinned)
+		}
+		res, err := q.Exec(ctx)
+		if err != nil {
+			return err
+		}
+		if err := requireRows(res); err != nil {
+			return err
+		}
+		if name != nil && saved.IsIM() {
+			_, err := tx.ExecContext(ctx, `INSERT INTO im_session_titles (session_id, session_gen, account_id, manual)
+ SELECT id, gen, im_account_id, TRUE FROM sessions WHERE id=? AND origin='im'
+ ON CONFLICT (session_id, session_gen) DO UPDATE SET manual=TRUE`, id)
+			if err != nil {
+				return err
+			}
+		}
+		return tx.NewSelect().Model(&saved).Where("id=?", id).Scan(ctx)
 	})
+	return &saved, err
 }
 
 // BindAgentIfEmpty records which agent config a session ran with, unless it
@@ -322,7 +330,7 @@ func (s *SessionStore) BindAgentIfEmpty(ctx context.Context, id, agentConfigID s
 		return nil
 	}
 	if _, err := s.db.NewUpdate().Model((*Session)(nil)).
-		Set("agent_config_id = ?", agentConfigID).
+		Set("agent_config_id = ?", agentConfigID).Set("edit_version=edit_version+1").Where("delete_claim=''").
 		Where("id = ?", id).
 		Where("agent_config_id IS NULL").Where("origin <> 'im'").
 		Exec(ctx); err != nil {
@@ -347,7 +355,7 @@ func (s *SessionStore) BindWorkspaceIfEmpty(ctx context.Context, id, workspaceID
 			return err
 		}
 		res, err := tx.NewUpdate().Model((*Session)(nil)).
-			Set("workspace_id = ?", workspaceID).
+			Set("workspace_id = ?", workspaceID).Set("edit_version=edit_version+1").Where("delete_claim=''").
 			Where("id = ?", id).
 			Where("workspace_id IS NULL").Where("origin <> 'im'").
 			Exec(ctx)
@@ -389,6 +397,9 @@ func (s *SessionStore) CountWorkspaceRefs(ctx context.Context, workspaceID strin
 // liveChild), in one transaction. The root's absence is ErrNotFound; a child's is not.
 func (s *SessionStore) Delete(ctx context.Context, id string) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := reviewRoot(ctx, tx, id); err != nil {
+			return err
+		}
 		tree, err := sessionTree(ctx, tx, id)
 		if err != nil {
 			return err
@@ -406,20 +417,27 @@ func (s *SessionStore) Delete(ctx context.Context, id string) error {
 // (recursively) to ownerID. ErrNotFound when the root is absent.
 func (s *SessionStore) SetOwner(ctx context.Context, id, ownerID string) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := reviewRoot(ctx, tx, id); err != nil {
+			return err
+		}
 		tree, err := sessionTree(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		for _, sid := range tree {
-			if err := lockRow(ctx, tx, &Session{}, "id=?", sid); err != nil {
+			var member Session
+			if err := lockRow(ctx, tx, &member, "id=?", sid); err != nil {
 				return err
+			}
+			if member.DeleteClaim != "" || member.IsIM() {
+				return ErrRevisionConflict
 			}
 			if Protected(ctx, tx, sid) {
 				return ErrPrivateContext
 			}
 		}
 		res, err := tx.NewUpdate().Model((*Session)(nil)).
-			Set("owner_id = ?", ownerID).Where("origin <> 'im'").
+			Set("edit_version=edit_version+1").Set("owner_id = ?", ownerID).Where("origin <> 'im'").
 			Where("id IN (?)", bun.List(tree)).
 			Exec(ctx)
 		if err != nil {
@@ -484,6 +502,14 @@ func deleteSessionRows(ctx context.Context, tx bun.Tx, id string, mustExist bool
 	var sess Session
 	if err := lockRow(ctx, tx, &sess, "id = ?", id); err != nil && !errors.Is(err, ErrNotFound) {
 		return fmt.Errorf("deleting session %s: %w", id, err)
+	}
+	if sess.DeleteClaim != "" && sess.DeleteClaim != ctx.Value(deleteClaimKey{}) {
+		return ErrRevisionConflict
+	}
+	if sess.Hidden {
+		if err := rotateSessionAncestors(ctx, tx, id, false); err != nil {
+			return err
+		}
 	}
 	if sess.IsIM() {
 		if err := deleteIMSession(ctx, tx, id); err != nil {
@@ -649,6 +675,9 @@ func (s *SessionStore) collect(ctx context.Context, ids []string, still func(ctx
 			}
 			if !ok {
 				return ErrNotFound
+			}
+			if err := reviewRoot(ctx, tx, id); err != nil {
+				return err
 			}
 			tree, err := sessionTree(ctx, tx, id)
 			if err != nil {

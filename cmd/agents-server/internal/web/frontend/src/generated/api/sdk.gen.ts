@@ -1239,7 +1239,7 @@ export const getServer = <ThrowOnError extends boolean = false>(options?: Option
 /**
  * List sessions
  *
- * Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (a session id from the previous page) continues after it. q matches the name, first user message, IM agent or place, case-insensitively. Without limit the whole list is returned.
+ * Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (the last unpinned cursor for this query) continues after it. q matches the name, first user message, IM agent or place, case-insensitively. Without limit the whole list is returned.
  */
 export const listSessions = <ThrowOnError extends boolean = false>(options?: Options<ListSessionsData, ThrowOnError>): RequestResult<ListSessionsResponses, ListSessionsErrors, ThrowOnError> => (options?.client ?? client).get<ListSessionsResponses, ListSessionsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

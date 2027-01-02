@@ -81,7 +81,11 @@ func TestIMSessionBoundaries(t *testing.T) {
 		{http.MethodPost, path + "/runs", `{"intent":"local","input":""}`, 409},
 		{http.MethodPost, "/api/v1/workflows/" + store.NewID() + "/runs", `{"input":"x","session_id":"` + s.ID + `"}`, 400},
 	} {
-		w := serve(r.engine, as(memberUser, tc.method, tc.path, tc.body))
+		req := as(memberUser, tc.method, tc.path, tc.body)
+		if tc.method == "PATCH" {
+			withSnapshot(r.engine, req)
+		}
+		w := serve(r.engine, req)
 		if w.Code != tc.want {
 			t.Errorf("owner %s %s = %d %s", tc.method, tc.path, w.Code, w.Body.String())
 		}
@@ -111,7 +115,7 @@ func TestIMSessionBoundaries(t *testing.T) {
 			t.Errorf("detached %s = %d", suffix, w.Code)
 		}
 	}
-	w = serve(r.engine, as(memberUser, http.MethodDelete, path, ""))
+	w = serve(r.engine, withSnapshot(r.engine, as(memberUser, http.MethodDelete, path, "")))
 	if w.Code != 204 {
 		t.Fatalf("delete %d %s", w.Code, w.Body.String())
 	}

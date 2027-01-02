@@ -68,7 +68,7 @@ afterEach(() => {
 
 describe('Workflow runs', () => {
   it('labels the skeleton, disables refresh during load and links to Workflow when empty', async () => {
-    let finish!: (page: unknown) => void;
+    let finish!: (page: Awaited<ReturnType<typeof api.tasks.list>>) => void;
     vi.spyOn(api.tasks, 'list').mockReturnValue(new Promise(resolve => { finish = resolve; }));
     await render();
     const title = host.querySelector('#hub-runs-title')!;

@@ -11,6 +11,10 @@ import (
 
 // Session is a stored conversation, optionally bound to an agent config.
 type Session struct {
+	EditState
+	Instance      string `bun:"instance,notnull,type:uuid" json:"-"`
+	SetRevision   string `bun:"set_revision,notnull" json:"set_revision"`
+	DeleteClaim   string `bun:"delete_claim,notnull" json:"-"`
 	bun.BaseModel `bun:"table:sessions,alias:s"`
 
 	ID string `bun:"id,pk,type:uuid"     json:"id"`
@@ -907,6 +911,23 @@ func (m *Setting) BeforeAppendModel(_ context.Context, q bun.Query) error {
 
 // AfterScanRow exposes the version from the same snapshot as the value.
 func (m *Setting) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.Instance, m.EditVersion}.String()
+	return nil
+}
+
+// BeforeAppendModel gives every session generation a fresh edit identity.
+func (m *Session) BeforeAppendModel(_ context.Context, q bun.Query) error {
+	if _, ok := q.(*bun.InsertQuery); ok {
+		m.Instance = NewID()
+		m.SetRevision = NewID()
+		m.DeleteClaim = ""
+		m.stamp(q, m.Instance)
+	}
+	return nil
+}
+
+// AfterScanRow formats the metadata revision.
+func (m *Session) AfterScanRow(context.Context) error {
 	m.Revision = Revision{m.Instance, m.EditVersion}.String()
 	return nil
 }

@@ -43,7 +43,7 @@ export function SessionsPanel() {
     if (!(await confirm(deletePrompt('Delete session?', `${s.name} (${ownerLabel(labelFor, s.owner_id)})`,
       'This permanently deletes the session, messages, traces and tasks. This cannot be undone.')))) return;
     try {
-      await api.sessions.delete(s.id);
+      await api.sessions.delete(s.id, s);
       // The app drops its state for the conversation as the sidebar's delete
       // would — it may be the one open.
       window.dispatchEvent(new CustomEvent(SESSION_REMOVED, { detail: s.id }));
@@ -95,7 +95,7 @@ export function SessionsPanel() {
           failure="Failed to reassign the session."
           caption={<>&quot;{reassigning.name}&quot; ({ownerLabel(labelFor, reassigning.owner_id)}) and the task sessions serving it become theirs. A session with a run in progress is refused.</>}
           users={users.filter(u => u.id !== LOCAL_USER_ID && u.id !== reassigning.owner_id)}
-          move={userId => api.sessions.setOwner(reassigning.id, userId)}
+          move={userId => api.sessions.setOwner(reassigning.id, userId, reassigning)}
           onClose={() => setReassigning(null)}
           onDone={userId => {
             // Reassigned away from this browser's account: gone like a delete.

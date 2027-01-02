@@ -862,7 +862,7 @@ func (s *IMStore) removeConnection(ctx context.Context, id, actor string, versio
 		if _, err := tx.NewDelete().Model((*IMConversation)(nil)).Where("session_id IN (?)", tx.NewSelect().Model((*Session)(nil)).Column("id").Where("im_account_id=?", id)).Exec(ctx); err != nil {
 			return err
 		}
-		if _, err := tx.NewUpdate().Model((*Session)(nil)).Set("im_kind='detached'").Set("im_account_id=NULL").Set("im_place_id=NULL").Where("im_account_id=?", id).Exec(ctx); err != nil {
+		if _, err := tx.NewUpdate().Model((*Session)(nil)).Set("edit_version=edit_version+1").Set("im_kind='detached'").Set("im_account_id=NULL").Set("im_place_id=NULL").Where("im_account_id=?", id).Exec(ctx); err != nil {
 			return err
 		}
 		schedules := tx.NewSelect().Model((*IMSchedule)(nil)).Column("id").Where("account_id=?", id)

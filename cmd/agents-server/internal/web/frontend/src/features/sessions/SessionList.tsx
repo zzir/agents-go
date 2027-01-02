@@ -16,6 +16,8 @@ import { SESSION_LISTS, SESSION_PAGE, hasMoreSessions, readSessionOrigin, saveSe
 import { toast } from '@/lib/toast';
 
 interface Session {
+  revision: string;
+  set_revision: string;
   id: string;
   name: string;
   pinned: boolean;
@@ -171,7 +173,7 @@ function SessionItem({ s, activeId, sessionStatus, onSelect, onPin, onRename, on
 }
 
 type RenameTarget = { session: Session; anchor: RefObject<HTMLButtonElement | null> };
-function RenameDialog({ session, anchor, onClose, onRenamed }: RenameTarget & { onClose: () => void; onRenamed: (id: string, name: string) => void }) {
+function RenameDialog({ session, anchor, onClose, onRenamed }: RenameTarget & { onClose: () => void; onRenamed: (id: string, name: string, revision: string) => void }) {
   const [name, setName] = useState(session.name);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -181,8 +183,8 @@ function RenameDialog({ session, anchor, onClose, onRenamed }: RenameTarget & { 
     if (disabled) return;
     setBusy(true);
     try {
-      await api.sessions.update(session.id, trimmed);
-      onRenamed(session.id, trimmed);
+      const saved = await api.sessions.update(session.id, trimmed, session);
+      onRenamed(session.id, trimmed, saved.revision);
     } catch (e) {
       toast.error((e as Error).message || 'Could not rename session');
       setBusy(false);
@@ -323,7 +325,7 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
       return;
     }
     try {
-      await api.sessions.delete(id);
+      await api.sessions.delete(id, row);
     } catch (e) {
       toast.error((e as Error).message || 'Could not delete session');
       return;
@@ -352,20 +354,20 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
 
   const handlePin = async (id: string, pinned: boolean) => {
     try {
-      await api.sessions.pin(id, pinned);
+      const saved = await api.sessions.pin(id, pinned, sessions?.find(s => s.id === id));
+      mutateData(prev => prev?.map(s => s.id === id ? { ...s, pinned, revision: saved.revision } : s) ?? prev);
     } catch (e) {
       toast.error((e as Error).message || 'Could not update pin');
       return;
     }
-    mutateData(prev => (prev ? prev.map(s => (s.id === id ? { ...s, pinned } : s)) : prev));
     invalidate(SESSION_LISTS);
   };
 
   // The server does not announce a rename over the socket: the list and the
   // open conversation's title are patched here, then reconciled.
-  const handleRenamed = (id: string, name: string) => {
+  const handleRenamed = (id: string, name: string, revision: string) => {
     setRenaming(null);
-    mutateData(prev => (prev ? prev.map(s => (s.id === id ? { ...s, name } : s)) : prev));
+    mutateData(prev => (prev ? prev.map(s => (s.id === id ? { ...s, name, revision } : s)) : prev));
     if (onRenamedNotify) onRenamedNotify(id, name);
     invalidate(SESSION_LISTS);
   };

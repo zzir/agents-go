@@ -79,6 +79,11 @@ func finish(doc object) {
 		"handler.workspaceReq": "name sandbox_id", "store.Workspace": "id name sandbox_id revision", "handler.workspaceDetail": "id name sandbox_id revision env",
 		"handler.sandboxStateResp": "state", "handler.sandboxStopResp": "stopped", "handler.workspaceHostResp": "sandbox_id domain",
 		"handler.sandboxTestResp": "ok", "handler.providerTestResp": "ok", "settings.Def": "key kind label group",
+		"store.Session":         "id name pinned revision set_revision",
+		"handler.sessionView":   "id name pinned revision set_revision status pending_count",
+		"handler.sessionDetail": "id name pinned revision set_revision status pending_count pending",
+		"handler.injectReq":     "input queue", "handler.injectResp": "run_id queue",
+		"handler.approveAllResp": "approved run_id", "handler.branchResult": "leaf previous_leaf", "handler.TaskPage": "items total",
 		"store.AgentConfig":  "id name model skills revision set_revision",
 		"handler.AgentInput": "name model skills", "handler.agentCreate": "name model skills",
 		"store.Skill": "id name revision", "handler.skillReq": "content", "handler.skillUpdate": "content",
@@ -96,9 +101,14 @@ func finish(doc object) {
 		}
 		at(schemas, name)["required"] = required
 	}
-	for _, name := range strings.Fields("handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowCreate handler.WorkflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants handler.AgentInput handler.agentCreate handler.agentBehavior handler.skillReq handler.skillUpdate store.SkillReview handler.skillImportReq handler.repoScopeReq handler.skillOwnerReq handler.GuardrailInput handler.memoryReq handler.memoryReview handler.memoryDeleteReq handler.createSettingReq handler.setSettingReq handler.storageWrite handler.storageReq handler.providerReq handler.ProviderInput handler.McpServerInput handler.mcpServerReq handler.sandboxReq handler.workspaceReq") {
+	for _, name := range strings.Fields("handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowCreate handler.WorkflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants handler.AgentInput handler.agentCreate handler.agentBehavior handler.skillReq handler.skillUpdate store.SkillReview handler.skillImportReq handler.repoScopeReq handler.skillOwnerReq handler.GuardrailInput handler.memoryReq handler.memoryReview handler.memoryDeleteReq handler.createSettingReq handler.setSettingReq handler.storageWrite handler.storageReq handler.providerReq handler.ProviderInput handler.McpServerInput handler.mcpServerReq handler.sandboxReq handler.workspaceReq handler.sessionPatchReq handler.ApproveAllRequest handler.injectReq handler.branchReq") {
 		at(schemas, name)["additionalProperties"] = false
 	}
+	at(schemas, "handler.sessionPatchReq")["minProperties"] = 1
+	for _, name := range []string{"handler.injectReq", "handler.injectResp"} {
+		at(fields(name), "queue")["enum"] = strings.Fields("steer next_turn follow_up")
+	}
+	at(fields("handler.injectReq"), "intent")["enum"] = strings.Fields("local slack")
 	at(fields("handler.storageWrite"), "action")["enum"] = []string{"replace", "clear"}
 	at(fields("handler.createTokenReq"), "expires_in_days")["minimum"] = 0
 	for _, name := range strings.Fields("store.AgentConfig handler.AgentInput handler.agentCreate") {

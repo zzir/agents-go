@@ -875,11 +875,11 @@ export type HandlerSettingView = {
 };
 
 export type HandlerTaskPage = {
-    items?: Array<StoreTaskWithSession>;
+    items: Array<StoreTaskWithSession>;
     /**
      * Total is how many rows match the filter, for a pager.
      */
-    total?: number;
+    total: number;
 };
 
 export type HandlerTriggerView = {
@@ -1042,8 +1042,8 @@ export type HandlerApproveAllResp = {
      * Approved counts the calls approved. Workflow saves and memory proposals
      * stay pending for individual review.
      */
-    approved?: number;
-    run_id?: string;
+    approved: number;
+    run_id: string;
 };
 
 export type HandlerApproveReq = {
@@ -1078,6 +1078,11 @@ export type HandlerAttachmentResp = {
 
 export type HandlerBranchReq = {
     entry_id: string;
+};
+
+export type HandlerBranchResult = {
+    leaf: string;
+    previous_leaf: string;
 };
 
 export type HandlerChatgptCompleteReq = {
@@ -1166,21 +1171,21 @@ export type HandlerImSessionSource = {
 };
 
 export type HandlerInjectReq = {
-    input?: string;
+    input: string;
     input_id?: string;
     /**
      * Intent is local for a workbench run or slack to steer a public reply.
      */
-    intent?: string;
+    intent?: 'local' | 'slack';
     /**
      * Queue is steer, next_turn or follow_up.
      */
-    queue?: string;
+    queue: 'steer' | 'next_turn' | 'follow_up';
 };
 
 export type HandlerInjectResp = {
-    queue?: string;
-    run_id?: string;
+    queue: 'steer' | 'next_turn' | 'follow_up';
+    run_id: string;
 };
 
 export type HandlerLoginReq = {
@@ -1531,12 +1536,13 @@ export type HandlerSessionCreateReq = {
 export type HandlerSessionDetail = {
     agent_config_id?: string;
     created_at?: string;
+    cursor?: string;
     derived_from?: string;
     /**
      * Hidden marks a background task's transcript session; listings leave it out.
      */
     hidden?: boolean;
-    id?: string;
+    id: string;
     im_account_id?: string;
     im_kind?: string;
     im_place_id?: string;
@@ -1546,7 +1552,7 @@ export type HandlerSessionDetail = {
      * is not live.
      */
     live_run_id?: string;
-    name?: string;
+    name: string;
     /**
      * OldestPendingAt is when the longest-waiting decision was asked for.
      */
@@ -1563,16 +1569,18 @@ export type HandlerSessionDetail = {
     /**
      * Pending lists the decisions waited on, oldest first.
      */
-    pending?: Array<BridgePendingCall>;
+    pending: Array<BridgePendingCall>;
     /**
      * PendingCount is how many decisions the session and its background tasks wait on.
      */
-    pending_count?: number;
-    pinned?: boolean;
+    pending_count: number;
+    pinned: boolean;
+    revision: string;
+    set_revision: string;
     /**
      * Status is idle, running, requires_action, awaiting_requester or failed.
      */
-    status?: string;
+    status: string;
     updated_at?: string;
     /**
      * WorkspaceID is the workspace the session is bound to, set once by the first
@@ -1589,12 +1597,13 @@ export type HandlerSessionPatchReq = {
 export type HandlerSessionView = {
     agent_config_id?: string;
     created_at?: string;
+    cursor?: string;
     derived_from?: string;
     /**
      * Hidden marks a background task's transcript session; listings leave it out.
      */
     hidden?: boolean;
-    id?: string;
+    id: string;
     im_account_id?: string;
     im_kind?: string;
     im_place_id?: string;
@@ -1604,7 +1613,7 @@ export type HandlerSessionView = {
      * is not live.
      */
     live_run_id?: string;
-    name?: string;
+    name: string;
     /**
      * OldestPendingAt is when the longest-waiting decision was asked for.
      */
@@ -1621,12 +1630,14 @@ export type HandlerSessionView = {
     /**
      * PendingCount is how many decisions the session and its background tasks wait on.
      */
-    pending_count?: number;
-    pinned?: boolean;
+    pending_count: number;
+    pinned: boolean;
+    revision: string;
+    set_revision: string;
     /**
      * Status is idle, running, requires_action, awaiting_requester or failed.
      */
-    status?: string;
+    status: string;
     updated_at?: string;
     /**
      * WorkspaceID is the workspace the session is bound to, set once by the first
@@ -2728,11 +2739,11 @@ export type StoreSession = {
      * Hidden marks a background task's transcript session; listings leave it out.
      */
     hidden?: boolean;
-    id?: string;
+    id: string;
     im_account_id?: string;
     im_kind?: string;
     im_place_id?: string;
-    name?: string;
+    name: string;
     /**
      * Origin remains im even after deleting the account. A detached session is read-only.
      */
@@ -2742,7 +2753,9 @@ export type StoreSession = {
      * inherits its parent's.
      */
     owner_id?: string;
-    pinned?: boolean;
+    pinned: boolean;
+    revision: string;
+    set_revision: string;
     updated_at?: string;
     /**
      * WorkspaceID is the workspace the session is bound to, set once by the first
@@ -7954,7 +7967,7 @@ export type ListSessionsData = {
          */
         limit?: number;
         /**
-         * Continue after this session id (the last of the previous page)
+         * Continue with the cursor for this query
          */
         before?: string;
         /**
@@ -8041,6 +8054,16 @@ export type CreateSessionResponse = CreateSessionResponses[keyof CreateSessionRe
 
 export type DeleteSessionData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+        /**
+         * Reviewed dependency set
+         */
+        'Expected-Set-Revision': string;
+    };
     path: {
         /**
          * Session ID
@@ -8053,13 +8076,25 @@ export type DeleteSessionData = {
 
 export type DeleteSessionErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -8120,6 +8155,12 @@ export type PatchSessionData = {
      * Fields to change
      */
     body: HandlerSessionPatchReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Session ID
@@ -8140,11 +8181,15 @@ export type PatchSessionErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * Conflict
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -8287,9 +8332,7 @@ export type BranchSessionResponses = {
     /**
      * OK
      */
-    200: {
-        [key: string]: string;
-    };
+    200: HandlerBranchResult;
 };
 
 export type BranchSessionResponse = BranchSessionResponses[keyof BranchSessionResponses];
@@ -8711,6 +8754,16 @@ export type SetSessionOwnerData = {
      * The new owner
      */
     body: HandlerSetOwnerRequest;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+        /**
+         * Reviewed dependency set
+         */
+        'Expected-Set-Revision': string;
+    };
     path: {
         /**
          * Session ID
@@ -8739,7 +8792,7 @@ export type SetSessionOwnerErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * a run or a background task is live on the session, or it is bound to a workspace the new owner does not own
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**

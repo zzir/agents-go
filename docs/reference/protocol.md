@@ -219,7 +219,13 @@ completed receipts. Synchronization is separate from the saved change.
 
 `POST /sessions` accepts an optional `agent_config_id` under the
 [agent access rules](#authorization). Use `PATCH /sessions/:id` to rename or
-pin. The first [run with a workspace](#runs--apiv1runs) binds the session
+pin. Supply the original `Expected-Revision` and send only changed fields
+(`name` or `pinned`, including `false`). To delete or transfer a tree, include
+`Expected-Set-Revision` from `set_revision` as well. Attaching or removing a
+task session invalidates confirmation. A stale confirmation returns `409`
+before any work is stopped. Refresh the tree and confirm again.
+
+The first [run with a workspace](#runs--apiv1runs) binds the session
 permanently. Start a new session to change workspaces.
 
 **Listing and search.** `GET /sessions` sorts by `updated_at` newest first,
@@ -228,7 +234,7 @@ breaking ties by ID. Filters apply before pagination, including pinned rows.
 | Parameter | Behavior |
 |---|---|
 | `limit` | Counts unpinned sessions. The first page includes all pinned sessions. Omit for the full list. |
-| `before` | Continue after this session ID. An inaccessible or out-of-filter cursor returns `404`. Restart pagination. |
+| `before` | Use the last unpinned row's `cursor` with the same filters, account and page size. Changed or inaccessible cursors return `404`. Restart pagination. |
 | `origin` | `chat` includes private forks. `im` includes detached transcripts. `all` or omitted includes both. |
 | `attention` | `true` limits the list to `requires_action` and `failed` sessions. Only `requires_action` contributes to the approval count. |
 | `q` | Case-insensitive match on title or readable first user message. Treats `%` and `_` literally. Ignores JSON keys, attachment URLs and later messages. |

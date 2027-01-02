@@ -336,7 +336,7 @@ func setScope[T any](c *gin.Context, s *store.CrudStore[T], kind string, scopeOf
 // the admin gate): bind the new owner, move the row through set, record it.
 func setOwner(c *gin.Context, set func(ctx context.Context, id, ownerID string) error) error {
 	var req SetOwnerRequest
-	if err := c.ShouldBindJSON(&req); err != nil || req.UserID == "" {
+	if err := decodeObject(c, &req, "user_id"); err != nil || req.UserID == "" {
 		return badRequest("user_id is required")
 	}
 	if err := set(c.Request.Context(), c.Param("id"), req.UserID); err != nil {

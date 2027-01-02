@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/server"
@@ -196,7 +197,7 @@ type approveAllResp struct {
 func (h *ApprovalHandler) ApproveAll(c *gin.Context) error {
 	server.SetAuditDetail(c, "approve-all")
 	var req ApproveAllRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, "run_id", "approval_id", "tool_call_ids"); err != nil || binding.Validator.ValidateStruct(req) != nil {
 		return badRequest("run_id, approval_id and a non-empty list of unique tool_call_ids are required")
 	}
 	runID, n, err := h.runner.ApproveAll(c.Request.Context(), c.Param("id"), bridge.ApprovalBatch(req), nil)

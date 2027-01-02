@@ -44,13 +44,20 @@ func (s *TaskStore) Create(ctx context.Context, t *Task) error {
 		return s.createIMTask(ctx, t)
 	}
 	// The generations are read and the row written in ONE statement.
-	if _, err := s.db.NewInsert().Model(t).
-		Value("parent_session_gen", genOf, t.ParentSessionID).
-		Value("child_session_gen", genOf, t.ChildSessionID).
-		Exec(ctx); err != nil {
-		return fmt.Errorf("creating task: %w", err)
-	}
-	return nil
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if t.ChildSessionID != "" {
+			if err := rotateSessionAncestors(ctx, tx, t.ParentSessionID, true); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.NewInsert().Model(t).
+			Value("parent_session_gen", genOf, t.ParentSessionID).
+			Value("child_session_gen", genOf, t.ChildSessionID).
+			Exec(ctx); err != nil {
+			return fmt.Errorf("creating task: %w", err)
+		}
+		return nil
+	})
 }
 
 // Get returns the task with the given id.
@@ -561,10 +568,23 @@ func (s *TaskStore) ReclaimWorking(ctx context.Context, id, runID string) (bool,
 
 // DeleteByID removes a task row: the unwind of a spawn whose run never started.
 func (s *TaskStore) DeleteByID(ctx context.Context, id string) error {
-	if _, err := s.db.NewDelete().Model((*Task)(nil)).Where("id = ?", id).Exec(ctx); err != nil {
-		return fmt.Errorf("deleting task %s: %w", id, err)
-	}
-	return nil
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		var task Task
+		err := tx.NewSelect().Model(&task).Where("id=?", id).Scan(ctx)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if task.ChildSessionID != "" {
+			if err := rotateSessionAncestors(ctx, tx, task.ParentSessionID, true); err != nil {
+				return err
+			}
+		}
+		_, err = tx.NewDelete().Model((*Task)(nil)).Where("id = ?", id).Exec(ctx)
+		return err
+	})
 }
 
 // FailOrphans fails every task left at "working" by a restart and records,

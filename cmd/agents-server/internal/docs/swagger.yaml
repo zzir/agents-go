@@ -666,6 +666,7 @@ components:
         - skills
       type: object
     handler.ApproveAllRequest:
+      additionalProperties: false
       properties:
         approval_id:
           type: string
@@ -1330,6 +1331,9 @@ components:
         total:
           description: Total is how many rows match the filter, for a pager.
           type: integer
+      required:
+        - items
+        - total
       type: object
     handler.TriggerView:
       properties:
@@ -1576,6 +1580,9 @@ components:
           type: integer
         run_id:
           type: string
+      required:
+        - approved
+        - run_id
       type: object
     handler.approveReq:
       properties:
@@ -1614,11 +1621,22 @@ components:
           type: string
       type: object
     handler.branchReq:
+      additionalProperties: false
       properties:
         entry_id:
           type: string
       required:
         - entry_id
+      type: object
+    handler.branchResult:
+      properties:
+        leaf:
+          type: string
+        previous_leaf:
+          type: string
+      required:
+        - leaf
+        - previous_leaf
       type: object
     handler.chatgptCompleteReq:
       properties:
@@ -1766,6 +1784,7 @@ components:
           type: boolean
       type: object
     handler.injectReq:
+      additionalProperties: false
       properties:
         input:
           type: string
@@ -1773,17 +1792,34 @@ components:
           type: string
         intent:
           description: Intent is local for a workbench run or slack to steer a public reply.
+          enum:
+            - local
+            - slack
           type: string
         queue:
           description: Queue is steer, next_turn or follow_up.
+          enum:
+            - steer
+            - next_turn
+            - follow_up
           type: string
+      required:
+        - input
+        - queue
       type: object
     handler.injectResp:
       properties:
         queue:
+          enum:
+            - steer
+            - next_turn
+            - follow_up
           type: string
         run_id:
           type: string
+      required:
+        - run_id
+        - queue
       type: object
     handler.loginReq:
       additionalProperties: false
@@ -2242,6 +2278,8 @@ components:
           type: string
         created_at:
           type: string
+        cursor:
+          type: string
         derived_from:
           type: string
         hidden:
@@ -2286,6 +2324,10 @@ components:
           type: integer
         pinned:
           type: boolean
+        revision:
+          type: string
+        set_revision:
+          type: string
         status:
           description: Status is idle, running, requires_action, awaiting_requester or failed.
           type: string
@@ -2296,8 +2338,19 @@ components:
             WorkspaceID is the workspace the session is bound to, set once by the first
             workspace-carrying run and never rewritten.
           type: string
+      required:
+        - id
+        - name
+        - pinned
+        - revision
+        - set_revision
+        - status
+        - pending_count
+        - pending
       type: object
     handler.sessionPatchReq:
+      additionalProperties: false
+      minProperties: 1
       properties:
         name:
           type: string
@@ -2309,6 +2362,8 @@ components:
         agent_config_id:
           type: string
         created_at:
+          type: string
+        cursor:
           type: string
         derived_from:
           type: string
@@ -2348,6 +2403,10 @@ components:
           type: integer
         pinned:
           type: boolean
+        revision:
+          type: string
+        set_revision:
+          type: string
         status:
           description: Status is idle, running, requires_action, awaiting_requester or failed.
           type: string
@@ -2358,6 +2417,14 @@ components:
             WorkspaceID is the workspace the session is bound to, set once by the first
             workspace-carrying run and never rewritten.
           type: string
+      required:
+        - id
+        - name
+        - pinned
+        - revision
+        - set_revision
+        - status
+        - pending_count
       type: object
     handler.setSettingReq:
       additionalProperties: false
@@ -4084,6 +4151,10 @@ components:
           type: string
         pinned:
           type: boolean
+        revision:
+          type: string
+        set_revision:
+          type: string
         updated_at:
           type: string
         workspace_id:
@@ -4091,6 +4162,12 @@ components:
             WorkspaceID is the workspace the session is bound to, set once by the first
             workspace-carrying run and never rewritten.
           type: string
+      required:
+        - id
+        - name
+        - pinned
+        - revision
+        - set_revision
       type: object
     store.SessionGroup:
       properties:
@@ -10011,7 +10088,7 @@ paths:
         - server
   /sessions:
     get:
-      description: Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (a session id from the previous page) continues after it. q matches the name, first user message, IM agent or place, case-insensitively. Without limit the whole list is returned.
+      description: Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (the last unpinned cursor for this query) continues after it. q matches the name, first user message, IM agent or place, case-insensitively. Without limit the whole list is returned.
       operationId: listSessions
       parameters:
         - description: Every owner's ordinary chat sessions, excluding IM and protected management chats (admin only)
@@ -10038,7 +10115,7 @@ paths:
           name: limit
           schema:
             type: integer
-        - description: Continue after this session id (the last of the previous page)
+        - description: Continue with the cursor for this query
           in: query
           name: before
           schema:
@@ -10148,21 +10225,51 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
+        - description: Reviewed dependency set
+          in: header
+          name: Expected-Set-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -10223,6 +10330,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -10251,6 +10364,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -10262,7 +10381,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Conflict
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -10398,9 +10517,7 @@ paths:
           content:
             application/json:
               schema:
-                additionalProperties:
-                  type: string
-                type: object
+                $ref: '#/components/schemas/handler.branchResult'
           description: OK
         "400":
           content:
@@ -10900,6 +11017,18 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
+        - description: Reviewed dependency set
+          in: header
+          name: Expected-Set-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -10941,7 +11070,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: a run or a background task is live on the session, or it is bound to a workspace the new owner does not own
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:

@@ -189,7 +189,7 @@ func scheduleReceipt(ctx context.Context, tx bun.Tx, p *IMOutbound, status, ts, 
 				return err
 			}
 			attached := place.AccountID == r.AccountID && place.ChannelID == p.ChannelID
-			session := tx.NewUpdate().Model((*Session)(nil)).Set("hidden=FALSE").Set("updated_at=?", time.Now().UTC()).Where("id=? AND gen=?", r.SessionID, r.SessionGen)
+			session := tx.NewUpdate().Model((*Session)(nil)).Set("edit_version=edit_version+1").Set("hidden=FALSE").Set("updated_at=?", time.Now().UTC()).Where("id=? AND gen=?", r.SessionID, r.SessionGen)
 			if attached {
 				conv := &IMConversation{ID: NewID(), SessionID: r.SessionID, SessionGen: r.SessionGen, PlaceID: r.PlaceID, ThreadTS: ts, SeenTS: ts}
 				if _, err := tx.NewInsert().Model(conv).Exec(ctx); err != nil {

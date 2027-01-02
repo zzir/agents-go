@@ -78,6 +78,9 @@ func BindManagement(ctx context.Context, db *bun.DB, sid, owner string, a *Agent
 		if err := lockRow(ctx, tx, &s, "id=?", sid); err != nil {
 			return err
 		}
+		if s.DeleteClaim != "" {
+			return ErrPrivateContext
+		}
 		uv, err := authority(ctx, tx, "user", owner)
 		if err != nil {
 			return err

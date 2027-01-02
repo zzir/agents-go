@@ -49,7 +49,7 @@ func withSnapshot(engine *gin.Engine, req *http.Request) *http.Request {
 	}
 	if w.Code == 200 && json.Unmarshal(w.Body.Bytes(), &row) == nil {
 		req.Header.Set("Expected-Revision", row.Revision)
-		if req.Method == http.MethodDelete && row.Set != "" {
+		if (req.Method == http.MethodDelete || strings.HasSuffix(req.URL.Path, "/owner") && strings.Contains(req.URL.Path, "/sessions/")) && row.Set != "" {
 			req.Header.Set("Expected-Set-Revision", row.Set)
 		}
 	}
@@ -84,4 +84,20 @@ func TestAgentReviewSurvivesOnlyOneWriter(t *testing.T) {
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "revision_conflict") {
 		t.Fatal(w.Code, w.Body)
 	}
+}
+
+func withSessionSnapshot(t *testing.T, e *gin.Engine, r *http.Request) *http.Request {
+	t.Helper()
+	w := serve(e, as(adminUser, "GET", "/api/v1/sessions?all=true", ""))
+	var list []sessionView
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range list {
+		if strings.Contains(r.URL.Path, row.ID) {
+			r.Header.Set("Expected-Revision", row.Revision)
+			r.Header.Set("Expected-Set-Revision", row.SetRevision)
+		}
+	}
+	return r
 }
