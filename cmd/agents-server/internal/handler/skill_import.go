@@ -96,6 +96,7 @@ func (h *SkillHandler) resolveImportTarget(c *gin.Context, repo, wantOwner strin
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		502		{object}	ErrorResponse	"fetch failed"
 //	@Security		BearerAuth
+//	@ID				importSkills
 //	@Router			/skill-imports [post]
 func (h *SkillHandler) Import(c *gin.Context) error {
 	var req skillImportReq

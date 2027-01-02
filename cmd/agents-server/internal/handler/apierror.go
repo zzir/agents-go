@@ -96,8 +96,8 @@ func classify(err error) *apiError {
 		return conflict(err.Error())
 	case errors.Is(err, store.ErrNotFound):
 		return errNotFound
-	case errors.Is(err, store.ErrRevisionConflict): // the client re-reads and retries
-		return conflict(err.Error())
+	case errors.Is(err, store.ErrRevisionConflict):
+		return &apiError{status: http.StatusConflict, code: protocol.CodeRevisionConflict, message: "The record changed. Review it again."}
 	case store.IsMalformedID(err):
 		return badRequest("malformed id")
 	}

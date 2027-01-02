@@ -1,11 +1,12 @@
+import type { HandlerSessionMemoryInfo } from '@/lib/api/types';
 import { useRef, useState, type ReactNode } from 'react';
 import { IconButton, Label, TreeView, useConfirm } from '@primer/react';
 import { ChevronRightIcon, FileDirectoryIcon, FileIcon, TrashIcon } from '@primer/octicons-react';
-import { api, type ApiSchemas, type MemoryScopeRef } from '@/lib/api';
+import { api, type MemoryScopeRef } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import './memory.css';
 
-export type MemoryFile = Required<ApiSchemas['handler.SessionMemoryInfo']>;
+export type MemoryFile = Required<HandlerSessionMemoryInfo>;
 export const INDEX = 'MEMORY.md';
 
 export function formatBytes(bytes: number) {

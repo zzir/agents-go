@@ -26,8 +26,8 @@ afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMEN
 describe('composerGate', () => {
   it('offers setup when an admin can only inspect the listed agents', async () => {
     const agents = [
-      { id: 'other', scope: 'private', owner_id: 'member' },
-      { id: 'decision', scope: 'global', behavior: { purpose: 'decision' } },
+      { skills: [], name: 'Example', id: 'other', scope: 'private', owner_id: 'member' },
+      { skills: [], name: 'Example', id: 'decision', scope: 'global', behavior: { purpose: 'decision' } },
     ];
     const list = vi.spyOn(api.agents, 'list').mockResolvedValue(agents);
     function Gate() {
@@ -39,7 +39,7 @@ describe('composerGate', () => {
     try {
       await act(async () => root.render(<Gate />));
       expect(host.textContent).toBe('none');
-      for (const agent of [{ id: 'mine', owner_id: 'me' }, { id: 'shared', scope: 'global' }]) {
+      for (const agent of [{ skills: [], name: 'Example', id: 'mine', owner_id: 'me' }, { skills: [], name: 'Example', id: 'shared', scope: 'global' }]) {
         list.mockResolvedValue([...agents, agent]);
         await act(async () => invalidate('agents'));
         expect(host.textContent).toBe('ready');

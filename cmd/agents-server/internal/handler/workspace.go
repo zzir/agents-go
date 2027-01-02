@@ -147,6 +147,7 @@ func (h *WorkspaceHandler) manage(c *gin.Context) (*store.Workspace, error) {
 //	@Success		200	{array}		store.Workspace
 //	@Failure		403	{object}	ErrorResponse	"all=true by a member"
 //	@Security		BearerAuth
+//	@ID				listWorkspaces
 //	@Router			/workspaces [get]
 func (h *WorkspaceHandler) List(c *gin.Context) error {
 	ownerID, admin, err := callerScope(c)
@@ -219,6 +220,7 @@ type workspaceReq struct {
 //	@Failure	400			{object}	ErrorResponse
 //	@Failure	409			{object}	ErrorResponse	"name already in use on this sandbox"
 //	@Security	BearerAuth
+//	@ID			createWorkspace
 //	@Router		/workspaces [post]
 func (h *WorkspaceHandler) Create(c *gin.Context) error {
 	ownerID, admin, err := callerScope(c)
@@ -259,6 +261,7 @@ func (h *WorkspaceHandler) Create(c *gin.Context) error {
 //	@Success		200	{object}	workspaceDetail
 //	@Failure		404	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				getWorkspace
 //	@Router			/workspaces/{id} [get]
 func (h *WorkspaceHandler) Get(c *gin.Context) error {
 	p, err := h.own(c)
@@ -287,6 +290,7 @@ func (h *WorkspaceHandler) Get(c *gin.Context) error {
 //	@Failure		404			{object}	ErrorResponse
 //	@Failure		409			{object}	ErrorResponse	"name already in use, or the workspace changed concurrently — re-read and retry"
 //	@Security		BearerAuth
+//	@ID				replaceWorkspace
 //	@Router			/workspaces/{id} [put]
 func (h *WorkspaceHandler) Update(c *gin.Context) error {
 	var req workspaceReq
@@ -366,6 +370,7 @@ type rebuildReq struct {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		502		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				rebuildWorkspaceContainer
 //	@Router			/workspaces/{id}/sandbox/rebuild [post]
 func (h *WorkspaceHandler) RebuildContainer(c *gin.Context) error {
 	var req rebuildReq
@@ -441,6 +446,7 @@ type sandboxStopResp struct {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	502	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getWorkspaceSandboxStatus
 //	@Router		/workspaces/{id}/sandbox [get]
 func (h *WorkspaceHandler) SandboxStatus(c *gin.Context) error {
 	spec, err := h.spec(c)
@@ -473,6 +479,7 @@ type workspaceHostResp struct {
 //	@Failure		409	{object}	ErrorResponse	"ports not public, or no sandbox to address"
 //	@Failure		502	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				getWorkspaceSandboxHost
 //	@Router			/workspaces/{id}/host [get]
 func (h *WorkspaceHandler) SandboxHost(c *gin.Context) error {
 	spec, err := h.ownSpec(c)
@@ -511,6 +518,7 @@ func (h *WorkspaceHandler) SandboxHost(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		502	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				startWorkspaceSandbox
 //	@Router			/workspaces/{id}/sandbox/start [post]
 func (h *WorkspaceHandler) SandboxStart(c *gin.Context) error {
 	spec, err := h.spec(c)
@@ -535,6 +543,7 @@ func (h *WorkspaceHandler) SandboxStart(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		502	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				stopWorkspaceSandbox
 //	@Router			/workspaces/{id}/sandbox/stop [post]
 func (h *WorkspaceHandler) SandboxStop(c *gin.Context) error {
 	spec, err := h.spec(c)
@@ -564,6 +573,7 @@ func (h *WorkspaceHandler) SandboxStop(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		502	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				exportWorkspace
 //	@Router			/workspaces/{id}/export [get]
 func (h *WorkspaceHandler) Export(c *gin.Context) error {
 	// Owner only, unlike the lifecycle routes.
@@ -644,6 +654,7 @@ func (h *WorkspaceHandler) specFrom(c *gin.Context, resolve func(*gin.Context) (
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		409	{object}	ErrorResponse	"sessions still bound"
 //	@Security		BearerAuth
+//	@ID				deleteWorkspace
 //	@Router			/workspaces/{id} [delete]
 func (h *WorkspaceHandler) Delete(c *gin.Context) error {
 	p, err := h.manage(c) // a foreign workspace reads as absent

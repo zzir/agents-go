@@ -223,6 +223,13 @@ Tables are created automatically on startup:
 
 ## Upgrades and rollback
 
+The reviewed-write schema changes the workbench tables. Back up the prior
+database and its credential key. Stage the server and embedded UI together
+on a **fresh** database. An incompatible schema fails startup. Keep the
+old database intact and stop its writers before switching traffic. To
+roll back, stop the new instance and restore the previous binary, database
+and key together. Writes made after cutover require separate reconciliation.
+
 Back up the database before upgrading. Startup checks the schema and
 leaves agent settings unchanged. Before starting, replace wildcard approvals
 with `approval_mode: "always"`, store guardrail names as a JSON array and

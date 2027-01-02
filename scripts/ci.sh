@@ -58,14 +58,13 @@ check_output() {
 check_openapi() (
   step "OpenAPI spec up to date"
   cd cmd/agents-server
-  check_output internal/docs/swagger.yaml go tool swag init --v3.1 -g main.go \
-    --parseDependency --parseInternal -o internal/docs --outputTypes yaml --quiet
+  check_output internal/docs/swagger.yaml make openapi-generate
 )
 
 check_types() (
   step "Frontend API types up to date"
   cd cmd/agents-server/internal/web/frontend
-  check_output src/lib/apiTypes.gen.ts npm run --silent gen:api
+  npm run --silent gen:api -- --check
 )
 
 start_postgres() {

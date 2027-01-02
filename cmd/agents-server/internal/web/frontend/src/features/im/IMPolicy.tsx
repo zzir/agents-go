@@ -1,14 +1,15 @@
+import type { HandlerImAccount, HandlerImIntervention, StoreImSitePolicy, StoreImSuspension } from '@/lib/api/types';
 import { useState } from 'react';
 import { Button, Checkbox, FormControl, TextInput, useConfirm } from '@primer/react';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { invalidate, useApi } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
 
-type Policy = ApiSchemas['store.IMSitePolicy'];
-type Control = ApiSchemas['handler.IMIntervention'];
+type Policy = StoreImSitePolicy;
+type Control = HandlerImIntervention;
 
 export function IMPolicy({ policy, accounts, holds }: {
-  policy: Policy; accounts: ApiSchemas['handler.IMAccount'][]; holds: ApiSchemas['store.IMSuspension'][];
+  policy: Policy; accounts: HandlerImAccount[]; holds: StoreImSuspension[];
 }) {
   const [open, setOpen] = useState(false);
   const [teams, setTeams] = useState(policy.teams?.join(', ') || '');

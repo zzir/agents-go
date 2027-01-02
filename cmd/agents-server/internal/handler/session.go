@@ -145,6 +145,7 @@ func newSessionView(sess store.Session, st bridge.SessionState) sessionView {
 //	@Failure		404			{object}	ErrorResponse	"before names no visible session in this origin"
 //	@Failure		500			{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listSessions
 //	@Router			/sessions [get]
 func (h *SessionHandler) List(c *gin.Context) error {
 	u, _ := server.CurrentUser(c)
@@ -222,6 +223,7 @@ type sessionCreateReq struct {
 //	@Failure	403		{object}	ErrorResponse	"an admin binding a member's private agent"
 //	@Failure	500		{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			createSession
 //	@Router		/sessions [post]
 func (h *SessionHandler) Create(c *gin.Context) error {
 	var req sessionCreateReq
@@ -274,6 +276,7 @@ func (h *SessionHandler) Create(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getSession
 //	@Router		/sessions/{id} [get]
 func (h *SessionHandler) Get(c *gin.Context) error {
 	sess, err := gatedSession(c, h.Sessions)
@@ -320,6 +323,7 @@ type sessionPatchReq struct {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				patchSession
 //	@Router			/sessions/{id} [patch]
 func (h *SessionHandler) Patch(c *gin.Context) error {
 	var req sessionPatchReq
@@ -378,6 +382,7 @@ func (h *SessionHandler) Patch(c *gin.Context) error {
 //	@Failure	404		{object}	ErrorResponse
 //	@Failure	409		{object}	ErrorResponse	"a run or a background task is live on the session, or it is bound to a workspace the new owner does not own"
 //	@Security	BearerAuth
+//	@ID			setSessionOwner
 //	@Router		/sessions/{id}/owner [put]
 func (h *SessionHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, userID string) error {
@@ -438,6 +443,7 @@ type SetOwnerRequest struct {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			deleteSession
 //	@Router		/sessions/{id} [delete]
 func (h *SessionHandler) Delete(c *gin.Context) error {
 	id := c.Param("id")
@@ -479,6 +485,12 @@ func (h *SessionHandler) Delete(c *gin.Context) error {
 	return nil
 }
 
+type forkReq struct {
+	MessageID *string `json:"message_id"`
+	Exclusive bool    `json:"exclusive"`
+	Label     string  `json:"label"`
+}
+
 // Fork creates a new session by copying the source's entries up to message_id.
 //
 //	@Summary		Fork session
@@ -487,12 +499,13 @@ func (h *SessionHandler) Delete(c *gin.Context) error {
 //	@Accept			json
 //	@Produce		json
 //	@Param			id		path		string	true	"Source session ID"
-//	@Param			fork	body		object	false	"{message_id?: string, exclusive?: bool, label?: string}"
+//	@Param			fork	body		forkReq	false	"{message_id?: string, exclusive?: bool, label?: string}"
 //	@Success		201		{object}	store.Session
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				forkSession
 //	@Router			/sessions/{id}/fork [post]
 func (h *SessionHandler) Fork(c *gin.Context) error {
 	srcID := c.Param("id")
@@ -503,11 +516,7 @@ func (h *SessionHandler) Fork(c *gin.Context) error {
 		return err
 	}
 
-	var req struct {
-		MessageID *string `json:"message_id"`
-		Exclusive bool    `json:"exclusive"`
-		Label     string  `json:"label"`
-	}
+	var req forkReq
 	// An empty body means "fork everything".
 	if err := bindOptional(c, &req); err != nil {
 		return err
@@ -567,6 +576,7 @@ func (h *SessionHandler) Fork(c *gin.Context) error {
 //	@Success		200	{array}		store.EntryView
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listSessionMessages
 //	@Router			/sessions/{id}/messages [get]
 func (h *SessionHandler) Messages(c *gin.Context) error {
 	ctx := c.Request.Context()
@@ -598,6 +608,7 @@ func (h *SessionHandler) Messages(c *gin.Context) error {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				getSessionMessagePage
 //	@Router			/sessions/{id}/messages/page [get]
 func (h *SessionHandler) MessagePage(c *gin.Context) error {
 	limit, err := strconv.Atoi(c.DefaultQuery("limit", "100"))
@@ -652,6 +663,7 @@ func (h *SessionHandler) messageURLs(ctx context.Context, entries []store.EntryV
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				getSessionContext
 //	@Router			/sessions/{id}/context [get]
 func (h *SessionHandler) Context(c *gin.Context) error {
 	ctx := c.Request.Context()
@@ -717,6 +729,7 @@ type CompactResponse struct {
 //	@Failure		409	{object}	ErrorResponse	"session already has an active run"
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				compactSession
 //	@Router			/sessions/{id}/compact [post]
 func (h *SessionHandler) Compact(c *gin.Context) error {
 	compacted, before, after, err := h.Actions.CompactSession(c.Request.Context(), c.Param("id"))
@@ -748,6 +761,7 @@ type branchReq struct {
 //	@Failure		409		{object}	ErrorResponse	"a run or a background task is live on the session"
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				branchSession
 //	@Router			/sessions/{id}/branch [post]
 func (h *SessionHandler) Branch(c *gin.Context) error {
 	if sess, err := gatedSession(c, h.Sessions); err != nil {
@@ -808,6 +822,20 @@ func branchName(name, label string) string {
 	return store.ClipRunes(base, maxNameLen-len([]rune(suffix))) + suffix
 }
 
+// RefreshSummary creates a fresh result for the caller.
+//
+//	@Summary	Generate session summary
+//	@Tags		sessions
+//	@Produce	json
+//	@Param		id	path		string	true	"Session ID"
+//	@Success	200	{object}	bridge.SummaryView
+//	@Security	BearerAuth
+//	@ID			refreshSessionSummary
+//	@Router		/sessions/{id}/summary [post]
+func (h *SessionHandler) RefreshSummary(c *gin.Context) error {
+	return h.Summary(c)
+}
+
 // Summary reads or refreshes the display summary for a personal session.
 //
 //	@Summary	Session summary
@@ -816,8 +844,8 @@ func branchName(name, label string) string {
 //	@Param		id	path		string	true	"Session ID"
 //	@Success	200	{object}	bridge.SummaryView
 //	@Security	BearerAuth
+//	@ID			getSessionSummary
 //	@Router		/sessions/{id}/summary [get]
-//	@Router		/sessions/{id}/summary [post]
 func (h *SessionHandler) Summary(c *gin.Context) error {
 	c.Header("Cache-Control", "no-store")
 	u, _ := server.CurrentUser(c)
@@ -856,17 +884,31 @@ func systemTaskError(err error) error {
 	}
 }
 
-// Notes reads or generates a single proposed session memory change.
+// GenerateNotes creates a fresh result for the caller.
 //
-//	@Summary	Session memory proposal
+//	@Summary	Generate session memory proposal
 //	@Tags		sessions
 //	@Produce	json
 //	@Param		id		path		string	true	"Session ID"
 //	@Param		scope	query		string	false	"POST destination (default session)"	Enums(session,user)
 //	@Success	200		{object}	bridge.NoteReview
 //	@Security	BearerAuth
-//	@Router		/sessions/{id}/memory-proposal [get]
+//	@ID			generateSessionMemoryProposal
 //	@Router		/sessions/{id}/memory-proposal [post]
+func (h *SessionHandler) GenerateNotes(c *gin.Context) error {
+	return h.Notes(c)
+}
+
+// Notes reads or generates a single proposed session memory change.
+//
+//	@Summary	Session memory proposal
+//	@Tags		sessions
+//	@Produce	json
+//	@Param		id	path		string	true	"Session ID"
+//	@Success	200	{object}	bridge.NoteReview
+//	@Security	BearerAuth
+//	@ID			getSessionMemoryProposal
+//	@Router		/sessions/{id}/memory-proposal [get]
 func (h *SessionHandler) Notes(c *gin.Context) error {
 	c.Header("Cache-Control", "no-store")
 	u, _ := server.CurrentUser(c)
@@ -901,6 +943,7 @@ type noteDecision struct {
 //	@Param		decision	body	noteDecision	true	"Approve or discard the proposal"
 //	@Success	204
 //	@Security	BearerAuth
+//	@ID			decideSessionMemoryProposal
 //	@Router		/sessions/{id}/memory-proposal/{proposal}/decision [post]
 func (h *SessionHandler) DecideNotes(c *gin.Context) error {
 	var req noteDecision

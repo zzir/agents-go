@@ -1,3 +1,4 @@
+import type { HandlerMemoryFile, HandlerMemoryScope } from '@/lib/api/types';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActionList, Breadcrumbs, Button, Flash, Label, PageHeader, Stack, TextInput, Textarea, TreeView, useConfirm } from '@primer/react';
 import { ChevronLeftIcon, CodeIcon, EyeIcon, FileIcon, PencilIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
@@ -9,7 +10,7 @@ import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { SplitButton } from '@/components/SplitButton';
 import { UnsavedForm } from '@/components/UnsavedForm';
-import { api, type ApiSchemas, type MemoryScopeRef } from '@/lib/api';
+import { api, type MemoryScopeRef } from '@/lib/api';
 import { slackPlace } from '@/lib/im';
 import { useApi } from '@/lib/hooks';
 import { useAsyncMarkdown } from '@/lib/markdown';
@@ -17,8 +18,8 @@ import { fc } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
 import { formatBytes, INDEX, MemoryFileItems, useDeleteMemory, type MemoryFile } from './MemoryTree';
 
-type Scope = ApiSchemas['handler.MemoryScope'];
-type Document = ApiSchemas['handler.MemoryFile'];
+type Scope = HandlerMemoryScope;
+type Document = HandlerMemoryFile;
 
 function Editor({ scope, initial, onSaved, onCancel }: {
   scope: MemoryScopeRef;

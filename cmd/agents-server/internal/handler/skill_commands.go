@@ -35,6 +35,7 @@ func (h *PlaygroundHandler) runnableAgent(c *gin.Context) (*store.AgentConfig, e
 //	@Failure	403	{object}	ErrorResponse
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listAgentSkills
 //	@Router		/agents/{id}/skills [get]
 func (h *PlaygroundHandler) AgentSkills(c *gin.Context) error {
 	ac, err := h.runnableAgent(c)
@@ -79,6 +80,7 @@ type skillDraft struct {
 //	@Failure	409		{object}	ErrorResponse
 //	@Failure	503		{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			draftSkill
 //	@Router		/agents/{id}/skills/draft [post]
 func (h *PlaygroundHandler) DraftSkill(c *gin.Context) error {
 	ac, err := h.runnableAgent(c)

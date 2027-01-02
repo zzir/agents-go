@@ -16,14 +16,18 @@ TAGS     := nomsgpack,validator_novalidatefn
 
 PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
 
-.PHONY: all build frontend dev run clean test release openapi settings-doc
+.PHONY: all build frontend dev run clean test release openapi openapi-generate settings-doc
 
 all: build
 
 # Regenerate the OpenAPI 3.1 spec (internal/docs/swagger.yaml) from swag annotations.
 openapi:
 	go tool swag fmt -g main.go -d .,internal/handler
-	go tool swag init --v3.1 -g main.go --parseDependency --parseInternal -o internal/docs --outputTypes yaml
+	$(MAKE) openapi-generate
+
+openapi-generate:
+	go tool swag init --v3.1 -g main.go --parseDependency --parseInternal -o internal/docs --outputTypes yaml --quiet
+	go run ./internal/cmd/openapi
 
 # Regenerate the runtime-settings table of docs/reference/configuration.md from the registry.
 settings-doc:

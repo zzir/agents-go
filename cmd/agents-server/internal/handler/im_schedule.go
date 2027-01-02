@@ -84,6 +84,7 @@ func (h *IMScheduleHandler) view(t *store.IMSchedule) IMScheduleView {
 //	@Success	200	{array}		IMScheduleView
 //	@Failure	403	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listImSchedules
 //	@Router		/triggers/im [get]
 func (h *IMScheduleHandler) List(c *gin.Context) error {
 	u, ok := server.CurrentUser(c)
@@ -112,6 +113,7 @@ func (h *IMScheduleHandler) List(c *gin.Context) error {
 //	@Success	200		{object}	IMScheduleView
 //	@Failure	403,404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getImSchedule
 //	@Router		/triggers/im/{id} [get]
 func (h *IMScheduleHandler) Get(c *gin.Context) error {
 	t, err := h.owned(c)
@@ -132,6 +134,7 @@ func (h *IMScheduleHandler) Get(c *gin.Context) error {
 //	@Success	201					{object}	IMScheduleView
 //	@Failure	400,403,404,409,503	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			createImSchedule
 //	@Router		/triggers/im [post]
 func (h *IMScheduleHandler) Create(c *gin.Context) error { return h.save(c, nil) }
 
@@ -146,6 +149,7 @@ func (h *IMScheduleHandler) Create(c *gin.Context) error { return h.save(c, nil)
 //	@Success	200					{object}	IMScheduleView
 //	@Failure	400,403,404,409,503	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			replaceImSchedule
 //	@Router		/triggers/im/{id} [put]
 func (h *IMScheduleHandler) Update(c *gin.Context) error {
 	t, err := h.owned(c)
@@ -343,6 +347,7 @@ func validateFollowupTime(at time.Time, zone string, now time.Time) error {
 //	@Success	204
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			deleteImSchedule
 //	@Router		/triggers/im/{id} [delete]
 func (h *IMScheduleHandler) Delete(c *gin.Context) error {
 	t, err := h.owned(c)
@@ -376,6 +381,7 @@ func (h *IMScheduleHandler) Delete(c *gin.Context) error {
 //	@Success	200				{object}	store.IMScheduleRun
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			fireImSchedule
 //	@Router		/triggers/im/{id}/fire [post]
 func (h *IMScheduleHandler) Fire(c *gin.Context) error {
 	t, err := h.owned(c)
@@ -412,6 +418,7 @@ func (h *IMScheduleHandler) Fire(c *gin.Context) error {
 //	@Success	200			{array}		store.IMScheduleRun
 //	@Failure	400,403,404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listImScheduleRuns
 //	@Router		/triggers/im/{id}/runs [get]
 func (h *IMScheduleHandler) Runs(c *gin.Context) error {
 	t, err := h.owned(c)

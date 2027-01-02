@@ -1,5 +1,5 @@
+import type { StoreProvider } from '@/lib/api/types';
 import { canReference } from './access';
-import type { ApiSchemas } from './api';
 
 // Display metadata for the provider backends the server registers: GET /provider-types
 // serves the machine facts (types, auth modes, unsupported features), this table the
@@ -62,7 +62,7 @@ export function providerMeta(value: string | undefined): ProviderMeta | undefine
   return PROVIDERS.find(p => p.type === (value || 'openai'));
 }
 
-type Provider = ApiSchemas['store.Provider'];
+type Provider = StoreProvider;
 
 // A new private chat agent needs a supported backend and a usable credential.
 export function readyForChat(p: Provider, meId?: string) {

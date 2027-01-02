@@ -35,6 +35,7 @@ REST errors use `{"error": {"code": …, "message": …}}`. Branch on the stable
 | `forbidden` | 403 | Insufficient permissions |
 | `not_found` | 404 | Missing or hidden resource |
 | `conflict` | 409 | Current state prevents the operation |
+| `revision_conflict` | 409 | The reviewed snapshot expired. Read again and review before submitting another change. |
 | `rate_limited` | 429 | IP rate limit exceeded for this endpoint |
 | `internal` | 500 | Unexpected error. Details stay in server logs. |
 | `upstream` | 502 | Provider, MCP server, sandbox host or Git failure |

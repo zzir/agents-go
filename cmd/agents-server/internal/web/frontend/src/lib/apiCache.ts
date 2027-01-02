@@ -15,6 +15,11 @@ type CacheListener = (ev: CacheEvent) => void;
 const cache = new Map<string, CacheEntry>();
 const listeners = new Map<string, Set<CacheListener>>();
 
+// Detach inflight work without asking old components to refetch.
+export function clearResponses(): void {
+  cache.clear();
+}
+
 export function getCached(key: string): CacheEntry | undefined {
   return cache.get(key);
 }

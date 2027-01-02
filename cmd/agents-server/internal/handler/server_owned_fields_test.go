@@ -36,6 +36,12 @@ func TestCreateIgnoresClientIDAndCreatedAt(t *testing.T) {
 		"/workflows":  `{` + claimed + `,"name":"w","description":"d","steps":[{"agent_config_id":"` + stepAgent.ID + `","prompt":"p"}]}`,
 	} {
 		w := doJSON(t, engine, http.MethodPost, path, body)
+		if path == "/workflows" {
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("accepted server fields: %d", w.Code)
+			}
+			continue
+		}
 		if w.Code != http.StatusCreated {
 			t.Fatalf("POST %s: got %d: %s", path, w.Code, w.Body.String())
 		}

@@ -99,6 +99,7 @@ type playgroundResp struct {
 //	@Failure		403		{object}	ErrorResponse	"an admin on a member's private agent"
 //	@Failure		502		{object}	ErrorResponse	"model call failed"
 //	@Security		BearerAuth
+//	@ID				generatePlayground
 //	@Router			/playground/generate [post]
 func (h *PlaygroundHandler) Generate(c *gin.Context) error {
 	var req playgroundReq
@@ -321,6 +322,7 @@ func (h *PlaygroundHandler) generateStream(c *gin.Context, model agents.Model, m
 //	@Failure		403	{object}	ErrorResponse	"an admin on a member's private agent"
 //	@Failure		404	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listAgentTools
 //	@Router			/agents/{id}/tools [get]
 func (h *PlaygroundHandler) AgentTools(c *gin.Context) error {
 	if _, err := h.runnableAgent(c); err != nil {

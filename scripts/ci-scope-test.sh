@@ -22,7 +22,7 @@ internal=cmd/agents-server/internal
 web=$internal/web/frontend
 check_scope "" AGENTS.md docs/tutorial/workbench.md README.md
 check_scope "server" docs/reference/configuration.md
-check_scope "frontend" "$web/src/app.tsx" "$web/src/lib/apiTypes.gen.ts" docs/README.md
+check_scope "frontend" "$web/src/app.tsx" "$web/src/generated/api/sdk.gen.ts" docs/README.md
 check_scope "frontend" "$web/src/a file"$'\n'"with whitespace.ts"
 check_scope "server" "$internal/handler/provider.go" "$internal/docs/swagger.yaml"
 check_scope "server postgres" "$internal/store/models.go"

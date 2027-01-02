@@ -60,6 +60,7 @@ type attachmentConfigResp struct {
 //	@Produce		json
 //	@Success		200	{object}	attachmentConfigResp
 //	@Security		BearerAuth
+//	@ID				getAttachmentConfig
 //	@Router			/attachments/config [get]
 func (h *AttachmentHandler) Config(c *gin.Context) error {
 	c.JSON(http.StatusOK, attachmentConfigResp{
@@ -107,6 +108,7 @@ func (h *AttachmentHandler) resp(ctx context.Context, a *store.Attachment) attac
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		503		{object}	ErrorResponse	"attachment storage not configured"
 //	@Security		BearerAuth
+//	@ID				uploadAttachment
 //	@Router			/attachments [post]
 func (h *AttachmentHandler) Upload(c *gin.Context) error {
 	u, ok := server.CurrentUser(c)
@@ -184,6 +186,7 @@ func (h *AttachmentHandler) Upload(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		409	{object}	ErrorResponse	"already sent with a message"
 //	@Security		BearerAuth
+//	@ID				deleteAttachment
 //	@Router			/attachments/{id} [delete]
 func (h *AttachmentHandler) Delete(c *gin.Context) error {
 	u, ok := server.CurrentUser(c)
@@ -287,6 +290,7 @@ func (req storageReq) isStorageClear() bool {
 //	@Success		200		{object}	attachmentConfigResp
 //	@Failure		400		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				saveStorage
 //	@Router			/attachments/storage [put]
 func (h *AttachmentHandler) SaveStorage(c *gin.Context) error {
 	var req storageReq
@@ -331,6 +335,8 @@ func (h *AttachmentHandler) SaveStorage(c *gin.Context) error {
 //	@Success		204	"bucket verified"
 //	@Failure		400	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				testStorage
+//	@Param			storage	body	storageReq	true	"Complete storage settings to test"
 //	@Router			/attachments/storage/test [post]
 func (h *AttachmentHandler) TestStorage(c *gin.Context) error {
 	var req storageReq

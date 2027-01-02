@@ -1,3 +1,4 @@
+import type { HandlerMcpConnectionInfo, StoreHttpMcpConfig } from '@/lib/api/types';
 import { useState, useEffect, useCallback } from 'react';
 import { Button, TextInput, Label, Link, Select, Stack, ToggleSwitch, useConfirm } from '@primer/react';
 import { SecretInput } from '@/components/SecretInput';
@@ -15,7 +16,7 @@ import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow } from '@/lib/a
 import { useMe } from '@/lib/me';
 import { OverflowText } from '@/components/OverflowText';
 import { ResourceRow } from '@/components/ResourceRow';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { BADGE } from '@/lib/badges';
 import { usePanelSearch } from '@/lib/panelSearch';
 import { useCrud } from '@/lib/hooks';
@@ -46,7 +47,7 @@ const PROTOCOL_VERSIONS = [
   { value: '2024-11-05', label: '2024-11-05' },
 ] as const;
 
-type McpServerConfig = ApiSchemas['store.HTTPMcpConfig'];
+type McpServerConfig = StoreHttpMcpConfig;
 
 // Lifecycle status derived by the backend — the panel renders it verbatim and
 // keeps no state model of its own (POST /connect + polling move it along).
@@ -57,7 +58,7 @@ interface McpServer {
   name: string;
   enabled: boolean;
   status: McpStatus;
-  connection?: ApiSchemas['handler.mcpConnectionInfo'];
+  connection?: HandlerMcpConnectionInfo;
   has_oauth_token?: boolean;
   config?: McpServerConfig;
   scope?: string;

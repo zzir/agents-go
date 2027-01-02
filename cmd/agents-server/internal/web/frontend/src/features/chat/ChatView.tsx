@@ -1,9 +1,10 @@
+import type { StoreAgentConfig } from '@/lib/api/types';
 import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import './chat.css';
 import { useState, useEffect, useCallback, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
 import { ActionMenu, ActionList, Button, Link } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { toolPolicy } from '@/features/agents/toolPolicy';
 import { CHECK_ICON } from '@/lib/markdownShared';
 import { rowKeys, type TimelineEntry } from '@/lib/timeline';
@@ -54,7 +55,7 @@ import { toast } from '@/lib/toast';
 // the list row was.
 export type InspectorPanel = null | { kind: 'trace' } | { kind: 'run'; runId: string } | { kind: 'tasks' } | { kind: 'task'; taskId: string } | { kind: 'context' };
 
-type AgentConfig = ApiSchemas['store.AgentConfig'] & { id: string; name: string };
+type AgentConfig = StoreAgentConfig & { id: string; name: string };
 
 // Restartable jump-target flash, shared by trace reverse-navigation and the
 // TOC rail.

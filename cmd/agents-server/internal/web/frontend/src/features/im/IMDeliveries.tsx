@@ -1,8 +1,9 @@
+import type { HandlerImAccount, StoreImOutbound } from '@/lib/api/types';
 import { useState } from 'react';
 import { Button, TextInput, useConfirm } from '@primer/react';
 import { FileIcon, MailIcon } from '@primer/octicons-react';
 import { formatBytes } from '@/features/memory/MemoryTree';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useApi, invalidate } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
 import { toast } from '@/lib/toast';
@@ -17,8 +18,8 @@ import { IMRecord } from './IMRecord';
 import { IMRunStatus } from './IMRunStatus';
 import { Loading } from '@/components/Loading';
 
-type Delivery = ApiSchemas['store.IMOutbound'];
-type Account = ApiSchemas['handler.IMAccount'];
+type Delivery = StoreImOutbound;
+type Account = HandlerImAccount;
 
 function needsReview(m: Delivery) {
   return m.status === 'unknown' || m.status === 'failed';

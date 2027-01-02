@@ -1,3 +1,4 @@
+import type { HandlerImAccount, StoreAgentConfig } from '@/lib/api/types';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActionList, Button, Label, Link, PageHeader, Select, useConfirm } from '@primer/react';
 import { DependabotIcon, SearchIcon } from '@primer/octicons-react';
@@ -12,7 +13,7 @@ import { RefreshButton } from '@/components/RefreshButton';
 import { ListToolbar } from '@/components/ListToolbar';
 import { Paged } from '@/components/Paged';
 import { canDeleteRow, canDemoteRow, canEditRow } from '@/lib/access';
-import { api, type ApiSchemas, type IMDefinition } from '@/lib/api';
+import { api, type IMDefinition } from '@/lib/api';
 import { invalidate, PAGE_SIZE, usePage } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
 import { scopeFlipPrompt } from '@/lib/scopeFlipPrompt';
@@ -27,8 +28,8 @@ import { RowMenu } from '@/components/ListTable';
 import { IMStatusLabel } from './IMControls';
 import './imAgents.css';
 
-type Agent = ApiSchemas['store.AgentConfig'];
-type Account = ApiSchemas['handler.IMAccount'];
+type Agent = StoreAgentConfig;
+type Account = HandlerImAccount;
 type Editor =
   | { action: 'view' | 'edit' | 'duplicate' | 'use'; source: IMDefinition; back?: Account }
   | { action: 'new' }

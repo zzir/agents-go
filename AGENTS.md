@@ -141,7 +141,7 @@ when a change spans handlers, panels or users.
 - **REST.** Edit handler annotations and model comments, then run
   `make openapi` and `(cd internal/web/frontend && npm run gen:api)` in that
   order. Commit both `internal/docs/swagger.yaml` and
-  `internal/web/frontend/src/lib/apiTypes.gen.ts` when changed. Store field
+  `internal/web/frontend/src/generated/api/` when changed. Store field
   comments and handler `@Description` lines are public API text. Keep internal
   decision references out of them.
 - **WebSocket.** Update `internal/protocol/messages.go` and

@@ -207,6 +207,7 @@ cmd/agents-server/
 │   ├── attachments/            image attachments: the S3 client (SigV4, three operations) and the upload reaper
 │   ├── settings/               the settings registry and the typed reader
 │   ├── logging/                structured logging + context propagation
+│   ├── cmd/openapi/            finish media, security and schema constraints after swag
 │   ├── docs/                   generated OpenAPI 3.1 document, swagger.yaml (make openapi)
 │   ├── store/                  data layer (bun ORM; SQLite or PostgreSQL; the tables are listed under Database in docs/howto/workbench-deploy.md)
 │   ├── protocol/               wire types — WS messages, REST error envelope, the audit record

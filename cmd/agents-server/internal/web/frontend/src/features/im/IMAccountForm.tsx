@@ -1,3 +1,4 @@
+import type { HandlerImAccount, HandlerImManifestRequest, HandlerMcpToolInfo, StoreAgentConfig } from '@/lib/api/types';
 import { useId, useState } from 'react';
 import { Button, Checkbox, CounterLabel, Dialog, type DialogButtonProps, Flash, FormControl, Heading, Label, Select, Stack, Textarea, TextInput } from '@primer/react';
 import { CheckIcon, CopyIcon, FileCodeIcon } from '@primer/octicons-react';
@@ -13,7 +14,7 @@ import { InlineMeta } from '@/components/InlineMeta';
 import { NewWorkspaceDialog } from '@/features/chat/WorkspaceControls';
 import { slackMcpEndpoint } from '@/features/mcp/slackMcp';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
-import { api, type ApiSchemas, type IMDefinition } from '@/lib/api';
+import { api, type IMDefinition } from '@/lib/api';
 import { composerWorkspaceRows, workspaceLabel } from '@/lib/binding';
 import { useSandboxes, useWorkspaces } from '@/lib/useWorkspaces';
 import { danglingRefs, fc, hasID, seg, toggleListEntry, useFormDraft } from '@/lib/form';
@@ -27,8 +28,8 @@ import { IMIDs, slackIDs } from './IMIDs';
 import { AgentSetup, BehaviorFields, useBehavior } from './IMDefinitionForm';
 import { IMMetadata } from './IMMetadata';
 
-type Agent = ApiSchemas['store.AgentConfig'];
-type Account = ApiSchemas['handler.IMAccount'];
+type Agent = StoreAgentConfig;
+type Account = HandlerImAccount;
 
 function memberField(label: string, value: string, placeholder: string, change: (value: string) => void, hint: string) {
   return fc(label, <TextInput block autoComplete="off" spellCheck={false} value={value} placeholder={placeholder}
@@ -88,7 +89,7 @@ function FileScope({ name, installed, granted, enabled }: {
 }
 
 function ServerTools({ id }: { id: string }) {
-  const { data, error, reload } = useApi(() => api.mcpServers.tools(id) as Promise<ApiSchemas['handler.mcpToolInfo'][]>, [id]);
+  const { data, error, reload } = useApi(() => api.mcpServers.tools(id) as Promise<HandlerMcpToolInfo[]>, [id]);
   if (error) return <LoadError what="MCP tools" error={error} onRetry={reload} />;
   if (!data) return <Loading kind="inline" />;
   const available = data.filter(tool => tool.enabled !== false && !tool.blocked_in_im);
@@ -113,7 +114,7 @@ function ServerTools({ id }: { id: string }) {
   );
 }
 
-type ManifestDraft = ApiSchemas['handler.imManifestRequest'];
+type ManifestDraft = HandlerImManifestRequest;
 
 function ManifestDialog({ draft, onClose }: { draft: ManifestDraft; onClose: () => void }) {
   const { data, loading, error, reload } = useApi(async () => {

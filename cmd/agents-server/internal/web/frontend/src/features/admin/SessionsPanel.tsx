@@ -1,3 +1,4 @@
+import type { StoreSession } from '@/lib/api/types';
 import { deletePrompt } from '@/lib/deletePrompt';
 import { OverflowText } from '@/components/OverflowText';
 import { useCallback, useMemo, useState } from 'react';
@@ -6,7 +7,7 @@ import type { Column } from '@primer/react/experimental';
 import { ChatIcon } from '@primer/octicons-react';
 import { RowMenu, actionsColumn } from '@/components/ListTable';
 import { OwnerDialog } from '@/components/TransferDialog';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
 import { LOCAL_USER_ID, useOwnerLabels } from '@/lib/owners';
@@ -17,7 +18,7 @@ import { OwnerCell, ownerLabel } from '@/features/admin/OwnerCell';
 import { AdminListPage } from '@/features/admin/AdminListPage';
 import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
 
-type SessionRow = Omit<ApiSchemas['store.Session'], 'id'> & { id: string };
+type SessionRow = Omit<StoreSession, 'id'> & { id: string };
 
 const listSessions = async (): Promise<SessionRow[]> =>
   ((await api.sessions.listAll()) ?? []).filter(row => row.origin !== 'im').map(row => ({ ...row, id: row.id || '' }));

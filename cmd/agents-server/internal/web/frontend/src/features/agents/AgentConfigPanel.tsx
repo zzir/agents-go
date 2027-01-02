@@ -1,3 +1,4 @@
+import type { HandlerMcpServerListItem, StoreAgentConfig, StoreProvider } from '@/lib/api/types';
 import React, { useState } from 'react';
 import { ActionList, TextInput, Textarea, FormControl, Checkbox, Select, Stack, Link, Button, IconButton, Label } from '@primer/react';
 import { ChevronRightIcon, CpuIcon, PlusIcon, ServerIcon, XIcon } from '@primer/octicons-react';
@@ -18,7 +19,7 @@ import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference, 
 import { useMe } from '@/lib/me';
 import { CardValue, ResourceCard } from '@/components/ResourceCard';
 import { BADGE } from '@/lib/badges';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useApi, useCrud } from '@/lib/hooks';
 import { danglingRefs, fc, focusField, hasID, seg, toggleListEntry, useFormDraft } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
@@ -144,7 +145,7 @@ const NUMERIC_FIELDS = {
 } as const;
 type NumericField = keyof typeof NUMERIC_FIELDS;
 
-type AgentPayload = ApiSchemas['store.AgentConfig'];
+type AgentPayload = StoreAgentConfig;
 // A fork has no ID. A legacy null skill selection means every visible skill.
 type AgentSeed = Omit<AgentPayload, 'skills'> & { skills?: string[] | null };
 type Agent = AgentSeed & { id: string; name: string };
@@ -156,11 +157,11 @@ interface AgentFormProps {
   onCancel?: () => void;
   onDelete?: () => void;
   saving?: boolean;
-  mcpServers?: ApiSchemas['handler.mcpServerListItem'][];
+  mcpServers?: HandlerMcpServerListItem[];
   skills?: Skill[];
   allAgents?: Agent[];
   providerTypes?: ProviderTypeInfo[];
-  providers?: ApiSchemas['store.Provider'][];
+  providers?: StoreProvider[];
 }
 
 // Keep summaries tied to the current draft, including when groups are closed.
@@ -886,7 +887,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
         onSave={() => {
           if (decision) {
             const { name, avatar, description, provider_id, model } = form;
-            onSave({ name, avatar, description, provider_id, model: model.trim(), behavior: { purpose: 'decision' } });
+            onSave({ skills: [], name, avatar, description, provider_id, model: model.trim(), behavior: { purpose: 'decision' } });
             return;
           }
           const ms: Record<string, unknown> = { ...preservedMs };
@@ -934,7 +935,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
           const tools = selectedMcp.filter(id => !danglingMcp.includes(id));
           const skillIds = effectiveSkills.filter(id => !danglingSkills.includes(id));
           const flatPayload = { ...form, ...numbers, fallback_models, tools, skills: skillIds, model_settings };
-          onSave(nestConfig(flatPayload));
+          onSave({ ...nestConfig(flatPayload), name: form.name, skills: selectedSkills === null || defaultSkills ? null : skillIds });
         }}
         onCancel={onCancel}
         onDelete={onDelete}

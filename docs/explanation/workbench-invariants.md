@@ -16,7 +16,8 @@ cite it as `invariant 42`. For public contracts see the
 | 1 | Config blobs are JSON objects. List fields are arrays. Neither needs a second JSON decode. |
 | 2 | List rows include all edit fields unless the form fetches the full row before editing. |
 | 3 | The server computes status and login flags. Panels render the returned values. |
-| 4 | Match handler annotations to responses. Regenerate both API files and verify routes with `TestRoutesMatchTheOpenAPISpec`. |
+| 4 | Match handler annotations to responses. Regenerate the spec and the complete client directory. Verify operation identities with `TestRoutesMatchTheOpenAPISpec`. |
+| 160 | A reviewed configuration write checks the original incarnation and counter under the store lock. Advance once on success. A cascade also checks the reviewed set. Never recover a conflict by silently replaying the write. |
 | 15 | Define WebSocket constants in `internal/protocol` and mirror them in `src/lib/protocol.ts`. REST error mapping stays in Go. |
 | 100 | Mount error-returning handlers through `wrap`. `classify` maps shared store and bridge errors. Handlers map only operation-specific errors. |
 
@@ -70,7 +71,7 @@ cite it as `invariant 42`. For public contracts see the
 | 19 | A send or cancel abandons an ordinary pause. Slack input leaves it intact. A local replacement in IM requires the exact `abandon_run_id`. Automatic turns wait. Refetch on branch changes in every window and hide off-branch approvals. Preserve drafts and block sends until the selected path loads. |
 | 42 | Hidden tasks, triggers and approvals inherit session ownership. Workspaces have an owner. Configuration visibility follows `scope` and authorship follows `owner_id`. [Recheck on writes](../reference/protocol.md#authorization) and return 409 on conflict. |
 | 52 | Transfer a bound session only to its workspace owner. Any other destination returns 409. |
-| 69 | New opens a draft. Create the session on first send, including `/workflow`, or on form save. Each new trigger session gets its own ID and target name. |
+| 69 | New opens a draft. Create the session on first send, including `/workflow`, or on form save. Keep a newly created session after a failed follow-up. A lost response can hide a committed trigger or run. |
 | 76 | Sort by `updated_at`. Transcript changes move it. Renaming, generating titles and changing pins leave it unchanged. |
 | 77 | Isolate drafts and picks by account after `/auth/me`. Consume only accepted text and images, even when the first turn replaces the composer. Transfer first-send picks to the new session ID. Keep a workflow pick by ID while its command name matches. New retains the last explicit agent without a workspace. Delete drafts with sessions. |
 | 78 | Limit automatic chat titles and first-line fallbacks to 40 runes of letters, combining marks, decimal digits and single spaces. Keep Markdown link labels and omit symbols, including the ellipsis. Clip workflow names to 40 runes including the ellipsis. Reserve space for `(fork N)` within 256 runes. |

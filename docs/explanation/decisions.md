@@ -949,6 +949,23 @@ commit so retries cannot replay the configuration write.
 
 [Rule 39](workbench-invariants.md#tasks-and-workflows) · [Contract](../reference/protocol.md#workbench-management)
 
+### 5.211 Generate the browser client from the served REST contract
+
+Each HTTP method has a permanent operation ID. Swag reads the handlers,
+then the Go OpenAPI command supplies media-specific errors, open JSON
+and nullable types that the annotation language cannot express. The
+browser builds Hey API's Fetch client from those exact bytes. Separate
+client-side schema fixes and handwritten replicas would drift silently.
+The cost is a larger reviewed generated directory and a pinned build tool.
+
+A configuration review identifies an incarnation and its write counter.
+A timestamp or a digest of the current value misses changes that restore
+the same content. The transaction compares the saved version under lock.
+Cascade membership has its own opaque token. This requires a fresh schema
+and explicit conflict handling even for writes of identical values.
+
+[Rules 4 and 160](workbench-invariants.md#api-contracts)
+
 ### 5.210 Keep reviews bound to the configuration the owner saw
 
 A tool name or a resource ID can survive changes to ownership, routing

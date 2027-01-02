@@ -27,6 +27,7 @@ type IMMemoryDecision struct {
 //	@Success		200	{array}		store.IMMemoryProposal
 //	@Failure		403	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listImMemoryProposals
 //	@Router			/im/memory-proposals [get]
 func (h *IMHandler) MemoryProposals(c *gin.Context) error {
 	u, _ := server.CurrentUser(c)
@@ -51,6 +52,7 @@ func (h *IMHandler) MemoryProposals(c *gin.Context) error {
 //	@Success		204
 //	@Failure		400,403,404,409	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				decideImMemoryProposal
 //	@Router			/im/memory-proposals/{id}/decision [post]
 func (h *IMHandler) DecideMemoryProposal(c *gin.Context) error {
 	var req IMMemoryDecision

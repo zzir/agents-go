@@ -358,9 +358,9 @@ it('offers global decision agents only for review and allows the current agent f
     { group: 'system_agents', key: 'system_guardrail_agent', label: 'Guardrail reviewer', kind: 'string', default: 'off' },
   ]);
   vi.spyOn(api.agents, 'list').mockResolvedValue([
-    { id: 'shared', name: 'Shared', model: 'model', scope: 'global', provider_id: 'p' },
-    { id: 'mine', name: 'Private', model: 'model', scope: 'private', provider_id: 'p' },
-    { id: 'review', name: 'Reviewer', model: 'judge', scope: 'global', provider_id: 'p', behavior: { purpose: 'decision' } },
+    { skills: [], id: 'shared', name: 'Shared', model: 'model', scope: 'global', provider_id: 'p' },
+    { skills: [], id: 'mine', name: 'Private', model: 'model', scope: 'private', provider_id: 'p' },
+    { skills: [], id: 'review', name: 'Reviewer', model: 'judge', scope: 'global', provider_id: 'p', behavior: { purpose: 'decision' } },
   ]);
   await mount(false);
   const [title, curator, commands, guardrails] = host.querySelectorAll('select');

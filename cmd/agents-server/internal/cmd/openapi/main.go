@@ -1,0 +1,156 @@
+// Command openapi finishes the OpenAPI 3.1 constructs swag cannot express.
+// Run only through make openapi. The input is always a fresh swag document.
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"log"
+	"maps"
+	"net/http"
+	"os"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+type object = map[string]any
+
+func main() {
+	const path = "internal/docs/swagger.yaml"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	var doc object
+	if err = yaml.Unmarshal(data, &doc); err != nil {
+		log.Fatal(err)
+	}
+	finish(doc)
+	var out bytes.Buffer
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	if err = enc.Encode(doc); err != nil {
+		log.Fatal(err)
+	}
+	if err = enc.Close(); err != nil {
+		log.Fatal(err)
+	}
+	if err = os.WriteFile(path, out.Bytes(), 0644); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// A missing annotation or renamed field must fail generation.
+func at(m object, keys ...string) object {
+	for _, key := range keys {
+		next, ok := m[key].(object)
+		if !ok {
+			panic(fmt.Sprintf("expected object at %v (%s)", keys, key))
+		}
+		m = next
+	}
+	return m
+}
+
+func finish(doc object) {
+	delete(doc, "externalDocs")
+	at(doc, "components", "securitySchemes")["BearerAuth"] = object{"type": "http", "scheme": "bearer", "description": "An opaque sign-in credential or personal access token where allowed."}
+	schemas := at(doc, "components", "schemas")
+	fields := func(name string) object { return at(schemas, name, "properties") }
+	for name, names := range map[string]string{
+		"handler.ServerInfo": "version timezone credentials_sealed",
+		"protocol.APIError":  "code message", "handler.ErrorResponse": "error",
+		"protocol.UserInfo": "id email role", "protocol.AuthSession": "token user", "protocol.AuthConfig": "mode",
+		"handler.createTokenReq": "name", "handler.exchangeReq": "code", "handler.loginReq": "token",
+		"handler.createRunResp": "run_id session_id status", "handler.waitedRunResp": "run_id session_id status",
+		"store.PendingToolCall":     "tool_call_id tool_name arguments",
+		"handler.ApproveAllRequest": "run_id approval_id tool_call_ids",
+		"handler.SetOwnerRequest":   "user_id", "handler.scopeReq": "scope", "handler.branchReq": "entry_id",
+		"handler.workflowInput": "name description steps", "store.WorkflowStep": "agent_config_id prompt",
+		"store.Workflow":          "id name description steps budget scope created_at updated_at revision set_revision",
+		"store.AgentConfig":       "name skills",
+		"handler.SessionApproval": "run_id session_id created_at",
+	} {
+		required := strings.Fields(names)
+		for _, key := range required {
+			at(fields(name), key)
+		}
+		at(schemas, name)["required"] = required
+	}
+	for _, name := range strings.Fields("handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants") {
+		at(schemas, name)["additionalProperties"] = false
+	}
+	at(fields("handler.createTokenReq"), "expires_in_days")["minimum"] = 0
+	at(fields("store.AgentConfig"), "skills")["type"] = []string{"array", "null"}
+	for _, val := range fields("store.WorkflowBudget") {
+		val.(object)["minimum"] = 0
+	}
+	at(fields("handler.workflowInput"), "steps")["minItems"] = 1
+	for _, key := range []string{"description", "name", "prompt", "agent_config_id"} {
+		name := "handler.workflowInput"
+		if key == "prompt" || key == "agent_config_id" {
+			name = "store.WorkflowStep"
+		}
+		at(fields(name), key)["pattern"] = `\S`
+	}
+	at(schemas, "authz.Action")["enum"] = strings.Fields("list read create update delete")
+	delete(at(schemas, "authz.Action"), "x-enum-varnames")
+	for k, a := range fields("authz.Grants") {
+		if k != "enabled" {
+			a.(object)["uniqueItems"] = true
+		}
+	}
+	at(fields("handler.playgroundReq"), "input_items")["items"] = object{}
+	fields("handler.playgroundResp")["output"] = object{}
+	fields("store.Task")["state"] = object{}
+	maps.Copy(fields("store.TaskWithSession"), fields("store.Task"))
+	for _, path := range at(doc, "paths") {
+		for _, op := range path.(object) {
+			finishOperation(op.(object))
+		}
+	}
+}
+
+func content(media string, schema object) object { return object{media: object{"schema": schema}} }
+
+func finishOperation(op object) {
+	id := op["operationId"].(string)
+	responses := at(op, "responses")
+	add := func(codes ...int) {
+		for _, code := range codes {
+			key := fmt.Sprint(code)
+			if responses[key] == nil {
+				responses[key] = object{"description": http.StatusText(code)}
+			}
+		}
+	}
+	if op["security"] != nil {
+		add(401, 500)
+	}
+	switch id {
+	case "login", "exchangeCode", "startOAuth", "completeOAuth":
+		add(429)
+	case "streamRunEvents":
+		params, _ := op["parameters"].([]any)
+		op["parameters"] = append(params, object{"name": "Last-Event-ID", "in": "header", "description": "Last received sequence number.", "schema": object{"type": "integer", "minimum": 0}})
+	case "generatePlayground":
+		at(responses, "200", "content")["text/event-stream"] = object{"schema": object{"type": "string"}}
+	case "completeMcpOAuth":
+		at(responses, "400")["content"] = content("text/plain", object{"type": "string"})
+		return
+	case "createRun":
+		for _, code := range []string{"200", "202"} {
+			at(responses, code)["headers"] = object{"Preference-Applied": object{"schema": object{"type": "string"}, "description": "Honored wait duration."}}
+		}
+	case "uploadAttachment":
+		add(413)
+	case "patchSession":
+		add(409)
+	}
+	for status, r := range responses {
+		if status >= "400" {
+			r.(object)["content"] = content("application/json", object{"$ref": "#/components/schemas/handler.ErrorResponse"})
+		}
+	}
+}

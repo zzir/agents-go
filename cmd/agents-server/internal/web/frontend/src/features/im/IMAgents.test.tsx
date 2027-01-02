@@ -1,8 +1,9 @@
+import type { StoreAgentConfig } from '@/lib/api/types';
 // @vitest-environment jsdom
 import { act, type ComponentProps, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiSchemas, IMDefinition } from '@/lib/api';
+import type { IMDefinition } from '@/lib/api';
 import { agentRows } from './imAgent';
 import { IMDefinitionForm } from './IMDefinitionForm';
 import { IMAgents } from './IMAgents';
@@ -54,17 +55,17 @@ const mine: IMDefinition = {
 };
 const other: IMDefinition = { ...mine, id: 'other', name: 'Under review', owner_id: 'other' };
 const shared: IMDefinition = { ...other, id: 'global', name: 'Reviewer', scope: 'global' };
-const agents: ApiSchemas['store.AgentConfig'][] = [
-  { id: 'shared', scope: 'global', name: 'Published', memory: { memory_tools: true } },
-  { id: 'local', scope: 'private', owner_id: 'me', name: 'Local', compaction: { compaction_mode: 'reset', compaction_enabled: true } },
-  { id: 'hybrid', scope: 'global', name: 'Hybrid', compaction: { compaction_mode: 'hybrid', compaction_enabled: true } },
-  { id: 'foreign', scope: 'private', owner_id: 'other', name: 'Foreign', memory: { memory_tools: true } },
-  { id: 'unavailable', scope: 'global', name: 'Unavailable', compaction: { compaction_mode: 'reset', compaction_enabled: false } },
+const agents: StoreAgentConfig[] = [
+  { skills: [], id: 'shared', scope: 'global', name: 'Published', memory: { memory_tools: true } },
+  { skills: [], id: 'local', scope: 'private', owner_id: 'me', name: 'Local', compaction: { compaction_mode: 'reset', compaction_enabled: true } },
+  { skills: [], id: 'hybrid', scope: 'global', name: 'Hybrid', compaction: { compaction_mode: 'hybrid', compaction_enabled: true } },
+  { skills: [], id: 'foreign', scope: 'private', owner_id: 'other', name: 'Foreign', memory: { memory_tools: true } },
+  { skills: [], id: 'unavailable', scope: 'global', name: 'Unavailable', compaction: { compaction_mode: 'reset', compaction_enabled: false } },
 ];
 const host = document.createElement('div');
 let root: ReturnType<typeof createRoot>;
 const changed = vi.fn();
-vi.mock('./IMAccountForm', () => ({ IMAccountForm: ({ source, onClose, agents }: { source?: IMDefinition; onClose: () => void; agents: ApiSchemas['store.AgentConfig'][] }) =>
+vi.mock('./IMAccountForm', () => ({ IMAccountForm: ({ source, onClose, agents }: { source?: IMDefinition; onClose: () => void; agents: StoreAgentConfig[] }) =>
   source ? <button onClick={onClose}>{'Use ' + source.name}</button> :
     <IMDefinitionForm agents={agents} duplicate={false} stale={false} onCancel={onClose} onChanged={vi.fn()} onSaved={onClose} /> }));
 vi.mock('./IMDeliveries', () => ({ IMDeliveries: () => null }));

@@ -49,6 +49,7 @@ func definitionError(err error) error {
 //	@Produce	json
 //	@Success	200	{array}	store.IMDefinition
 //	@Security	BearerAuth
+//	@ID			listImDefinitions
 //	@Router		/im/definitions [get]
 func (h *IMHandler) ListDefinitions(c *gin.Context) error {
 	list, err := listVisible(c, h.st.IM.Definitions())
@@ -68,6 +69,7 @@ func (h *IMHandler) ListDefinitions(c *gin.Context) error {
 //	@Success	200	{object}	store.IMDefinition
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getImDefinition
 //	@Router		/im/definitions/{id} [get]
 func (h *IMHandler) GetDefinition(c *gin.Context) error {
 	d, err := gatedRow(c, h.st.IM.Definitions(), definitionScope, visibleRow)
@@ -88,6 +90,7 @@ func (h *IMHandler) GetDefinition(c *gin.Context) error {
 //	@Success	201			{object}	store.IMDefinition
 //	@Failure	400,409		{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			createImDefinition
 //	@Router		/im/definitions [post]
 func (h *IMHandler) CreateDefinition(c *gin.Context) error {
 	var in IMDefinitionInput
@@ -132,6 +135,7 @@ func (h *IMHandler) reviewedDefinition(c *gin.Context, version int, gate func(*g
 //	@Success	200				{object}	store.IMDefinition
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			replaceImDefinition
 //	@Router		/im/definitions/{id} [put]
 func (h *IMHandler) UpdateDefinition(c *gin.Context) error {
 	var req imDefinitionUpdate
@@ -162,6 +166,7 @@ func (h *IMHandler) UpdateDefinition(c *gin.Context) error {
 //	@Success		200				{object}	store.IMDefinition
 //	@Failure		400,403,404,409	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				setImDefinitionScope
 //	@Router			/im/definitions/{id}/scope [patch]
 func (h *IMHandler) SetDefinitionScope(c *gin.Context) error {
 	var req imDefinitionScopeChange
@@ -191,6 +196,7 @@ func (h *IMHandler) SetDefinitionScope(c *gin.Context) error {
 //	@Success	204
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			deleteImDefinition
 //	@Router		/im/definitions/{id} [delete]
 func (h *IMHandler) DeleteDefinition(c *gin.Context) error {
 	v, err := queryInt(c, "version")

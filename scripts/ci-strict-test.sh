@@ -33,7 +33,7 @@ case "$tool $*" in
 esac
 STUB
 chmod +x bin/stub
-for tool in docker go npm git gzip sleep; do ln -s stub "bin/$tool"; done
+for tool in docker go npm git gzip sleep make; do ln -s stub "bin/$tool"; done
 ln -s ../bin/stub scripts/release-prep.sh
 ln -s ../bin/stub scripts/binary-size.sh
 
@@ -126,9 +126,9 @@ for stage in frontend frontend-check assets openapi types generated; do
       grep -Fxq 'npm audit --omit=dev --audit-level=high' "$TRACE"
       if grep -Eq '^npm run (check|lint|build)$' "$TRACE"; then exit 1; fi
       ;;
-    openapi) grep -q '^go tool swag ' "$TRACE" ;;
-    types) grep -Fxq 'npm run --silent gen:api' "$TRACE" ;;
-    generated) grep -q '^go tool swag ' "$TRACE"; grep -Fxq 'npm run --silent gen:api' "$TRACE" ;;
+    openapi) grep -q '^make openapi-generate' "$TRACE" ;;
+    types) grep -Fxq 'npm run --silent gen:api -- --check' "$TRACE" ;;
+    generated) grep -q '^make openapi-generate' "$TRACE"; grep -Fxq 'npm run --silent gen:api -- --check' "$TRACE" ;;
   esac
 done
 if FAIL_LINT=1 run_ci frontend; then exit 1; fi

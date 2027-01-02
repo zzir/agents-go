@@ -1,9 +1,9 @@
+import type { HandlerMcpServerListItem } from '@/lib/api/types';
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import './agentPanelMocks';
-import type { ApiSchemas } from '@/lib/api';
 import { UnsavedContext } from '@/lib/unsaved';
 import { AgentConfigPanel } from './AgentConfigPanel';
 
@@ -11,7 +11,7 @@ const draft = vi.hoisted(() => ({
   editing: null as null | Record<string, unknown>,
   reviewer: '' as '' | 'decision' | 'general',
   skills: [] as { id: string; owner_id: string; name: string }[],
-  servers: [] as ApiSchemas['handler.mcpServerListItem'][],
+  servers: [] as HandlerMcpServerListItem[],
   save: vi.fn(),
 }));
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' } }) }));

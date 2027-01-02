@@ -171,6 +171,7 @@ func (h *TriggerHandler) bind(c *gin.Context) (*store.Trigger, error) {
 //	@Success	200			{array}		TriggerView
 //	@Failure	500			{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listTriggers
 //	@Router		/triggers [get]
 func (h *TriggerHandler) List(c *gin.Context) error {
 	u, _ := server.CurrentUser(c)
@@ -196,6 +197,7 @@ func (h *TriggerHandler) List(c *gin.Context) error {
 //	@Success	200	{object}	TriggerView
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getTrigger
 //	@Router		/triggers/{id} [get]
 func (h *TriggerHandler) Get(c *gin.Context) error {
 	c.JSON(http.StatusOK, h.view(gatedTrigger(c), ""))
@@ -214,6 +216,7 @@ func (h *TriggerHandler) Get(c *gin.Context) error {
 //	@Success		201		{object}	TriggerView
 //	@Failure		400		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				createTrigger
 //	@Router			/triggers [post]
 func (h *TriggerHandler) Create(c *gin.Context) error {
 	t, err := h.bind(c)
@@ -262,6 +265,7 @@ func (h *TriggerHandler) saveError(err error) error {
 //	@Failure	400		{object}	ErrorResponse
 //	@Failure	404		{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			replaceTrigger
 //	@Router		/triggers/{id} [put]
 func (h *TriggerHandler) Update(c *gin.Context) error {
 	ctx, id := c.Request.Context(), c.Param("id")
@@ -294,6 +298,7 @@ func (h *TriggerHandler) Update(c *gin.Context) error {
 //	@Success	204
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			deleteTrigger
 //	@Router		/triggers/{id} [delete]
 func (h *TriggerHandler) Delete(c *gin.Context) error {
 	ctx, id := c.Request.Context(), c.Param("id")
@@ -325,6 +330,7 @@ type fireReq struct {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		409		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				fireTrigger
 //	@Router			/triggers/{id}/fire [post]
 func (h *TriggerHandler) Fire(c *gin.Context) error {
 	var req fireReq
@@ -368,6 +374,7 @@ type HookQueued struct {
 //	@Failure		400	{object}	ErrorResponse	"not a webhook trigger"
 //	@Failure		404	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				rotateTriggerSecret
 //	@Router			/triggers/{id}/rotate-secret [post]
 func (h *TriggerHandler) RotateSecret(c *gin.Context) error {
 	ctx, id := c.Request.Context(), c.Param("id")

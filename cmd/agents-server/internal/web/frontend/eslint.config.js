@@ -2,7 +2,7 @@ import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'src/lib/apiTypes.gen.ts'] },
+  { ignores: ['dist/**', 'src/generated/api/**'] },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

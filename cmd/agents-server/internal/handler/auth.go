@@ -48,6 +48,7 @@ func NewAuthHandler(svc *authn.Service, tokens *store.AuthTokenStore, users *sto
 //	@Failure	400		{object}	ErrorResponse	"limit is not a non-negative integer"
 //	@Failure	403		{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listAuditEvents
 //	@Router		/auth/audit [get]
 func (h *AuthHandler) ListAudit(c *gin.Context) error {
 	limit, err := queryInt(c, "limit")
@@ -70,6 +71,7 @@ func (h *AuthHandler) ListAudit(c *gin.Context) error {
 //	@Success	200	{array}		store.User
 //	@Failure	403	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listUsers
 //	@Router		/auth/users [get]
 func (h *AuthHandler) ListUsers(c *gin.Context) error {
 	list, err := h.users.List(c.Request.Context())
@@ -95,6 +97,7 @@ type UserLabel struct {
 //	@Success	200	{array}		UserLabel
 //	@Failure	403	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listUserLabels
 //	@Router		/auth/user-labels [get]
 func (h *AuthHandler) ListUserLabels(c *gin.Context) error {
 	list, err := h.users.List(c.Request.Context())
@@ -123,6 +126,7 @@ func (h *AuthHandler) ListUserLabels(c *gin.Context) error {
 //	@Failure	404		{object}	ErrorResponse
 //	@Failure	409		{object}	ErrorResponse	"that would leave no admin"
 //	@Security	BearerAuth
+//	@ID			patchUser
 //	@Router		/auth/users/{id} [patch]
 func (h *AuthHandler) PatchUser(c *gin.Context) error {
 	var req UserPatchRequest
@@ -187,6 +191,7 @@ type UserPatchRequest struct {
 //	@Failure	403	{object}	ErrorResponse
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			revokeUserTokens
 //	@Router		/auth/users/{id}/tokens [delete]
 func (h *AuthHandler) RevokeUserTokens(c *gin.Context) error {
 	id := c.Param("id")
@@ -236,6 +241,7 @@ func patView(t *store.AuthToken) protocol.PatView {
 //	@Success	200	{array}		protocol.PatView
 //	@Failure	400	{object}	ErrorResponse	"token mode"
 //	@Security	BearerAuth
+//	@ID			listTokens
 //	@Router		/auth/tokens [get]
 func (h *AuthHandler) ListTokens(c *gin.Context) error {
 	u, err := h.requirePATMode(c)
@@ -254,27 +260,31 @@ func (h *AuthHandler) ListTokens(c *gin.Context) error {
 	return nil
 }
 
+type createTokenReq struct {
+	Name          string `json:"name"`
+	ExpiresInDays int    `json:"expires_in_days"`
+}
+
 // CreateToken mints a personal access token. The response carries the
 // plaintext once; it is not retrievable afterwards.
 //
 //	@Summary	Create a personal access token
 //	@Tags		auth
 //	@Accept		json
+//	@Param		body	body	createTokenReq	true	"Request"
 //	@Produce	json
 //	@Success	201	{object}	protocol.PatCreated
 //	@Failure	400	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			createToken
 //	@Router		/auth/tokens [post]
 func (h *AuthHandler) CreateToken(c *gin.Context) error {
 	u, err := h.requirePATMode(c)
 	if err != nil {
 		return err
 	}
-	var req struct {
-		Name          string `json:"name"`
-		ExpiresInDays int    `json:"expires_in_days"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Name) == "" || req.ExpiresInDays < 0 {
+	var req createTokenReq
+	if err := decodeObject(c, &req, "name"); err != nil || strings.TrimSpace(req.Name) == "" || req.ExpiresInDays < 0 {
 		return badRequest("a token needs a name; expires_in_days is optional (0 = never)")
 	}
 	var expires time.Time
@@ -298,6 +308,7 @@ func (h *AuthHandler) CreateToken(c *gin.Context) error {
 //	@Success	204	"revoked"
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			deleteToken
 //	@Router		/auth/tokens/{id} [delete]
 func (h *AuthHandler) DeleteToken(c *gin.Context) error {
 	u, err := h.requirePATMode(c)
@@ -319,10 +330,15 @@ func (h *AuthHandler) DeleteToken(c *gin.Context) error {
 //	@Tags		auth
 //	@Produce	json
 //	@Success	200	{object}	protocol.AuthConfig
+//	@ID			getAuthConfig
 //	@Router		/auth/config [get]
 func (h *AuthHandler) Config(c *gin.Context) error {
 	c.JSON(http.StatusOK, h.svc.ConfigView())
 	return nil
+}
+
+type loginReq struct {
+	Token string `json:"token"`
 }
 
 // Login validates the static token (token mode). In OAuth mode token login is
@@ -331,19 +347,19 @@ func (h *AuthHandler) Config(c *gin.Context) error {
 //	@Summary	Token login
 //	@Tags		auth
 //	@Accept		json
+//	@Param		body	body	loginReq	true	"Request"
 //	@Produce	json
 //	@Success	200	{object}	map[string]bool
 //	@Failure	400	{object}	ErrorResponse	"malformed body, or token login disabled (OAuth mode)"
 //	@Failure	401	{object}	ErrorResponse
+//	@ID			login
 //	@Router		/auth/login [post]
 func (h *AuthHandler) Login(c *gin.Context) error {
 	if h.svc.Mode() != authn.ModeToken {
 		return badRequest("token login is disabled; sign in through OAuth")
 	}
-	var req struct {
-		Token string `json:"token"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req loginReq
+	if err := decodeObject(c, &req, "token"); err != nil {
 		return badRequest("invalid request")
 	}
 	u, err := h.svc.Authenticate(c.Request.Context(), req.Token)
@@ -363,6 +379,7 @@ func (h *AuthHandler) Login(c *gin.Context) error {
 //	@Success	200	{object}	map[string]bool
 //	@Failure	401	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			checkAuth
 //	@Router		/auth/check [get]
 func (h *AuthHandler) Check(c *gin.Context) error {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
@@ -377,6 +394,7 @@ func (h *AuthHandler) Check(c *gin.Context) error {
 //	@Success	200	{object}	protocol.UserInfo
 //	@Failure	401	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getMe
 //	@Router		/auth/me [get]
 func (h *AuthHandler) Me(c *gin.Context) error {
 	u, ok := server.CurrentUser(c)
@@ -396,6 +414,7 @@ func (h *AuthHandler) Me(c *gin.Context) error {
 //	@Param		provider	path	string	true	"Provider name: google or github"
 //	@Success	302			"redirect to the provider's authorize URL"
 //	@Failure	404			{object}	ErrorResponse	"unknown provider (or token mode)"
+//	@ID			startOAuth
 //	@Router		/auth/oauth/{provider}/start [get]
 func (h *AuthHandler) OAuthStart(c *gin.Context) error {
 	authURL, nonce, err := h.svc.Begin(c.Param("provider"))
@@ -423,6 +442,7 @@ func (h *AuthHandler) OAuthStart(c *gin.Context) error {
 //	@Param		code		query	string	false	"Authorization code"
 //	@Param		error		query	string	false	"The provider's error (a cancelled consent)"
 //	@Success	302			"redirect into the SPA"
+//	@ID			completeOAuth
 //	@Router		/auth/oauth/{provider}/callback [get]
 func (h *AuthHandler) OAuthCallback(c *gin.Context) error {
 	name, secure := h.svc.LoginCookie()
@@ -433,22 +453,26 @@ func (h *AuthHandler) OAuthCallback(c *gin.Context) error {
 	return nil
 }
 
+type exchangeReq struct {
+	Code string `json:"code"`
+}
+
 // Exchange trades the callback's one-time code for the session token — the
 // only response the token plaintext ever rides.
 //
 //	@Summary	Exchange the one-time login code for a session token
 //	@Tags		auth
 //	@Accept		json
+//	@Param		body	body	exchangeReq	true	"Request"
 //	@Produce	json
 //	@Success	200	{object}	protocol.AuthSession
 //	@Failure	400	{object}	ErrorResponse
 //	@Failure	401	{object}	ErrorResponse	"unknown, used, or expired code"
+//	@ID			exchangeCode
 //	@Router		/auth/exchange [post]
 func (h *AuthHandler) Exchange(c *gin.Context) error {
-	var req struct {
-		Code string `json:"code"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil || req.Code == "" {
+	var req exchangeReq
+	if err := decodeObject(c, &req, "code"); err != nil || req.Code == "" {
 		return badRequest("invalid request")
 	}
 	token, user, ok := h.svc.Exchange(req.Code)
@@ -468,6 +492,7 @@ func (h *AuthHandler) Exchange(c *gin.Context) error {
 //	@Success	204	"signed out"
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			logout
 //	@Router		/auth/logout [post]
 func (h *AuthHandler) Logout(c *gin.Context) error {
 	if err := h.svc.Logout(c.Request.Context(), server.BearerToken(c)); err != nil {

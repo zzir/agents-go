@@ -1,3 +1,4 @@
+import type { HandlerImAccount, HandlerImScheduleView, StoreImScheduleRun } from '@/lib/api/types';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActionList, Button, Flash, IconButton, Link, PageHeader, RelativeTime, Select, Stack, useConfirm } from '@primer/react';
 import { DataTable, Table, type Column } from '@primer/react/experimental';
@@ -12,7 +13,7 @@ import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { ListPagination } from '@/components/ListPagination';
 import { useServerInfo } from '@/features/settings/serverInfo';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { invalidate, PAGE_SIZE, useApi } from '@/lib/hooks';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
@@ -29,9 +30,9 @@ import { useIMHistory } from './IMSession';
 import { requestId, scheduleSummary, zonePrefix } from './imTiming';
 import './imSchedules.css';
 
-type Schedule = ApiSchemas['handler.IMScheduleView'];
-type Run = ApiSchemas['store.IMScheduleRun'];
-type Account = ApiSchemas['handler.IMAccount'];
+type Schedule = HandlerImScheduleView;
+type Run = StoreImScheduleRun;
+type Account = HandlerImAccount;
 type OpenSession = (id: string) => void;
 
 // An unclaimed check can still be moved or cancelled.

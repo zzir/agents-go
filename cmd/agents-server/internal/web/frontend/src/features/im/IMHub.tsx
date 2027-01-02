@@ -1,3 +1,4 @@
+import type { HandlerImAccount } from '@/lib/api/types';
 import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { type ComponentProps, useEffect, useState } from 'react';
 import { Banner, Button, CounterLabel, Flash, Link, RelativeTime } from '@primer/react';
@@ -5,7 +6,7 @@ import { ClockIcon, DependabotIcon } from '@primer/octicons-react';
 import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
-import { api, type ApiSchemas, type IMDefinition } from '@/lib/api';
+import { api, type IMDefinition } from '@/lib/api';
 import { useApi, invalidate } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
 import { HubNav } from '@/components/HubNav';
@@ -19,7 +20,7 @@ import { settingsHash, viewHash, type IMTab } from '@/lib/route';
 import { IMScheduled, useIMSchedules } from './IMScheduled';
 import './im.css';
 
-type Account = ApiSchemas['handler.IMAccount'];
+type Account = HandlerImAccount;
 
 function ScheduledApprovals({ accounts, openSession }: { accounts: Account[]; openSession: (id: string) => void }) {
   const { data, error, reload } = useApi(api.approvals, [], 'im:approvals');

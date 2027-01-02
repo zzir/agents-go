@@ -1,14 +1,15 @@
+import type { HandlerImAccount, HandlerImScheduleView } from '@/lib/api/types';
 import { useState } from 'react';
 import { Flash, Heading, Select, Stack, Textarea, TextInput, useConfirm } from '@primer/react';
 import { CheckboxRow } from '@/components/CheckboxRow';
 import { HubEditor } from '@/components/HubEditor';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { fc, seg } from '@/lib/form';
 import { invalidate } from '@/lib/hooks';
 import { IMStatusLabel } from './IMControls';
 import { IMFrequency } from './IMFrequency';
 
-type Schedule = ApiSchemas['handler.IMScheduleView'];
+type Schedule = HandlerImScheduleView;
 
 function localTime(instant?: string) {
   if (!instant) return '';
@@ -25,7 +26,7 @@ function draft(t: Schedule) {
 }
 
 export function IMScheduleForm({ accounts, initial, current = initial, timezone, onClose }: {
-  accounts: ApiSchemas['handler.IMAccount'][]; initial: Schedule; current?: Schedule | null; timezone?: string; onClose: () => void;
+  accounts: HandlerImAccount[]; initial: Schedule; current?: Schedule | null; timezone?: string; onClose: () => void;
 }) {
   const [form, setForm] = useState(() => draft(initial));
   const [error, setError] = useState('');

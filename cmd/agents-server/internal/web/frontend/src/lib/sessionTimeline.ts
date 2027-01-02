@@ -1,4 +1,5 @@
-import { api, type ApiSchemas } from './api';
+import type { StoreMessagePage } from '@/lib/api/types';
+import { api } from './api';
 import { ERR, type PendingCall } from './protocol';
 import type { SessionState } from './useSessionState';
 import { mergeLiveTail } from './streamReducer';
@@ -39,7 +40,7 @@ type PendingApproval = { run_id: string; user_input?: string; task_id?: string; 
 export async function fetchTimeline(sid: string, window?: { after?: string; current: () => SessionState }): Promise<FetchedTimeline> {
   const [page, pendingAll] = await Promise.all([
     window ? api.sessions.messagePage(sid, window.after ? { after: window.after } : undefined)
-      : api.sessions.messages(sid).then(entries => ({ entries } as ApiSchemas['store.MessagePage'])),
+      : api.sessions.messages(sid).then(entries => ({ entries } as StoreMessagePage)),
     api.sessions.approvals(sid) as Promise<PendingApproval[]>,
   ]);
   // A prepend may have completed during the read. Always join the current window.

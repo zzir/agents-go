@@ -32,6 +32,7 @@ func (h *ProviderHandler) chatgptEditable(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				startChatGPT
 //	@Router			/providers/{id}/chatgpt/login [post]
 func (h *ProviderHandler) ChatGPTLogin(c *gin.Context) error {
 	if err := h.chatgptEditable(c); err != nil {
@@ -67,6 +68,7 @@ type chatgptCompleteReq struct {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				completeChatGPT
 //	@Router			/providers/{id}/chatgpt/complete [post]
 func (h *ProviderHandler) ChatGPTComplete(c *gin.Context) error {
 	if err := h.chatgptEditable(c); err != nil {
@@ -99,6 +101,7 @@ func (h *ProviderHandler) ChatGPTComplete(c *gin.Context) error {
 //	@Success	204	"logged out"
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			logoutChatGPT
 //	@Router		/providers/{id}/chatgpt/logout [post]
 func (h *ProviderHandler) ChatGPTLogout(c *gin.Context) error {
 	if err := h.chatgptEditable(c); err != nil {

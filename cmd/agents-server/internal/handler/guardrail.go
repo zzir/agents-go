@@ -30,6 +30,7 @@ func NewGuardrailHandler(s *store.GuardrailStore, r *guardrails.Resolver) *Guard
 //	@Produce	json
 //	@Success	200	{array}	guardrails.Def
 //	@Security	BearerAuth
+//	@ID			listGuardrails
 //	@Router		/guardrails [get]
 func (h *GuardrailHandler) List(c *gin.Context) error {
 	items, err := h.resolver.List(c.Request.Context())
@@ -63,6 +64,7 @@ func validateGuardrail(g *store.Guardrail) error {
 //	@Failure		400			{object}	ErrorResponse
 //	@Failure		500			{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				createGuardrail
 //	@Router			/guardrails [post]
 func (h *GuardrailHandler) Create(c *gin.Context) error {
 	var g store.Guardrail
@@ -90,6 +92,7 @@ func (h *GuardrailHandler) Create(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getGuardrail
 //	@Router		/guardrails/{id} [get]
 func (h *GuardrailHandler) Get(c *gin.Context) error {
 	g, err := h.store.Get(c.Request.Context(), c.Param("id"))
@@ -113,6 +116,7 @@ func (h *GuardrailHandler) Get(c *gin.Context) error {
 //	@Failure	404			{object}	ErrorResponse
 //	@Failure	500			{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			replaceGuardrail
 //	@Router		/guardrails/{id} [put]
 func (h *GuardrailHandler) Update(c *gin.Context) error {
 	var g store.Guardrail
@@ -144,6 +148,7 @@ func (h *GuardrailHandler) Update(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			deleteGuardrail
 //	@Router		/guardrails/{id} [delete]
 func (h *GuardrailHandler) Delete(c *gin.Context) error {
 	if err := h.store.Delete(c.Request.Context(), c.Param("id")); err != nil {

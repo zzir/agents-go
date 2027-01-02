@@ -1,3 +1,4 @@
+import type { HandlerImAccount, HandlerImScheduleView } from '@/lib/api/types';
 import { useMemo, useState } from 'react';
 import { Flash, Link, Select, Stack, Textarea, TextInput } from '@primer/react';
 import { FormDialog } from '@/components/FormDialog';
@@ -5,7 +6,7 @@ import { ClockIcon, LinkExternalIcon } from '@primer/octicons-react';
 import { CheckboxRow } from '@/components/CheckboxRow';
 import { InlineMeta } from '@/components/InlineMeta';
 import { UnsavedForm } from '@/components/UnsavedForm';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { fc } from '@/lib/form';
 import { invalidate, useApi, useNowTicker } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
@@ -14,8 +15,8 @@ import { UnsavedContext } from '@/lib/unsaved';
 import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
 import { requestId, wallTime, wallTimeChoices } from './imTiming';
 
-type Schedule = ApiSchemas['handler.IMScheduleView'];
-type Account = ApiSchemas['handler.IMAccount'];
+type Schedule = HandlerImScheduleView;
+type Account = HandlerImAccount;
 
 function initialTiming(initial: Schedule) {
   const zone = initial.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone;

@@ -1,3 +1,4 @@
+import type { StoreProvider } from '@/lib/api/types';
 import { useState } from 'react';
 import { ActionList, Button, TextInput, Label, Link, Select, Stack } from '@primer/react';
 import { ChevronRightIcon } from '@primer/octicons-react';
@@ -13,7 +14,7 @@ import { filterRows } from '@/lib/listFilter';
 import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference } from '@/lib/access';
 import { useMe } from '@/lib/me';
 import { ResourceRow } from '@/components/ResourceRow';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { BADGE } from '@/lib/badges';
 import { SECRET_MASK } from '@/lib/binding';
 import { usePanelSearch } from '@/lib/panelSearch';
@@ -28,7 +29,7 @@ import { DEFAULT_BASE_URL, chatSetup, readyForChat, decisionModel, decisionURL, 
 
 // A configured endpoint and its credential. Agents and fallbacks point
 // here by id, so this panel is the one place a model-API key is entered.
-type Provider = ApiSchemas['store.Provider'] & { id: string; name: string };
+type Provider = StoreProvider & { id: string; name: string };
 
 const EMPTY = { name: '', type: '', auth_mode: '', api_key: '', base_url: '' };
 type ProviderFormData = typeof EMPTY;

@@ -28,7 +28,7 @@ const providers = [
   { id: 'keyless', name: 'Keyless', owner_id: 'me' },
   { id: 'other', name: 'Other', owner_id: 'other', scope: 'private', api_key: '********' },
 ];
-const sharedAgent = { id: 'shared', name: 'Writer', provider_id: 'team', model: 'example', scope: 'global', owner_id: 'other' };
+const sharedAgent = { skills: [], id: 'shared', name: 'Writer', provider_id: 'team', model: 'example', scope: 'global', owner_id: 'other' };
 let agent: Record<string, unknown>;
 let unsupported: string[];
 const writes: Record<string, unknown>[] = [];
@@ -99,7 +99,7 @@ afterEach(() => {
 
 describe('First session', () => {
   const ready = { id: 'fresh', owner_id: 'me', name: 'Main', api_key: '********' };
-  const created = { id: 'chosen', name: 'Writer', provider_id: ready.id, owner_id: 'me' };
+  const created = { skills: [], id: 'chosen', name: 'Writer', provider_id: ready.id, owner_id: 'me' };
   const start = vi.fn();
   const providerAction = (text: string) => act(async () => {
     [...host.querySelectorAll<HTMLButtonElement>('aside button')].find(b => b.textContent === text)!.click();
@@ -699,7 +699,7 @@ it('saves a decision agent without generation defaults or model listing', async 
     type(model(), 'jev-latest');
     await action('Create agent');
     expect(modelRequests).toEqual([]);
-    expect(writes[writes.length - 1]).toEqual({ name: 'Review', avatar: '', description: '', behavior: { purpose: 'decision' }, model: 'jev-latest', provider_id: 'jev' });
+    expect(writes[writes.length - 1]).toEqual({ skills: [], name: 'Review', avatar: '', description: '', behavior: { purpose: 'decision' }, model: 'jev-latest', provider_id: 'jev' });
   } finally {
     providers.pop();
   }

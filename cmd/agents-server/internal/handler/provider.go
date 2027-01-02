@@ -122,6 +122,7 @@ func providerFailure(err error) error {
 //	@Failure		409	{object}	ErrorResponse	"no API key to list with"
 //	@Failure		502	{object}	ErrorResponse	"the provider refused or is unreachable"
 //	@Security		BearerAuth
+//	@ID				listProviderModels
 //	@Router			/providers/{id}/models [get]
 func (h *ProviderHandler) Models(c *gin.Context) error {
 	pv, err := gatedRow(c, h.store.CrudStore, providerScope, visibleRow)
@@ -173,6 +174,7 @@ type providerTestResp struct {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		502		{object}	ErrorResponse	"the key was refused or the endpoint is unreachable"
 //	@Security		BearerAuth
+//	@ID				testProvider
 //	@Router			/providers/{id}/test [post]
 func (h *ProviderHandler) Test(c *gin.Context) error {
 	pv, err := gatedRow(c, h.store.CrudStore, providerScope, visibleRow)
@@ -279,6 +281,7 @@ func (h *ProviderHandler) bind(c *gin.Context) (*store.Provider, error) {
 //	@Success	200	{array}		store.Provider
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listProviders
 //	@Router		/providers [get]
 func (h *ProviderHandler) List(c *gin.Context) error {
 	list, err := listVisible(c, h.store.CrudStore)
@@ -301,6 +304,7 @@ func (h *ProviderHandler) List(c *gin.Context) error {
 //	@Success	200	{object}	store.Provider
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getProvider
 //	@Router		/providers/{id} [get]
 func (h *ProviderHandler) Get(c *gin.Context) error {
 	pv, err := gatedRow(c, h.store.CrudStore, providerScope, visibleRow)
@@ -351,6 +355,7 @@ func sameScope(kind, current, requested string) error {
 //	@Failure	400	{object}	ErrorResponse
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target scope, or referencing agents block the demote"
 //	@Security	BearerAuth
+//	@ID			setProviderScope
 //	@Router		/providers/{id}/scope [post]
 func (h *ProviderHandler) SetScope(c *gin.Context) error {
 	return setScope(c, h.store.CrudStore, "provider", providerScope, nil,
@@ -378,6 +383,7 @@ func (h *ProviderHandler) SetScope(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"malformed body, or no such user"
 //	@Failure	409	{object}	ErrorResponse	"name collision, or referencing agents block the transfer"
 //	@Security	BearerAuth
+//	@ID			setProviderOwner
 //	@Router		/providers/{id}/owner [put]
 func (h *ProviderHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, userID string) error {
@@ -400,6 +406,7 @@ func (h *ProviderHandler) SetOwner(c *gin.Context) error {
 //	@Failure	400			{object}	ErrorResponse
 //	@Failure	409			{object}	ErrorResponse	"duplicate name"
 //	@Security	BearerAuth
+//	@ID			createProvider
 //	@Router		/providers [post]
 func (h *ProviderHandler) Create(c *gin.Context) error {
 	pv, err := h.bind(c)
@@ -433,6 +440,7 @@ func (h *ProviderHandler) Create(c *gin.Context) error {
 //	@Failure		404			{object}	ErrorResponse
 //	@Failure		409			{object}	ErrorResponse	"duplicate name"
 //	@Security		BearerAuth
+//	@ID				replaceProvider
 //	@Router			/providers/{id} [put]
 func (h *ProviderHandler) Update(c *gin.Context) error {
 	pv, err := h.bind(c)
@@ -478,6 +486,7 @@ func (h *ProviderHandler) Update(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		409	{object}	ErrorResponse	"still referenced"
 //	@Security		BearerAuth
+//	@ID				deleteProvider
 //	@Router			/providers/{id} [delete]
 func (h *ProviderHandler) Delete(c *gin.Context) error {
 	cur, err := gatedRow(c, h.store.CrudStore, providerScope, deletableRow)

@@ -1,15 +1,16 @@
+import type { StoreAgentConfig } from '@/lib/api/types';
 import { useState } from 'react';
 import { Flash, Heading, Link, Stack, Textarea, TextInput } from '@primer/react';
 import { AgentPicker } from '@/components/AgentPicker';
 import { HubEditor } from '@/components/HubEditor';
-import { api, type ApiSchemas, type IMDefinition, type IMDefinitionFields } from '@/lib/api';
+import { api, type IMDefinition, type IMDefinitionFields } from '@/lib/api';
 import { fc, seg, useFormDraft } from '@/lib/form';
 import { useMe } from '@/lib/me';
 import { settingsHash, viewHash } from '@/lib/route';
 import { toast } from '@/lib/toast';
 import { eligibleAgent, responseModeHint } from './imAgent';
 
-type Agent = ApiSchemas['store.AgentConfig'];
+type Agent = StoreAgentConfig;
 
 export function AgentSetup({ global = false, installed = false }: { global?: boolean; installed?: boolean }) {
   return (

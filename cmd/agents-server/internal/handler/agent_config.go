@@ -172,6 +172,7 @@ func (h *AgentConfigHandler) providerRef(c *gin.Context, ac *store.AgentConfig, 
 //	@Success	200	{array}		store.AgentConfig
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listAgents
 //	@Router		/agents [get]
 func (h *AgentConfigHandler) List(c *gin.Context) error {
 	configs, err := listVisible(c, h.store.CrudStore)
@@ -194,6 +195,7 @@ func (h *AgentConfigHandler) List(c *gin.Context) error {
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				createAgent
 //	@Router			/agents [post]
 func (h *AgentConfigHandler) Create(c *gin.Context) error {
 	var ac store.AgentConfig
@@ -230,6 +232,7 @@ func (h *AgentConfigHandler) Create(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getAgent
 //	@Router		/agents/{id} [get]
 func (h *AgentConfigHandler) Get(c *gin.Context) error {
 	ac, err := gatedRow(c, h.store.CrudStore, agentScope, visibleRow)
@@ -254,6 +257,7 @@ func (h *AgentConfigHandler) Get(c *gin.Context) error {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				replaceAgent
 //	@Router			/agents/{id} [put]
 func (h *AgentConfigHandler) Update(c *gin.Context) error {
 	var ac store.AgentConfig
@@ -302,6 +306,7 @@ func (h *AgentConfigHandler) Update(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				deleteAgent
 //	@Router			/agents/{id} [delete]
 func (h *AgentConfigHandler) Delete(c *gin.Context) error {
 	if err := deleteOwned(c, h.store.CrudStore, agentScope, h.store.DeleteOwnedBy); err != nil {
@@ -323,6 +328,7 @@ func (h *AgentConfigHandler) Delete(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"a promote holds non-global references"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target scope"
 //	@Security	BearerAuth
+//	@ID			setAgentScope
 //	@Router		/agents/{id}/scope [post]
 func (h *AgentConfigHandler) SetScope(c *gin.Context) error {
 	// The store rechecks ownership and references after the handler's validation.
@@ -345,6 +351,7 @@ func (h *AgentConfigHandler) SetScope(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"malformed body, or no such user"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target owner's namespace"
 //	@Security	BearerAuth
+//	@ID			setAgentOwner
 //	@Router		/agents/{id}/owner [put]
 func (h *AgentConfigHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, userID string) error {

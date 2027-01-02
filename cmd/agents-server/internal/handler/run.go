@@ -41,6 +41,11 @@ type createRunReq struct {
 	WorkspaceID string `json:"workspace_id"`
 }
 
+type waitedRunResp struct {
+	createRunResp
+	FinalOutput *string `json:"final_output,omitempty"`
+}
+
 type createRunResp struct {
 	RunID     string `json:"run_id"`
 	SessionID string `json:"session_id"`
@@ -59,14 +64,15 @@ type createRunResp struct {
 //	@Param			Prefer	header		string			false	"wait=N — hold the request up to N seconds for the run to end"
 //	@Param			run		body		createRunReq	true	"Run input"
 //	@Success		201		{object}	createRunResp
-//	@Success		200		{object}	map[string]interface{}	"Final result (the wait ended with the run)"
-//	@Success		202		{object}	createRunResp			"Still running when the wait ran out"
+//	@Success		200		{object}	waitedRunResp	"Final result (the wait ended with the run)"
+//	@Success		202		{object}	createRunResp	"Still running when the wait ran out"
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		409		{object}	ErrorResponse	"session already has an active run, or the sandbox config kept changing under the bind"
 //	@Failure		502		{object}	ErrorResponse	"the awaited run failed or was cancelled"
 //	@Failure		503		{object}	ErrorResponse	"the server is shutting down"
 //	@Security		BearerAuth
+//	@ID				createRun
 //	@Router			/sessions/{id}/runs [post]
 func (h *RunHandler) Create(c *gin.Context) error {
 	sessionID := c.Param("id")
@@ -139,13 +145,13 @@ func (h *RunHandler) createAndWait(c *gin.Context, sessionID string, req createR
 		case res.Interrupted:
 			// Paused for tool approval: report the state; a decision resumes
 			// the same run id.
-			c.JSON(http.StatusOK, gin.H{"run_id": runID, "session_id": sessionID, "status": string(bridge.RunInterrupted)})
+			c.JSON(http.StatusOK, waitedRunResp{createRunResp: createRunResp{RunID: runID, SessionID: sessionID, Status: string(bridge.RunInterrupted)}})
 		case res.Cancelled:
 			return upstream("run cancelled")
 		case res.ErrCode != "":
 			return upstream(res.ErrMessage)
 		default:
-			c.JSON(http.StatusOK, gin.H{"run_id": runID, "session_id": sessionID, "status": string(bridge.RunCompleted), "final_output": res.FinalText})
+			c.JSON(http.StatusOK, waitedRunResp{createRunResp: createRunResp{RunID: runID, SessionID: sessionID, Status: string(bridge.RunCompleted)}, FinalOutput: &res.FinalText})
 		}
 	}
 	return nil
@@ -160,6 +166,7 @@ func (h *RunHandler) createAndWait(c *gin.Context, sessionID string, req createR
 //	@Success	200	{object}	bridge.RunInfo
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getRun
 //	@Router		/runs/{id} [get]
 func (h *RunHandler) Get(c *gin.Context) error {
 	info, ok := h.runner.Hub().Info(c.Param("id"))
@@ -180,6 +187,7 @@ func (h *RunHandler) Get(c *gin.Context) error {
 //	@Success		204		"cancelling"
 //	@Failure		404		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				cancelRun
 //	@Router			/runs/{id}/cancel [post]
 func (h *RunHandler) Cancel(c *gin.Context) error {
 	if c.Query("mode") == "graceful" {
@@ -231,6 +239,7 @@ func injectRefusal(status bridge.RunStatus) string {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		409		{object}	ErrorResponse	"the run is paused for approval, still starting, or has ended"
 //	@Security		BearerAuth
+//	@ID				injectRun
 //	@Router			/runs/{id}/inject [post]
 func (h *RunHandler) Inject(c *gin.Context) error {
 	var req injectReq
@@ -278,6 +287,7 @@ func (h *RunHandler) Inject(c *gin.Context) error {
 //	@Failure		400			{object}	ErrorResponse	"from_seq or Last-Event-ID is not a non-negative integer"
 //	@Failure		404			{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				streamRunEvents
 //	@Router			/runs/{id}/events [get]
 func (h *RunHandler) Events(c *gin.Context) error {
 	runID := c.Param("id")

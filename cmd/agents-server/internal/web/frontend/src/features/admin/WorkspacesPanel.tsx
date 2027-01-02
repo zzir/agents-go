@@ -1,10 +1,11 @@
+import type { StoreWorkspace } from '@/lib/api/types';
 import { OverflowText } from '@/components/OverflowText';
 import { useCallback, useMemo } from 'react';
 import { ActionList, useConfirm } from '@primer/react';
 import type { Column } from '@primer/react/experimental';
 import { FileDirectoryIcon } from '@primer/octicons-react';
 import { RowMenu, actionsColumn } from '@/components/ListTable';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { useOwnerLabels } from '@/lib/owners';
 import { formatTime } from '@/lib/time';
@@ -13,7 +14,7 @@ import { InlineMeta } from '@/components/InlineMeta';
 import { OwnerCell, ownerLabel } from '@/features/admin/OwnerCell';
 import { AdminListPage } from '@/features/admin/AdminListPage';
 
-type WorkspaceRow = Omit<ApiSchemas['store.Workspace'], 'id'> & { id: string; sandbox: string; rebuildable: boolean };
+type WorkspaceRow = Omit<StoreWorkspace, 'id'> & { id: string; sandbox: string; rebuildable: boolean };
 
 // Shorten Docker hints to their volume name. Other sandboxes supply an instance reference.
 const volumeOf = (hint?: string) => hint?.match(/^docker volume (\S+) on /)?.[1] ?? '';

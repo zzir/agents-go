@@ -284,6 +284,7 @@ func (h *IMHandler) bindVision(ctx context.Context, a *store.IMAccount, req *IMS
 //	@Success	200	{object}	IMOverview
 //	@Failure	403	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listImConnections
 //	@Router		/im/accounts [get]
 func (h *IMHandler) List(c *gin.Context) error {
 	u, ok := server.CurrentUser(c)
@@ -343,6 +344,7 @@ func (h *IMHandler) List(c *gin.Context) error {
 //	@Success	200	{object}	IMAccount
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getImConnection
 //	@Router		/im/accounts/{id} [get]
 func (h *IMHandler) Get(c *gin.Context) error {
 	a, err := h.owned(c)
@@ -367,6 +369,7 @@ func (h *IMHandler) Get(c *gin.Context) error {
 //	@Success	201			{object}	IMAccount
 //	@Failure	400,403,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			createImConnection
 //	@Router		/im/accounts [post]
 func (h *IMHandler) Create(c *gin.Context) error {
 	var req NewIMConnection
@@ -397,6 +400,7 @@ func (h *IMHandler) Create(c *gin.Context) error {
 //	@Success	200				{object}	IMAccount
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			applyImDefinition
 //	@Router		/im/accounts/{id}/apply-definition [post]
 func (h *IMHandler) ApplyDefinition(c *gin.Context) error {
 	var req IMDefinitionRevision
@@ -425,6 +429,7 @@ func (h *IMHandler) ApplyDefinition(c *gin.Context) error {
 //	@Success	200				{object}	IMAccount
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			replaceImConnection
 //	@Router		/im/accounts/{id} [put]
 func (h *IMHandler) Update(c *gin.Context) error {
 	id := c.Param("id")
@@ -494,6 +499,7 @@ func decodeIMSettings(c *gin.Context, dst any) bool {
 //	@Success	204
 //	@Failure	403,404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			disableImConnection
 //	@Router		/im/accounts/{id}/disable [post]
 func (h *IMHandler) Disable(c *gin.Context) error {
 	ctx, id := c.Request.Context(), c.Param("id")
@@ -532,6 +538,7 @@ func (h *IMHandler) syncDisabled(ctx context.Context, owner string) error {
 //	@Success	204
 //	@Failure	400,403,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			replaceImPolicy
 //	@Router		/im/policy [put]
 func (h *IMHandler) Policy(c *gin.Context) error {
 	var p store.IMSitePolicy
@@ -570,6 +577,7 @@ type IMIntervention struct {
 //	@Success	204
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			interveneImConnection
 //	@Router		/im/intervention [post]
 func (h *IMHandler) Intervene(c *gin.Context) error {
 	var d IMIntervention
@@ -602,6 +610,7 @@ func (h *IMHandler) Intervene(c *gin.Context) error {
 //	@Success	204
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			deleteImConnection
 //	@Router		/im/accounts/{id} [delete]
 func (h *IMHandler) Delete(c *gin.Context) error {
 	v, err := queryInt(c, "version")
@@ -626,6 +635,7 @@ func (h *IMHandler) Delete(c *gin.Context) error {
 //	@Success	200		{object}	object
 //	@Failure	400,403	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			previewImManifest
 //	@Router		/im/manifest [post]
 func (h *IMHandler) Preview(c *gin.Context) error {
 	var req imManifestRequest
@@ -644,6 +654,7 @@ func (h *IMHandler) Preview(c *gin.Context) error {
 //	@Success	200			{object}	object
 //	@Failure	400,403,404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getImManifest
 //	@Router		/im/accounts/{id}/manifest [get]
 func (h *IMHandler) Manifest(c *gin.Context) error {
 	a, err := h.owned(c)
@@ -672,6 +683,7 @@ func renderManifest(c *gin.Context, name, description string, options slack.Mani
 //	@Success	200		{array}		store.IMOutbound
 //	@Failure	403,404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listImDeliveries
 //	@Router		/im/accounts/{id}/deliveries [get]
 func (h *IMHandler) Deliveries(c *gin.Context) error {
 	a, err := h.owned(c)
@@ -699,6 +711,7 @@ var slackMessageTS = regexp.MustCompile(`^[0-9]{1,12}\.[0-9]{1,6}$`)
 //	@Success	204
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			resolveImDelivery
 //	@Router		/im/accounts/{id}/deliveries/{message_id} [post]
 func (h *IMHandler) Resolve(c *gin.Context) error {
 	a, err := h.owned(c)
@@ -759,6 +772,7 @@ func (h *IMHandler) Resolve(c *gin.Context) error {
 //	@Success	200	{object}	map[string]string
 //	@Failure	403	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listImEmoji
 //	@Router		/im/emoji [get]
 func (h *IMHandler) Emoji(c *gin.Context) error {
 	c.Header("Cache-Control", "private, max-age=86400")
@@ -777,6 +791,7 @@ func (h *IMHandler) Emoji(c *gin.Context) error {
 //	@Failure	400		{object}	ErrorResponse
 //	@Failure	404		{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getImHistory
 //	@Router		/im/sessions/{id} [get]
 func (h *IMHandler) History(c *gin.Context) error {
 	sess, err := gatedSession(c, h.st.Sessions)

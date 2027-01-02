@@ -444,7 +444,7 @@ type Sandbox struct {
 
 	// Config holds the settings as JSON (DockerConfig or E2BConfig), exchanged
 	// with the API as a raw object.
-	Config json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty"`
+	Config json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty" swaggertype:"object"`
 
 	// Prompt is appended to the instructions of every agent in a session bound
 	// to a workspace here; an edit reaches the next run.
@@ -568,7 +568,7 @@ type Guardrail struct {
 	// tool_input, tool_output.
 	Stages    []string        `bun:"stages,type:text"   json:"stages"`
 	Mode      string          `bun:"mode,notnull"       json:"mode"` // regex | max_length | model
-	Config    json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty"`
+	Config    json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty" swaggertype:"object"`
 	CreatedAt time.Time       `bun:"created_at,notnull" json:"created_at"`
 	UpdatedAt time.Time       `bun:"updated_at,notnull" json:"updated_at"`
 }
@@ -697,7 +697,15 @@ func (m *Workflow) BeforeAppendModel(_ context.Context, q bun.Query) error {
 	if err := stampScope(q, &m.Scope, m.OwnerID); err != nil {
 		return err
 	}
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	if _, ok := q.(*bun.InsertQuery); ok {
+		m.SetRevision = NewID()
+		m.EditVersion = 1
+		m.Revision = Revision{m.ID, 1}.String()
+	}
+	return nil
 }
 
 // BeforeAppendModel stamps the id, timestamps and scope; bun invokes it on

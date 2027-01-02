@@ -50,6 +50,7 @@ type skillReq struct {
 //	@Produce	json
 //	@Success	200	{array}	store.Skill
 //	@Security	BearerAuth
+//	@ID			listSkills
 //	@Router		/skills [get]
 func (h *SkillHandler) List(c *gin.Context) error {
 	ownerID, admin, err := callerScope(c)
@@ -73,6 +74,7 @@ func (h *SkillHandler) List(c *gin.Context) error {
 //	@Success	200	{object}	store.Skill
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getSkill
 //	@Router		/skills/{id} [get]
 func (h *SkillHandler) Get(c *gin.Context) error {
 	sk, err := gatedRow(c, h.store.CrudStore, skillScope, visibleRow)
@@ -111,6 +113,7 @@ func parseSkillContent(content string) (skills.Skill, error) {
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		409		{object}	ErrorResponse	"name already in use"
 //	@Security		BearerAuth
+//	@ID				createSkill
 //	@Router			/skills [post]
 func (h *SkillHandler) Create(c *gin.Context) error {
 	var req skillReq
@@ -146,6 +149,7 @@ func (h *SkillHandler) Create(c *gin.Context) error {
 //	@Failure	404		{object}	ErrorResponse
 //	@Failure	409		{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			replaceSkill
 //	@Router		/skills/{id} [put]
 func (h *SkillHandler) Update(c *gin.Context) error {
 	var req skillReq
@@ -186,6 +190,7 @@ func (h *SkillHandler) Update(c *gin.Context) error {
 //	@Success	204	"deleted"
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			deleteSkill
 //	@Router		/skills/{id} [delete]
 func (h *SkillHandler) Delete(c *gin.Context) error {
 	if err := deleteOwned(c, h.store.CrudStore, skillScope, h.store.DeleteOwnedBy); err != nil {
@@ -207,6 +212,7 @@ func (h *SkillHandler) Delete(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"an imported skill flips with its repo"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target scope"
 //	@Security	BearerAuth
+//	@ID			setSkillScope
 //	@Router		/skills/{id}/scope [post]
 func (h *SkillHandler) SetScope(c *gin.Context) error {
 	// setScope has decided visibility by the time this refusal runs, so it is
@@ -241,6 +247,7 @@ type repoScopeReq struct {
 //	@Failure	404	{object}	ErrorResponse	"no such repo group"
 //	@Failure	409	{object}	ErrorResponse	"already in that scope, or a name collision in the target scope"
 //	@Security	BearerAuth
+//	@ID			setSkillRepoScope
 //	@Router		/skill-repos/scope [post]
 func (h *SkillHandler) SetRepoScope(c *gin.Context) error {
 	var req repoScopeReq
@@ -291,6 +298,7 @@ func (h *SkillHandler) SetRepoScope(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"malformed body, or no such user"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target owner's namespace"
 //	@Security	BearerAuth
+//	@ID			setSkillOwner
 //	@Router		/skills/{id}/owner [put]
 func (h *SkillHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, userID string) error {

@@ -154,6 +154,7 @@ func (h *McpServerHandler) status(cfg *store.McpServerConfig, connected bool) st
 //	@Success	200	{array}		mcpServerListItem
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listMcpServers
 //	@Router		/mcp-servers [get]
 func (h *McpServerHandler) List(c *gin.Context) error {
 	configs, err := listVisible(c, h.store.CrudStore)
@@ -260,6 +261,7 @@ func (r *mcpServerReq) validate() error {
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				createMcpServer
 //	@Router			/mcp-servers [post]
 func (h *McpServerHandler) Create(c *gin.Context) error {
 	var req mcpServerReq
@@ -298,6 +300,7 @@ func (h *McpServerHandler) Create(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getMcpServer
 //	@Router		/mcp-servers/{id} [get]
 func (h *McpServerHandler) Get(c *gin.Context) error {
 	cfg, err := gatedRow(c, h.store.CrudStore, mcpScope, visibleRow)
@@ -327,6 +330,7 @@ func mcpScope(m *store.McpServerConfig) (string, string) { return m.Scope, m.Own
 //	@Failure		409		{object}	ErrorResponse	"configuration changed or duplicate name"
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				replaceMcpServer
 //	@Router			/mcp-servers/{id} [put]
 func (h *McpServerHandler) Update(c *gin.Context) error {
 	var req mcpServerReq
@@ -400,6 +404,7 @@ func oauthIdentityChanged(next, prev json.RawMessage) bool {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			deleteMcpServer
 //	@Router		/mcp-servers/{id} [delete]
 func (h *McpServerHandler) Delete(c *gin.Context) error {
 	// Row first, then disconnect: a failed delete must not strand a persisted
@@ -424,6 +429,7 @@ func (h *McpServerHandler) Delete(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target scope"
 //	@Security	BearerAuth
+//	@ID			setMcpServerScope
 //	@Router		/mcp-servers/{id}/scope [post]
 func (h *McpServerHandler) SetScope(c *gin.Context) error {
 	return setScope(c, h.store.CrudStore, "MCP server", mcpScope, nil, func(ctx context.Context, id, scope, owner string) error {
@@ -445,6 +451,7 @@ func (h *McpServerHandler) SetScope(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"malformed body, or no such user"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target owner's namespace"
 //	@Security	BearerAuth
+//	@ID			setMcpServerOwner
 //	@Router		/mcp-servers/{id}/owner [put]
 func (h *McpServerHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, owner string) error {
@@ -487,6 +494,7 @@ type mcpConnectResp struct {
 //	@Failure		409	{object}	ErrorResponse	"server is disabled"
 //	@Failure		502	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				connectMcpServer
 //	@Router			/mcp-servers/{id}/connect [post]
 func (h *McpServerHandler) Connect(c *gin.Context) error {
 	cfg, err := gatedRow(c, h.store.CrudStore, mcpScope, editableRow)
@@ -553,6 +561,7 @@ func (h *McpServerHandler) externalOrigin(r *http.Request) string {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			clearMcpOAuth
 //	@Router		/mcp-servers/{id}/oauth-token [delete]
 func (h *McpServerHandler) ClearOAuth(c *gin.Context) error {
 	id := c.Param("id")
@@ -576,12 +585,13 @@ func (h *McpServerHandler) ClearOAuth(c *gin.Context) error {
 //	@Description	Browser-facing redirect target of the OAuth flow (no auth token required). Renders an HTML result page, not JSON.
 //	@Tags			mcp-servers
 //	@Produce		html
-//	@Param			state	query		string	true	"OAuth state"
-//	@Param			code	query		string	true	"Authorization code"
+//	@Param			state	query		string	false	"OAuth state"
+//	@Param			code	query		string	false	"Authorization code"
 //	@Param			iss		query		string	false	"RFC 9207 issuer identifier"
 //	@Param			error	query		string	false	"Provider error, e.g. access_denied"
 //	@Success		200		{string}	string	"HTML result page"
 //	@Failure		400		{string}	string	"missing state or code parameter"
+//	@ID				completeMcpOAuth
 //	@Router			/mcp-servers/oauth/callback [get]
 func (h *McpServerHandler) OAuthCallback(c *gin.Context) error {
 	// The request logger redacts the query, so the outcome is logged here.
@@ -666,6 +676,7 @@ type mcpToolInfo struct {
 //	@Failure	409	{object}	ErrorResponse	"server not connected"
 //	@Failure	502	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listMcpTools
 //	@Router		/mcp-servers/{id}/tools [get]
 func (h *McpServerHandler) Tools(c *gin.Context) error {
 	id := c.Param("id")

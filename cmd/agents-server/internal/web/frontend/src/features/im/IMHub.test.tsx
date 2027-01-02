@@ -365,8 +365,8 @@ describe('Unified IM agent editor', () => {
     try {
       window.history.replaceState(null, '', '#/im');
       const list = vi.spyOn(api.agents, 'list').mockResolvedValue([
-        { id: 'no-memory', scope: 'global' },
-        { id: 'private', owner_id: 'someone', memory: { memory_tools: true } },
+        { skills: [], name: 'Example', id: 'no-memory', scope: 'global' },
+        { skills: [], name: 'Example', id: 'private', owner_id: 'someone', memory: { memory_tools: true } },
       ]);
       await act(async () => { invalidate('agents'); });
       expect(host.querySelector('a[href="#/im?settings=agents"]')).not.toBeNull();
@@ -747,7 +747,7 @@ describe('IM account boundaries', () => {
     ['active', '🔭'.repeat(301), true, true], ['active', 'Answer release questions', false, false],
   ] as const)('validates %s snapshot details for saving and manifest previews (%#)', async (response_mode, description, save, manifest) => {
     const initial = { ...mine, description, response_mode };
-    const main = { id: 'agent', scope: 'global', memory: { memory_tools: true } };
+    const main = { skills: [], name: 'Example', id: 'agent', scope: 'global', memory: { memory_tools: true } };
     await act(async () => { root.render(<IMAccountForm initial={initial} accounts={[]} agents={[main]} onClose={vi.fn()} />); });
     await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Renamed');
     await toggleGroup('Manage credentials');
@@ -757,7 +757,7 @@ describe('IM account boundaries', () => {
 
   it('retains a server exclusive to an allowed background agent on an active connection', async () => {
     const initial = { ...mine, response_mode: 'active' as const, mcp_servers: ['team'], task_agents: ['helper'] };
-    const main = { id: 'agent', name: 'Planner', scope: 'global', memory: { memory_tools: true } };
+    const main = { skills: [], id: 'agent', name: 'Planner', scope: 'global', memory: { memory_tools: true } };
     const helper = { ...main, id: 'helper', name: 'Analyst', tools: ['team', 'personal', 'global-slack'] };
     const other = { ...main, id: 'other', name: 'Writer', tools: ['unused'] };
     await act(async () => { root.render(<IMAccountForm initial={initial} accounts={[]} agents={[main, helper, other]} onClose={vi.fn()} />); });
@@ -773,7 +773,7 @@ describe('IM account boundaries', () => {
 
   it.each(['active', 'passive'] as const)('exposes only shared tools in %s mode even on an agent with private Slack access', async response_mode => {
     const initial = { ...mine, members: ['U2'], channels: ['C1'], response_mode };
-    const agent = { id: 'agent', scope: 'private', owner_id: 'me', memory: { memory_tools: true },
+    const agent = { skills: [], name: 'Example', id: 'agent', scope: 'private', owner_id: 'me', memory: { memory_tools: true },
       tools: ['team', 'personal', 'foreign', 'private-slack', 'global-slack', 'wrong-slack'] };
     await act(async () => { root.render(<IMAccountForm initial={initial} accounts={[]} agents={[agent]} onClose={vi.fn()} />); });
     await expand('Shared MCP servers');
@@ -792,7 +792,7 @@ describe('IM account boundaries', () => {
 
   it('requires removing a server that is no longer shared before saving', async () => {
     const initial = { ...mine, mcp_servers: ['team', 'personal'] };
-    const agent = { id: 'agent', scope: 'global', memory: { memory_tools: true }, tools: ['team', 'personal'] };
+    const agent = { skills: [], name: 'Example', id: 'agent', scope: 'global', memory: { memory_tools: true }, tools: ['team', 'personal'] };
     await act(async () => { root.render(<IMAccountForm initial={initial} accounts={[]} agents={[agent]} onClose={vi.fn()} />); });
     await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Renamed');
     expect(buttons('Save changes')[0].disabled).toBe(true);

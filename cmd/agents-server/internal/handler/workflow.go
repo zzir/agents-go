@@ -53,6 +53,7 @@ type runWorkflowReq struct {
 //	@Failure		409		{object}	ErrorResponse
 //	@Failure		503		{object}	ErrorResponse	"the server is shutting down"
 //	@Security		BearerAuth
+//	@ID				runWorkflow
 //	@Router			/workflows/{id}/runs [post]
 func (h *WorkflowHandler) Run(c *gin.Context) error {
 	var req runWorkflowReq
@@ -89,10 +90,20 @@ func (h *WorkflowHandler) Run(c *gin.Context) error {
 
 // bind decodes and validates an incoming definition, every step's agent
 // included, reporting the failure itself.
+type workflowInput struct {
+	Name        string               `json:"name"`
+	Description string               `json:"description"`
+	Steps       store.WorkflowSteps  `json:"steps"`
+	Budget      store.WorkflowBudget `json:"budget"`
+	Scope       string               `json:"scope,omitempty"`
+}
+
 func (h *WorkflowHandler) bind(c *gin.Context, wf *store.Workflow) error {
-	if err := c.ShouldBindJSON(wf); err != nil {
+	var input workflowInput
+	if err := decodeObject(c, &input, "name", "description", "steps"); err != nil {
 		return badRequest(err.Error())
 	}
+	*wf = store.Workflow{Name: input.Name, Description: input.Description, Steps: input.Steps, Budget: input.Budget, Scope: input.Scope}
 	if err := store.NormalizeWorkflow(wf); err != nil {
 		return badRequest(err.Error())
 	}
@@ -129,6 +140,7 @@ func (h *WorkflowHandler) validateStepAgents(c *gin.Context, wf *store.Workflow)
 //	@Success	200	{array}		store.Workflow
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listWorkflows
 //	@Router		/workflows [get]
 func (h *WorkflowHandler) List(c *gin.Context) error {
 	list, err := listVisible(c, h.store.CrudStore)
@@ -148,6 +160,7 @@ func (h *WorkflowHandler) List(c *gin.Context) error {
 //	@Success	200	{object}	store.Workflow
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getWorkflow
 //	@Router		/workflows/{id} [get]
 func (h *WorkflowHandler) Get(c *gin.Context) error {
 	wf, err := gatedRow(c, h.store.CrudStore, workflowScope, visibleRow)
@@ -168,11 +181,12 @@ func workflowScope(w *store.Workflow) (string, string) { return w.Scope, w.Owner
 //	@Tags			workflows
 //	@Accept			json
 //	@Produce		json
-//	@Param			workflow	body		store.Workflow	true	"Workflow"
+//	@Param			workflow	body		workflowInput	true	"Workflow"
 //	@Success		201			{object}	store.Workflow
 //	@Failure		400			{object}	ErrorResponse
 //	@Failure		409			{object}	ErrorResponse	"duplicate name"
 //	@Security		BearerAuth
+//	@ID				createWorkflow
 //	@Router			/workflows [post]
 func (h *WorkflowHandler) Create(c *gin.Context) error {
 	var wf store.Workflow
@@ -201,12 +215,13 @@ func (h *WorkflowHandler) Create(c *gin.Context) error {
 //	@Accept			json
 //	@Produce		json
 //	@Param			id			path		string			true	"Workflow ID"
-//	@Param			workflow	body		store.Workflow	true	"Workflow"
+//	@Param			workflow	body		workflowInput	true	"Workflow"
 //	@Success		200			{object}	store.Workflow
 //	@Failure		400			{object}	ErrorResponse
 //	@Failure		404			{object}	ErrorResponse
 //	@Failure		409			{object}	ErrorResponse	"duplicate name"
 //	@Security		BearerAuth
+//	@ID				replaceWorkflow
 //	@Router			/workflows/{id} [put]
 func (h *WorkflowHandler) Update(c *gin.Context) error {
 	var wf store.Workflow
@@ -249,6 +264,7 @@ func (h *WorkflowHandler) Update(c *gin.Context) error {
 //	@Success		204
 //	@Failure		404	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				deleteWorkflow
 //	@Router			/workflows/{id} [delete]
 func (h *WorkflowHandler) Delete(c *gin.Context) error {
 	// The workflow store's own delete: its triggers go with it.
@@ -271,6 +287,7 @@ func (h *WorkflowHandler) Delete(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"a promote holds non-global step agents"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target scope"
 //	@Security	BearerAuth
+//	@ID			setWorkflowScope
 //	@Router		/workflows/{id}/scope [post]
 func (h *WorkflowHandler) SetScope(c *gin.Context) error {
 	return setScope(c, h.store.CrudStore, "workflow", workflowScope,
@@ -292,6 +309,7 @@ func (h *WorkflowHandler) SetScope(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"malformed body, or no such user"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target owner's namespace"
 //	@Security	BearerAuth
+//	@ID			setWorkflowOwner
 //	@Router		/workflows/{id}/owner [put]
 func (h *WorkflowHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, userID string) error {

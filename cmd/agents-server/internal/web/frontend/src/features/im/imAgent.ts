@@ -1,7 +1,8 @@
+import type { HandlerImAccount, StoreAgentConfig } from '@/lib/api/types';
 import { canReference, type ScopedRow } from '@/lib/access';
-import type { ApiSchemas, IMDefinition } from '@/lib/api';
+import type { IMDefinition } from '@/lib/api';
 
-type Agent = ApiSchemas['store.AgentConfig'];
+type Agent = StoreAgentConfig;
 
 export function hasMemory(a: Agent) {
   return !!a.memory?.memory_tools || (!!a.compaction?.compaction_enabled && ['hybrid', 'reset'].includes(a.compaction.compaction_mode || ''));
@@ -17,7 +18,7 @@ export function responseModeHint(mode?: string) {
     : 'Passive · Answers DMs and mentions. After a mention and reply, ask related follow-ups in that thread.';
 }
 
-type Account = ApiSchemas['handler.IMAccount'];
+type Account = HandlerImAccount;
 export type IMRow = { key: string; name: string; source?: IMDefinition; account?: Account };
 
 // A connected bot replaces its source in the list. A local alias still needs

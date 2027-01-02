@@ -58,6 +58,7 @@ func (h *SandboxHandler) bump(ctx context.Context, sandboxID string) error {
 //	@Success	200	{array}		store.Sandbox
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listSandboxs
 //	@Router		/sandboxes [get]
 func (h *SandboxHandler) List(c *gin.Context) error {
 	rows, err := h.store.List(c.Request.Context())
@@ -74,7 +75,7 @@ func (h *SandboxHandler) List(c *gin.Context) error {
 type sandboxReq struct {
 	Name   string          `json:"name"`
 	Type   string          `json:"type"`
-	Config json.RawMessage `json:"config"`
+	Config json.RawMessage `json:"config" swaggertype:"object"`
 	// Prompt is appended to the instructions of every agent in a session bound
 	// to a workspace on this sandbox; an edit reaches the next run, retiring nothing.
 	Prompt string `json:"prompt,omitempty"`
@@ -114,6 +115,7 @@ func (h *SandboxHandler) validate(req *sandboxReq) error {
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				createSandbox
 //	@Router			/sandboxes [post]
 func (h *SandboxHandler) Create(c *gin.Context) error {
 	var req sandboxReq
@@ -152,6 +154,7 @@ func (h *SandboxHandler) Create(c *gin.Context) error {
 //	@Success	200	{object}	store.Sandbox
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getSandbox
 //	@Router		/sandboxes/{id} [get]
 func (h *SandboxHandler) Get(c *gin.Context) error {
 	sb, err := h.store.Get(c.Request.Context(), c.Param("id"))
@@ -178,6 +181,7 @@ func (h *SandboxHandler) Get(c *gin.Context) error {
 //	@Failure		409		{object}	ErrorResponse	"identity change refused (workspaces live on it), or the row changed concurrently — re-read and retry"
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				replaceSandbox
 //	@Router			/sandboxes/{id} [put]
 func (h *SandboxHandler) Update(c *gin.Context) error {
 	var req sandboxReq
@@ -258,6 +262,7 @@ func (h *SandboxHandler) Update(c *gin.Context) error {
 //	@Failure	409	{object}	ErrorResponse	"workspaces live on this sandbox"
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			deleteSandbox
 //	@Router		/sandboxes/{id} [delete]
 func (h *SandboxHandler) Delete(c *gin.Context) error {
 	workspaces, err := h.store.DeleteIfUnreferenced(c.Request.Context(), c.Param("id"))
@@ -282,6 +287,7 @@ func (h *SandboxHandler) Delete(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		502	{object}	ErrorResponse	"sandbox unreachable"
 //	@Security		BearerAuth
+//	@ID				testSandbox
 //	@Router			/sandboxes/{id}/test [post]
 func (h *SandboxHandler) Test(c *gin.Context) error {
 	ctx := c.Request.Context()

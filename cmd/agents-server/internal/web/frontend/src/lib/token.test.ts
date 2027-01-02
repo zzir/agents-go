@@ -66,3 +66,65 @@ describe('account changes', () => {
     }
   });
 });
+
+
+describe('generated server request', () => {
+  const info = { version: 'test', timezone: 'UTC', credentials_sealed: false };
+  beforeEach(() => setToken('first', { persist: true }));
+
+  it('sends a single same-origin bearer and decodes required fields', async () => {
+    const send = vi.fn(async (r: Request) => {
+      expect(r.url).toBe(location.origin + '/api/v1/server');
+      expect(r.method).toBe('GET');
+      expect(r.headers.get('authorization')).toBe('Bearer first');
+      expect(r.headers.has('content-type')).toBe(false);
+      return Response.json(info);
+    });
+    vi.stubGlobal('fetch', send);
+    expect(await api.server()).toEqual(info);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it.each([401, 403, 502])('keeps status on non-JSON HTTP %d', async status => {
+    vi.stubGlobal('fetch', async () => new Response('failure', { status }));
+    await expect(api.server()).rejects.toMatchObject({ status });
+    expect(getToken()).toBe(status === 401 ? '' : 'first');
+  });
+
+  it('rejects malformed success, network failure and cancellation without retry', async () => {
+    const send = vi.fn().mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(new Response('{'))
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockImplementationOnce((r: Request) => r.signal.throwIfAborted());
+    vi.stubGlobal('fetch', send);
+    await expect(api.server()).rejects.toThrow('Invalid server');
+    await expect(api.server()).rejects.toThrow();
+    await expect(api.server()).rejects.toThrow('offline');
+    const controller = new AbortController();
+    const read = api.server(controller.signal);
+    controller.abort();
+    await expect(read).rejects.toMatchObject({ name: 'AbortError' });
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(['tab', 'page'])('discards a %s identity change before dispatch and during decoding', async kind => {
+    const replace = () => kind === 'page' ? setToken('second', { persist: true }) : localStorage.setItem(TOKEN_KEY, 'second');
+    const send = vi.fn(async () => {
+      const response = Response.json(info);
+      vi.spyOn(response, 'text').mockImplementation(async () => {
+        replace();
+        return JSON.stringify(info);
+      });
+      return response;
+    });
+    vi.stubGlobal('fetch', send);
+    const early = api.server();
+    replace();
+    await expect(early).rejects.toThrow('unauthorized');
+    expect(send).not.toHaveBeenCalled();
+    setToken('first', { persist: true });
+    await expect(api.server()).rejects.toThrow('unauthorized');
+    expect(send).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(TOKEN_KEY)).toBe('second');
+  });
+});

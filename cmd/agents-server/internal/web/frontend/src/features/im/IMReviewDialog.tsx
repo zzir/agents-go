@@ -1,13 +1,14 @@
+import type { HandlerImAccount, StoreAgentConfig } from '@/lib/api/types';
 import { useState } from 'react';
 import { Flash, Stack } from '@primer/react';
 import { FormDialog } from '@/components/FormDialog';
-import { api, type ApiSchemas, type IMDefinition } from '@/lib/api';
+import { api, type IMDefinition } from '@/lib/api';
 import { invalidate } from '@/lib/hooks';
 import { SESSION_LISTS } from '@/lib/sessionPages';
 import { eligibleAgent } from './imAgent';
 
-type Account = ApiSchemas['handler.IMAccount'];
-type Agent = ApiSchemas['store.AgentConfig'];
+type Account = HandlerImAccount;
+type Agent = StoreAgentConfig;
 
 function modeLabel(mode?: string) {
   return mode === 'active' ? 'Active' : 'Passive';

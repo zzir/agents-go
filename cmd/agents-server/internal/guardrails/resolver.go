@@ -241,7 +241,7 @@ type Def struct {
 	Description string          `json:"description"`
 	Stages      []string        `json:"stages"`
 	Mode        string          `json:"mode,omitempty"`
-	Config      json.RawMessage `json:"config,omitempty"`
+	Config      json.RawMessage `json:"config,omitempty" swaggertype:"object"`
 }
 
 // builtins are the definitions a name resolves to when no stored row has it.

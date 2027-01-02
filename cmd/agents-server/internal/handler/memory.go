@@ -113,6 +113,7 @@ func (h *MemoryHandler) bind(c *gin.Context) (memoryReq, error) {
 //	@Success	200	{array}		MemoryScope
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listMemoryScopes
 //	@Router		/memories/scopes [get]
 func (h *MemoryHandler) Scopes(c *gin.Context) error {
 	u, _ := server.CurrentUser(c)
@@ -164,6 +165,7 @@ func (h *MemoryHandler) Scopes(c *gin.Context) error {
 //	@Failure	404			{object}	ErrorResponse
 //	@Failure	500			{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listMemoryFiles
 //	@Router		/memories/files [get]
 func (h *MemoryHandler) Files(c *gin.Context) error {
 	limit, err := strconv.Atoi(c.DefaultQuery("limit", "100"))
@@ -214,6 +216,7 @@ func (h *MemoryHandler) listFiles(c *gin.Context, sc store.MemoryScope, after st
 //	@Failure		409		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				createMemory
 //	@Router			/memories [post]
 func (h *MemoryHandler) Create(c *gin.Context) error {
 	req, err := h.bind(c)
@@ -251,6 +254,7 @@ func (h *MemoryHandler) Create(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getMemory
 //	@Router		/memories/{id} [get]
 func (h *MemoryHandler) Get(c *gin.Context) error {
 	m, err := h.byID(c)
@@ -277,6 +281,7 @@ func (h *MemoryHandler) Get(c *gin.Context) error {
 //	@Failure		409		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				replaceMemory
 //	@Router			/memories/{id} [put]
 func (h *MemoryHandler) Update(c *gin.Context) error {
 	m, err := h.byID(c)
@@ -330,6 +335,7 @@ func pinFile(m *store.Memory, version string) []memory.Version {
 //	@Failure		409	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				deleteMemory
 //	@Router			/memories/{id} [delete]
 func (h *MemoryHandler) Delete(c *gin.Context) error {
 	m, err := h.byID(c)
@@ -357,6 +363,7 @@ func (h *MemoryHandler) Delete(c *gin.Context) error {
 //	@Failure	409	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			deleteMemoryDirectory
 //	@Router		/memories/delete-directory [post]
 func (h *MemoryHandler) DeleteDirectory(c *gin.Context) error {
 	var req memoryDeleteReq
@@ -388,6 +395,7 @@ func (h *MemoryHandler) DeleteDirectory(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listSessionMemories
 //	@Router		/sessions/{id}/memory [get]
 func (h *MemoryHandler) ListSession(c *gin.Context) error {
 	sc, _, _, err := h.access(c, store.MemoryScopeSession, c.Param("id"))
@@ -413,6 +421,7 @@ func (h *MemoryHandler) ListSession(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getSessionMemory
 //	@Router		/sessions/{id}/memory/{key} [get]
 func (h *MemoryHandler) ReadSession(c *gin.Context) error {
 	sc, _, _, err := h.access(c, store.MemoryScopeSession, c.Param("id"))

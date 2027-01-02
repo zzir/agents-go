@@ -26,6 +26,7 @@ type ServerInfo struct {
 //	@Produce		json
 //	@Success		200	{object}	ServerInfo
 //	@Security		BearerAuth
+//	@ID				getServer
 //	@Router			/server [get]
 func ServerInfoHandler(info ServerInfo) gin.HandlerFunc {
 	return func(c *gin.Context) { c.JSON(http.StatusOK, info) }

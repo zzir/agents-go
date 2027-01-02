@@ -279,7 +279,7 @@ describe('Triggers', () => {
     expect(rows.scrollTop).toBe(200);
   });
 
-  it('creates a session only on save, rolls it back on failure and retains the draft', async () => {
+  it('creates a session only on save, keeps it on failure and retains the draft', async () => {
     create.mockRejectedValueOnce(new Error('Refused'));
     await render();
     await click('New trigger');
@@ -291,7 +291,7 @@ describe('Triggers', () => {
     await click('Create trigger');
     expect(makeSession).toHaveBeenCalledWith(expect.objectContaining({ agent_config_id: 'a' }));
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'webhook', session_id: 'new', enabled: true }));
-    expect(removeSession).toHaveBeenCalledWith('new');
+    expect(removeSession).not.toHaveBeenCalled();
     expect(button('Create trigger').disabled).toBe(false);
     expect(host.querySelector('.hub-view:not([hidden]) h2')?.textContent).toBe('New trigger');
     Element.prototype.scrollIntoView = vi.fn();
@@ -300,7 +300,7 @@ describe('Triggers', () => {
     expect(host.querySelector('.hub-view:not([hidden]) h2')?.textContent).toBe('Triggers');
     expect(host.querySelector('.wf-secret-row code')?.textContent).toBe('test-only');
     expect(Element.prototype.scrollIntoView).toHaveBeenCalledOnce();
-    expect(removeSession).toHaveBeenCalledOnce();
+    expect(removeSession).not.toHaveBeenCalled();
   });
 
   it('guards the only draft in a workflow dialog and reports it to the parent', async () => {

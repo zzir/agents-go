@@ -65,6 +65,7 @@ func storageReadable(c *gin.Context, key string) bool {
 //	@Success		200	{array}		SettingView
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listSettings
 //	@Router			/settings [get]
 func (h *SettingHandler) List(c *gin.Context) error {
 	stored, err := h.store.List(c.Request.Context())
@@ -94,6 +95,7 @@ func (h *SettingHandler) List(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				getSetting
 //	@Router			/settings/{key} [get]
 func (h *SettingHandler) Get(c *gin.Context) error {
 	if !storageReadable(c, c.Param("key")) {
@@ -125,6 +127,7 @@ type setSettingReq struct {
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				replaceSetting
 //	@Router			/settings/{key} [put]
 func (h *SettingHandler) Set(c *gin.Context) error {
 	var req setSettingReq
@@ -173,6 +176,7 @@ func (h *SettingHandler) Set(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			deleteSetting
 //	@Router		/settings/{key} [delete]
 func (h *SettingHandler) Delete(c *gin.Context) error {
 	key := c.Param("key")
@@ -194,6 +198,7 @@ func (h *SettingHandler) Delete(c *gin.Context) error {
 //	@Produce	json
 //	@Success	200	{array}	settings.Def
 //	@Security	BearerAuth
+//	@ID			listSettingDefs
 //	@Router		/setting-defs [get]
 func SettingDefList(c *gin.Context) error {
 	c.JSON(http.StatusOK, settings.Defs())

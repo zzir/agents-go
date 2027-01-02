@@ -1,7 +1,7 @@
-import type { ApiSchemas } from '@/lib/api';
+import type { StoreApprovalGroup } from '@/lib/api/types';
 
 // Use the configured policy in the editor and before sending a first message.
-export function toolPolicy(approval?: ApiSchemas['store.ApprovalGroup']): string {
+export function toolPolicy(approval?: StoreApprovalGroup): string {
   const { approval_mode: mode, approve_tools: listed, command_review: review } = approval ?? {};
   if (mode === 'always') return 'Ask before every tool call, including MCP tools.';
   const rule = mode === 'on_change' ? 'Ask before tools that can make changes.' : 'Tools can run automatically.';
