@@ -388,6 +388,8 @@ const (
 
 // Setting is a single key/value server configuration entry.
 type Setting struct {
+	Instance string `bun:"instance,type:uuid,notnull" json:"-"`
+	EditState
 	bun.BaseModel `bun:"table:settings,alias:st"`
 
 	Key   string `bun:"key,pk"    json:"key"`
@@ -458,7 +460,8 @@ type Sandbox struct {
 
 	// Revision counts the row's writes, name-only included; every update
 	// carries the one it expects.
-	Revision int64 `bun:"revision,notnull,default:1" json:"revision,omitempty"`
+	Revision       int64  `bun:"revision,notnull,default:1" json:"-"`
+	PublicRevision string `bun:"-" json:"revision"`
 
 	CreatedAt time.Time `bun:"created_at,notnull" json:"created_at"`
 	UpdatedAt time.Time `bun:"updated_at,notnull" json:"updated_at"`
@@ -551,10 +554,11 @@ type Workspace struct {
 	// Revision is the expected-revision CAS every update lands against.
 	// RuntimeGen moves when the workspace's content or its sandbox changes; the
 	// instance cache and terminals fence on it.
-	Revision   int64     `bun:"revision,notnull,default:1"    json:"revision,omitempty"`
-	RuntimeGen int64     `bun:"runtime_gen,notnull,default:1" json:"-"`
-	CreatedAt  time.Time `bun:"created_at,notnull"            json:"created_at"`
-	UpdatedAt  time.Time `bun:"updated_at,notnull"            json:"updated_at"`
+	Revision       int64     `bun:"revision,notnull,default:1"    json:"-"`
+	PublicRevision string    `bun:"-" json:"revision"`
+	RuntimeGen     int64     `bun:"runtime_gen,notnull,default:1" json:"-"`
+	CreatedAt      time.Time `bun:"created_at,notnull"            json:"created_at"`
+	UpdatedAt      time.Time `bun:"updated_at,notnull"            json:"updated_at"`
 	// StorageHint names where the files live (the named volume), derived per
 	// response for admins only and never stored.
 	StorageHint string `bun:"-" json:"storage_hint,omitempty"`
@@ -759,12 +763,32 @@ func (m *Provider) BeforeAppendModel(_ context.Context, q bun.Query) error {
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
 func (m *Sandbox) BeforeAppendModel(_ context.Context, q bun.Query) error {
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	m.PublicRevision = Revision{m.ID, m.Revision}.String()
+	return nil
+}
+
+// AfterScanRow exposes the configuration revision independently of the runtime.
+func (m *Sandbox) AfterScanRow(context.Context) error {
+	m.PublicRevision = Revision{m.ID, m.Revision}.String()
+	return nil
 }
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
 func (m *Workspace) BeforeAppendModel(_ context.Context, q bun.Query) error {
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	m.PublicRevision = Revision{m.ID, m.Revision}.String()
+	return nil
+}
+
+// AfterScanRow exposes the configuration revision independently of the runtime.
+func (m *Workspace) AfterScanRow(context.Context) error {
+	m.PublicRevision = Revision{m.ID, m.Revision}.String()
+	return nil
 }
 
 // User is an account: the one implicit local user (LocalUserID) in --auth
@@ -869,5 +893,20 @@ func (m *Provider) AfterScanRow(context.Context) error {
 // AfterScanRow derives the review token from the selected row.
 func (m *McpServerConfig) AfterScanRow(context.Context) error {
 	m.Revision = Revision{m.ID, m.EditVersion}.String()
+	return nil
+}
+
+// BeforeAppendModel assigns a new instance when recreating a key.
+func (m *Setting) BeforeAppendModel(_ context.Context, q bun.Query) error {
+	if _, ok := q.(*bun.InsertQuery); ok && m.Instance == "" {
+		m.Instance = NewID()
+	}
+	m.stamp(q, m.Instance)
+	return nil
+}
+
+// AfterScanRow exposes the version from the same snapshot as the value.
+func (m *Setting) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.Instance, m.EditVersion}.String()
 	return nil
 }

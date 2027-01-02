@@ -207,6 +207,7 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		settings := api.Group("/settings")
 		settings.GET("", wrap(h.Settings.List))
 		settings.GET("/:key", wrap(h.Settings.Get))
+		settings.POST("", admin, wrap(h.Settings.Create))
 		settings.PUT("/:key", admin, wrap(h.Settings.Set))
 		settings.DELETE("/:key", admin, wrap(h.Settings.Delete))
 	}
@@ -309,6 +310,7 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		atts.POST("", wrap(h.Files.Upload))
 		// The storage section saves, tests and clears as one group (invariant
 		// 58). Static routes registered before the :id param so gin matches them first.
+		atts.GET("/storage", wrap(requireAdmin), wrap(h.Files.Storage))
 		atts.PUT("/storage", wrap(requireAdmin), wrap(h.Files.SaveStorage))
 		atts.POST("/storage/test", wrap(requireAdmin), wrap(h.Files.TestStorage))
 		atts.DELETE("/:id", wrap(h.Files.Delete))

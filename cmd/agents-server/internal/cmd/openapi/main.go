@@ -70,7 +70,15 @@ func finish(doc object) {
 		"handler.ApproveAllRequest": "run_id approval_id tool_call_ids",
 		"handler.SetOwnerRequest":   "user_id", "handler.scopeReq": "scope", "handler.branchReq": "entry_id",
 		"handler.workflowCreate": "name description steps", "handler.WorkflowInput": "name description steps", "store.WorkflowStep": "agent_config_id prompt",
-		"store.Workflow":     "id name description steps budget scope created_at updated_at revision set_revision",
+		"store.Workflow":      "id name description steps budget scope created_at updated_at revision set_revision",
+		"handler.SettingView": "key value revision", "handler.createSettingReq": "key value", "handler.setSettingReq": "value",
+		"handler.storageView": "revision endpoint region bucket access_key_id secret_access_key public_base_url path_style", "handler.storageWrite": "action",
+		"handler.providerReq": "name", "handler.ProviderInput": "name", "store.Provider": "id name type revision",
+		"handler.McpServerInput": "name config", "handler.mcpServerReq": "name config", "handler.mcpServerListItem": "id name revision enabled config status",
+		"handler.sandboxReq": "name type config", "store.Sandbox": "id name type config revision",
+		"handler.workspaceReq": "name sandbox_id", "store.Workspace": "id name sandbox_id revision", "handler.workspaceDetail": "id name sandbox_id revision env",
+		"handler.sandboxStateResp": "state", "handler.sandboxStopResp": "stopped", "handler.workspaceHostResp": "sandbox_id domain",
+		"handler.sandboxTestResp": "ok", "handler.providerTestResp": "ok", "settings.Def": "key kind label group",
 		"store.AgentConfig":  "id name model skills revision set_revision",
 		"handler.AgentInput": "name model skills", "handler.agentCreate": "name model skills",
 		"store.Skill": "id name revision", "handler.skillReq": "content", "handler.skillUpdate": "content",
@@ -88,9 +96,10 @@ func finish(doc object) {
 		}
 		at(schemas, name)["required"] = required
 	}
-	for _, name := range strings.Fields("handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowCreate handler.WorkflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants handler.AgentInput handler.agentCreate handler.agentBehavior handler.skillReq handler.skillUpdate store.SkillReview handler.skillImportReq handler.repoScopeReq handler.skillOwnerReq handler.GuardrailInput handler.memoryReq handler.memoryReview handler.memoryDeleteReq") {
+	for _, name := range strings.Fields("handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowCreate handler.WorkflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants handler.AgentInput handler.agentCreate handler.agentBehavior handler.skillReq handler.skillUpdate store.SkillReview handler.skillImportReq handler.repoScopeReq handler.skillOwnerReq handler.GuardrailInput handler.memoryReq handler.memoryReview handler.memoryDeleteReq handler.createSettingReq handler.setSettingReq handler.storageWrite handler.storageReq handler.providerReq handler.ProviderInput handler.McpServerInput handler.mcpServerReq handler.sandboxReq handler.workspaceReq") {
 		at(schemas, name)["additionalProperties"] = false
 	}
+	at(fields("handler.storageWrite"), "action")["enum"] = []string{"replace", "clear"}
 	at(fields("handler.createTokenReq"), "expires_in_days")["minimum"] = 0
 	for _, name := range strings.Fields("store.AgentConfig handler.AgentInput handler.agentCreate") {
 		at(fields(name), "skills")["type"] = []string{"array", "null"}

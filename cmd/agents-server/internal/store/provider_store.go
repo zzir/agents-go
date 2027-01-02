@@ -114,7 +114,29 @@ func (s *ProviderStore) Update(ctx context.Context, id string, p *Provider, prep
 // SaveChatGPTToken persists the serialized OAuth token, updating only that
 // column; the token belongs to the ENDPOINT.
 func (s *ProviderStore) SaveChatGPTToken(ctx context.Context, id, tokenJSON string) error {
-	return updateColumn(ctx, s.db, (*Provider)(nil), "provider chatgpt token", id, "chatgpt_token", sealSecret(labelProviderChatGPTToken, tokenJSON))
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		var pv Provider
+		if err := lockRow(ctx, tx, &pv, "id=?", id); err != nil {
+			return err
+		}
+		if err := checkEdited(ctx, id, &pv); err != nil {
+			return err
+		}
+		_, err := tx.NewUpdate().Model((*Provider)(nil)).Set("chatgpt_token=?", sealSecret(labelProviderChatGPTToken, tokenJSON)).Set("edit_version=edit_version+1").Where("id=?", id).Exec(ctx)
+		return err
+	})
+}
+
+// RefreshChatGPTToken rotates only credentials still attached to the same login.
+func (s *ProviderStore) RefreshChatGPTToken(ctx context.Context, id string, version int64, token string) error {
+	res, err := s.db.NewUpdate().Model((*Provider)(nil)).Set("chatgpt_token=?", sealSecret(labelProviderChatGPTToken, token)).Where("id=? AND edit_version=?", id, version).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if err := requireRows(res); err != nil {
+		return ErrRevisionConflict
+	}
+	return nil
 }
 
 // ClearChatGPTToken removes the stored OAuth token.
@@ -134,6 +156,9 @@ func (s *ProviderStore) DeleteIfUnreferenced(ctx context.Context, id, expectOwne
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		pv := new(Provider)
 		if err := lockRow(ctx, tx, pv, "id = ?", id); err != nil {
+			return err
+		}
+		if err := checkEdited(ctx, id, pv); err != nil {
 			return err
 		}
 		if pv.OwnerID != expectOwner { // the pair the caller was authorized against
@@ -184,6 +209,9 @@ func (s *ProviderStore) DemoteToPrivate(ctx context.Context, id, expectOwner str
 		if err := lockRow(ctx, tx, pv, "id = ?", id); err != nil {
 			return err
 		}
+		if err := checkEdited(ctx, id, pv); err != nil {
+			return err
+		}
 		if pv.OwnerID != expectOwner {
 			return ErrOwnershipChanged
 		}
@@ -203,7 +231,7 @@ func (s *ProviderStore) DemoteToPrivate(ctx context.Context, id, expectOwner str
 		}
 		res, err := tx.NewUpdate().Model((*Provider)(nil)).
 			Set("scope = ?", ScopePrivate).
-			Set("updated_at = ?", time.Now().UTC()).
+			Set("edit_version=edit_version+1").Set("updated_at = ?", time.Now().UTC()).
 			Where("id = ?", id).
 			Exec(ctx)
 		if err == nil {
@@ -237,6 +265,9 @@ func (s *ProviderStore) TransferOwner(ctx context.Context, id, newOwner string) 
 		if err := lockRow(ctx, tx, pv, "id = ?", id); err != nil {
 			return err
 		}
+		if err := checkEdited(ctx, id, pv); err != nil {
+			return err
+		}
 		if pv.Scope == ScopePrivate {
 			n, err := countStrandedRefs(ctx, tx, id, newOwner)
 			if err != nil {
@@ -254,7 +285,7 @@ func (s *ProviderStore) TransferOwner(ctx context.Context, id, newOwner string) 
 		}
 		res, err := tx.NewUpdate().Model((*Provider)(nil)).
 			Set("owner_id = ?", newOwner).
-			Set("updated_at = ?", time.Now().UTC()).
+			Set("edit_version=edit_version+1").Set("updated_at = ?", time.Now().UTC()).
 			Where("id = ?", id).
 			Exec(ctx)
 		if err == nil {

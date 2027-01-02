@@ -37,6 +37,9 @@ func TestReviewHeaders(t *testing.T) {
 
 func withSnapshot(engine *gin.Engine, req *http.Request) *http.Request {
 	path := strings.TrimSuffix(strings.TrimSuffix(req.URL.Path, "/scope"), "/owner")
+	for _, suffix := range []string{"/connect", "/test", "/oauth-token", "/sandbox/start", "/sandbox/stop", "/sandbox/rebuild"} {
+		path = strings.TrimSuffix(path, suffix)
+	}
 	read := httptest.NewRequest(http.MethodGet, path, nil)
 	read.Header = req.Header.Clone()
 	w := serve(engine, read)

@@ -100,7 +100,7 @@ afterEach(() => {
 });
 
 describe('First session', () => {
-  const ready = { id: 'fresh', owner_id: 'me', name: 'Main', api_key: '********' };
+  const ready = { type: 'openai', revision: 'p.1', id: 'fresh', owner_id: 'me', name: 'Main', api_key: '********' };
   const created = { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'chosen', name: 'Writer', provider_id: ready.id, owner_id: 'me' };
   const start = vi.fn();
   const providerAction = (text: string) => act(async () => {
@@ -148,7 +148,7 @@ describe('First session', () => {
     await open();
     type(host.querySelector<HTMLInputElement>('aside input[type=password]')!, 'new-key');
     await providerAction('Save changes');
-    expect(update).toHaveBeenCalledWith(ready.id, expect.objectContaining({ api_key: 'new-key' }));
+    expect(update).toHaveBeenCalledWith(ready.id, expect.objectContaining({ api_key: 'new-key' }), expect.objectContaining({ revision: ready.revision }));
     expect(endpoint()).toBe(ready.id);
     expect(nameField().value).toBeTruthy();
     expect(model().value).toBe('');
@@ -211,7 +211,7 @@ describe('First session', () => {
   it('offers only usable chat providers and preserves a draft when changing steps', async () => {
     vi.spyOn(api.providers, 'list').mockResolvedValue([
       ready, { ...ready, id: 'decision', type: 'system_one' }, { ...ready, id: 'foreign', owner_id: 'other' },
-      { id: 'pending', owner_id: 'me', auth_mode: 'chatgpt_login' }, { id: 'blank', owner_id: 'me' },
+      { ...ready, name: 'Pending', api_key: '', id: 'pending', owner_id: 'me', auth_mode: 'chatgpt_login' }, { ...ready, name: 'Blank', api_key: '', id: 'blank', owner_id: 'me' },
     ]);
     vi.spyOn(api.agents, 'list').mockResolvedValue([]);
     await open('agents');
@@ -234,7 +234,7 @@ describe('First session', () => {
     const account = { ...ready, auth_mode: 'chatgpt_login', api_key: '' };
     vi.spyOn(api.providers, 'list').mockResolvedValueOnce([account]).mockResolvedValue([{ ...account, chatgpt_logged_in: true }]);
     vi.spyOn(api.chatgpt, 'login').mockResolvedValue({ authorize_url: 'https://example.test' });
-    vi.spyOn(api.chatgpt, 'complete').mockResolvedValue({});
+    vi.spyOn(api.chatgpt, 'complete').mockResolvedValue(undefined);
     vi.spyOn(api.agents, 'list').mockResolvedValueOnce([]).mockResolvedValue([created]);
     vi.spyOn(api.agents, 'create').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(created);
     await open();

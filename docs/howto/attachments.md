@@ -74,8 +74,8 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 `GET /api/v1/attachments/config` reports whether storage is configured and the
 limits a client should apply before uploading; `DELETE /api/v1/attachments/<id>`
 drops an upload you changed your mind about. The refusals, the storage-section
-write (`PUT /api/v1/attachments/storage` — one value, admin-only, a masked
-`secret_access_key` keeping the stored one) and the key list are in
+write (`PUT /api/v1/attachments/storage` with the reviewed group revision,
+admin only) and the key list are in
 [the wire surface](../reference/protocol.md#attachments--apiv1attachments) and
 the [configuration reference](../reference/configuration.md#runtime-settings).
 

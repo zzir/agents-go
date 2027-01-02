@@ -37,6 +37,10 @@ func requireReview(c *gin.Context, id string, version int64, set string) error {
 
 func reviewScoped(c *gin.Context, row any, deleting bool) error {
 	switch r := row.(type) {
+	case *store.Provider:
+		return requireReview(c, r.ID, r.EditVersion, "")
+	case *store.McpServerConfig:
+		return requireReview(c, r.ID, r.EditVersion, "")
 	case *store.Skill:
 		return requireReview(c, r.ID, r.EditVersion, "")
 	case *store.AgentConfig:

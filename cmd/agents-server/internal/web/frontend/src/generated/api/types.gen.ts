@@ -730,6 +730,16 @@ export type HandlerImScheduleView = {
     version?: number;
 };
 
+export type HandlerMcpServerInput = {
+    /**
+     * Config is the connection settings object (store.HTTPMcpConfig).
+     * Hosted Slack MCP requires OAuth or static headers with Authorization.
+     */
+    config: StoreHttpMcpConfig;
+    enabled?: boolean;
+    name: string;
+};
+
 export type HandlerMemoryFile = {
     content: string;
     created_at?: string;
@@ -788,6 +798,23 @@ export type HandlerNewImConnection = {
     name?: string;
 };
 
+export type HandlerProviderInput = {
+    /**
+     * APIKey is write-only: the ******** mask keeps the stored key.
+     */
+    api_key?: string;
+    /**
+     * AuthMode defaults to API key. Only "openai" supports "chatgpt_login".
+     */
+    auth_mode?: string;
+    base_url?: string;
+    name: string;
+    /**
+     * Type selects openai (default), chat_completions or system_one.
+     */
+    type?: string;
+};
+
 export type HandlerServerInfo = {
     /**
      * CredentialsSealed reports whether stored credentials are encrypted at
@@ -837,13 +864,14 @@ export type HandlerSetOwnerRequest = {
 };
 
 export type HandlerSettingView = {
-    key?: string;
+    key: string;
+    revision: string;
     /**
      * Unknown marks a row the registry does not define (a removed feature's).
      * Reads list it so it can be seen and deleted; writes refuse it.
      */
     unknown?: boolean;
-    value?: string;
+    value: string;
 };
 
 export type HandlerTaskPage = {
@@ -1086,6 +1114,11 @@ export type HandlerCreateRunResp = {
     status: string;
 };
 
+export type HandlerCreateSettingReq = {
+    key: string;
+    value: string;
+};
+
 export type HandlerCreateTokenReq = {
     expires_in_days?: number;
     name: string;
@@ -1183,7 +1216,7 @@ export type HandlerMcpServerListItem = {
      * Config holds the connection settings as JSON (HTTPMcpConfig), exchanged
      * with the API as a raw object.
      */
-    config?: StoreHttpMcpConfig;
+    config: StoreHttpMcpConfig;
     /**
      * Connection is the current handshake snapshot. Only connected servers have one.
      */
@@ -1193,16 +1226,16 @@ export type HandlerMcpServerListItem = {
      * Enabled carries no bun default tag: with one, bun would write SQL DEFAULT
      * for a false on insert.
      */
-    enabled?: boolean;
+    enabled: boolean;
     /**
      * HasOAuthToken reports whether a persisted OAuth token exists. It gates
      * the "clear auth" action independently of the lifecycle status.
      */
     has_oauth_token?: boolean;
-    id?: string;
-    name?: string;
+    id: string;
+    name: string;
     owner_id?: string;
-    revision?: string;
+    revision: string;
     /**
      * Scope/OwnerID: row visibility and its permanent creator.
      */
@@ -1211,7 +1244,7 @@ export type HandlerMcpServerListItem = {
      * Status is the single derived lifecycle state: disabled, connecting,
      * authorizing, needs_auth, disconnected, or connected.
      */
-    status?: string;
+    status: string;
     updated_at?: string;
 };
 
@@ -1220,17 +1253,10 @@ export type HandlerMcpServerReq = {
      * Config is the connection settings object (store.HTTPMcpConfig).
      * Hosted Slack MCP requires OAuth or static headers with Authorization.
      */
-    config?: StoreHttpMcpConfig;
+    config: StoreHttpMcpConfig;
     enabled?: boolean;
-    name?: string;
-    /**
-     * Scope defaults to private. Admins can create global servers except for Slack's hosted MCP server.
-     */
+    name: string;
     scope?: string;
-    /**
-     * UpdatedAt on replace guards against overwriting a newer configuration.
-     */
-    updated_at?: string;
 };
 
 export type HandlerMcpToolInfo = {
@@ -1395,11 +1421,7 @@ export type HandlerProviderReq = {
      */
     auth_mode?: string;
     base_url?: string;
-    name?: string;
-    /**
-     * Scope on create only: "global" (admin) or the "private" default; an
-     * update never moves it (POST /:id/scope does).
-     */
+    name: string;
     scope?: string;
     /**
      * Type selects openai (default), chat_completions or system_one.
@@ -1433,7 +1455,7 @@ export type HandlerProviderTestResp = {
      * ModelFound, with a model in the request, says whether the listing names it.
      */
     model_found?: boolean;
-    ok?: boolean;
+    ok: boolean;
 };
 
 export type HandlerRebuildReq = {
@@ -1466,37 +1488,32 @@ export type HandlerRunWorkflowReq = {
 };
 
 export type HandlerSandboxReq = {
-    config?: {
+    config: {
         [key: string]: unknown;
     };
-    name?: string;
+    name: string;
     /**
      * Prompt is appended to the instructions of every agent in a session bound
      * to a workspace on this sandbox; an edit reaches the next run, retiring nothing.
      */
     prompt?: string;
-    /**
-     * Revision, on update only, is the revision the edit was based on: a
-     * stale form is 409. Absent (0) keeps last-writer-wins. Ignored on create.
-     */
-    revision?: number;
-    type?: string;
+    type: string;
 };
 
 export type HandlerSandboxStateResp = {
     /**
      * State is absent | stopped | running.
      */
-    state?: string;
+    state: string;
 };
 
 export type HandlerSandboxStopResp = {
-    stopped?: boolean;
+    stopped: boolean;
 };
 
 export type HandlerSandboxTestResp = {
     detail?: string;
-    ok?: boolean;
+    ok: boolean;
 };
 
 export type HandlerScopeReq = {
@@ -1619,7 +1636,7 @@ export type HandlerSessionView = {
 };
 
 export type HandlerSetSettingReq = {
-    value?: string;
+    value: string;
 };
 
 export type HandlerSkillDraft = {
@@ -1684,6 +1701,28 @@ export type HandlerStorageReq = {
     secret_access_key?: string;
 };
 
+export type HandlerStorageView = {
+    access_key_id: string;
+    bucket: string;
+    endpoint: string;
+    path_style: boolean;
+    public_base_url: string;
+    region: string;
+    revision: string;
+    secret_access_key: string;
+};
+
+export type HandlerStorageWrite = {
+    access_key_id?: string;
+    action: 'replace' | 'clear';
+    bucket?: string;
+    endpoint?: string;
+    path_style?: boolean;
+    public_base_url?: string;
+    region?: string;
+    secret_access_key?: string;
+};
+
 export type HandlerTaskStopReq = {
     graceful?: boolean;
 };
@@ -1721,24 +1760,19 @@ export type HandlerWorkspaceDeleteResp = {
 
 export type HandlerWorkspaceDetail = {
     created_at?: string;
-    env?: Array<StoreEnvVar>;
-    id?: string;
+    env: Array<StoreEnvVar>;
+    id: string;
     /**
      * Name is display only, unique per (owner, sandbox); a rename moves nothing.
      */
-    name?: string;
+    name: string;
     owner_id?: string;
-    /**
-     * Revision is the expected-revision CAS every update lands against.
-     * RuntimeGen moves when the workspace's content or its sandbox changes; the
-     * instance cache and terminals fence on it.
-     */
-    revision?: number;
+    revision: string;
     /**
      * SandboxID is what the workspace runs on; it may move only to a sandbox of
      * the same type and destination (409 otherwise).
      */
-    sandbox_id?: string;
+    sandbox_id: string;
     /**
      * SessionCount is how many sessions bind this workspace, filled by List.
      */
@@ -1752,8 +1786,8 @@ export type HandlerWorkspaceDetail = {
 };
 
 export type HandlerWorkspaceHostResp = {
-    domain?: string;
-    sandbox_id?: string;
+    domain: string;
+    sandbox_id: string;
 };
 
 export type HandlerWorkspaceReq = {
@@ -1763,10 +1797,6 @@ export type HandlerWorkspaceReq = {
      */
     env?: Array<StoreEnvVar>;
     name: string;
-    /**
-     * Revision is the revision an update was made against (optional); a create ignores it.
-     */
-    revision?: number;
     /**
      * SandboxID is what the workspace runs on — the machine and the image.
      */
@@ -1870,10 +1900,10 @@ export type SettingsDef = {
      */
     default?: string;
     description?: string;
-    group?: string;
-    key?: string;
-    kind?: SettingsKind;
-    label?: string;
+    group: string;
+    key: string;
+    kind: SettingsKind;
+    label: string;
     max?: number;
     /**
      * Min and Max bound a KindInt value. A zero Max means unbounded.
@@ -2624,10 +2654,10 @@ export type StoreProvider = {
      */
     chatgpt_logged_in?: boolean;
     created_at?: string;
-    id?: string;
-    name?: string;
+    id: string;
+    name: string;
     owner_id?: string;
-    revision?: string;
+    revision: string;
     /**
      * Scope/OwnerID: row visibility and its permanent creator.
      */
@@ -2635,7 +2665,7 @@ export type StoreProvider = {
     /**
      * Type selects openai (default), chat_completions or the decision-only system_one protocol.
      */
-    type?: string;
+    type: string;
     updated_at?: string;
 };
 
@@ -2653,22 +2683,18 @@ export type StoreSandbox = {
      * Config holds the settings as JSON (DockerConfig or E2BConfig), exchanged
      * with the API as a raw object.
      */
-    config?: {
+    config: {
         [key: string]: unknown;
     };
     created_at?: string;
-    id?: string;
-    name?: string;
+    id: string;
+    name: string;
     /**
      * Prompt is appended to the instructions of every agent in a session bound
      * to a workspace here; an edit reaches the next run.
      */
     prompt?: string;
-    /**
-     * Revision counts the row's writes, name-only included; every update
-     * carries the one it expects.
-     */
-    revision?: number;
+    revision: string;
     /**
      * Supports is the type's capability row (SandboxSupports), derived per
      * response and never stored.
@@ -2678,7 +2704,7 @@ export type StoreSandbox = {
      * Type is the backend, one of SandboxTypes; frozen while workspaces live on
      * the sandbox.
      */
-    type?: string;
+    type: string;
     updated_at?: string;
 };
 
@@ -3029,23 +3055,18 @@ export type StoreWorkflowStep = {
 
 export type StoreWorkspace = {
     created_at?: string;
-    id?: string;
+    id: string;
     /**
      * Name is display only, unique per (owner, sandbox); a rename moves nothing.
      */
-    name?: string;
+    name: string;
     owner_id?: string;
-    /**
-     * Revision is the expected-revision CAS every update lands against.
-     * RuntimeGen moves when the workspace's content or its sandbox changes; the
-     * instance cache and terminals fence on it.
-     */
-    revision?: number;
+    revision: string;
     /**
      * SandboxID is what the workspace runs on; it may move only to a sandbox of
      * the same type and destination (409 otherwise).
      */
-    sandbox_id?: string;
+    sandbox_id: string;
     /**
      * SessionCount is how many sessions bind this workspace, filled by List.
      */
@@ -3894,11 +3915,46 @@ export type GetAttachmentConfigResponses = {
 
 export type GetAttachmentConfigResponse = GetAttachmentConfigResponses[keyof GetAttachmentConfigResponses];
 
+export type GetStorageData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/attachments/storage';
+};
+
+export type GetStorageErrors = {
+    /**
+     * Unauthorized
+     */
+    401: HandlerErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: HandlerErrorResponse;
+};
+
+export type GetStorageError = GetStorageErrors[keyof GetStorageErrors];
+
+export type GetStorageResponses = {
+    /**
+     * OK
+     */
+    200: HandlerStorageView;
+};
+
+export type GetStorageResponse = GetStorageResponses[keyof GetStorageResponses];
+
 export type SaveStorageData = {
     /**
      * The whole section
      */
-    body: HandlerStorageReq;
+    body: HandlerStorageWrite;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path?: never;
     query?: never;
     url: '/attachments/storage';
@@ -3913,6 +3969,18 @@ export type SaveStorageErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -3935,6 +4003,12 @@ export type TestStorageData = {
      * Complete storage settings to test
      */
     body: HandlerStorageReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path?: never;
     query?: never;
     url: '/attachments/storage/test';
@@ -3949,6 +4023,18 @@ export type TestStorageErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -5838,6 +5924,12 @@ export type CreateMcpServerResponse = CreateMcpServerResponses[keyof CreateMcpSe
 
 export type DeleteMcpServerData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * MCP server ID
@@ -5850,13 +5942,25 @@ export type DeleteMcpServerData = {
 
 export type DeleteMcpServerErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -5916,7 +6020,13 @@ export type ReplaceMcpServerData = {
     /**
      * MCP server configuration
      */
-    body: HandlerMcpServerReq;
+    body: HandlerMcpServerInput;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * MCP server ID
@@ -5937,11 +6047,15 @@ export type ReplaceMcpServerErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * configuration changed or duplicate name
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -5963,6 +6077,12 @@ export type ReplaceMcpServerResponse = ReplaceMcpServerResponses[keyof ReplaceMc
 
 export type ConnectMcpServerData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * MCP server ID
@@ -5975,15 +6095,23 @@ export type ConnectMcpServerData = {
 
 export type ConnectMcpServerErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * server is disabled
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -6009,6 +6137,12 @@ export type ConnectMcpServerResponse = ConnectMcpServerResponses[keyof ConnectMc
 
 export type ClearMcpOAuthData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * MCP server ID
@@ -6021,13 +6155,25 @@ export type ClearMcpOAuthData = {
 
 export type ClearMcpOAuthErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -6050,6 +6196,12 @@ export type SetMcpServerOwnerData = {
      * The new owner
      */
     body: HandlerSetOwnerRequest;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * MCP server ID
@@ -6070,7 +6222,15 @@ export type SetMcpServerOwnerErrors = {
      */
     401: HandlerErrorResponse;
     /**
-     * name collision in the target owner's namespace
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -6095,6 +6255,12 @@ export type SetMcpServerScopeData = {
      * global or private
      */
     body: HandlerScopeReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * MCP server ID
@@ -6115,7 +6281,15 @@ export type SetMcpServerScopeErrors = {
      */
     401: HandlerErrorResponse;
     /**
-     * name collision in the target scope
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -6720,6 +6894,12 @@ export type CreateProviderResponse = CreateProviderResponses[keyof CreateProvide
 
 export type DeleteProviderData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Provider ID
@@ -6732,15 +6912,23 @@ export type DeleteProviderData = {
 
 export type DeleteProviderErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * still referenced
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -6802,7 +6990,13 @@ export type ReplaceProviderData = {
     /**
      * Provider
      */
-    body: HandlerProviderReq;
+    body: HandlerProviderInput;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Provider ID
@@ -6823,11 +7017,15 @@ export type ReplaceProviderErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * duplicate name
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -6852,6 +7050,12 @@ export type CompleteChatGptData = {
      * Pasted callback URL
      */
     body: HandlerChatgptCompleteReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Provider ID
@@ -6872,9 +7076,17 @@ export type CompleteChatGptErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -6894,6 +7106,12 @@ export type CompleteChatGptResponse = CompleteChatGptResponses[keyof CompleteCha
 
 export type StartChatGptData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Provider ID
@@ -6914,9 +7132,17 @@ export type StartChatGptErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -6936,6 +7162,12 @@ export type StartChatGptResponse = StartChatGptResponses[keyof StartChatGptRespo
 
 export type LogoutChatGptData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Provider ID
@@ -6948,9 +7180,25 @@ export type LogoutChatGptData = {
 
 export type LogoutChatGptErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -7019,6 +7267,12 @@ export type SetProviderOwnerData = {
      * The new owner
      */
     body: HandlerSetOwnerRequest;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Provider ID
@@ -7039,7 +7293,15 @@ export type SetProviderOwnerErrors = {
      */
     401: HandlerErrorResponse;
     /**
-     * name collision, or referencing agents block the transfer
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -7064,6 +7326,12 @@ export type SetProviderScopeData = {
      * global or private
      */
     body: HandlerScopeReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Provider ID
@@ -7084,7 +7352,15 @@ export type SetProviderScopeErrors = {
      */
     401: HandlerErrorResponse;
     /**
-     * name collision in the target scope, or referencing agents block the demote
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -7109,6 +7385,12 @@ export type TestProviderData = {
      * A model to look for
      */
     body?: HandlerProviderTestReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Provider ID
@@ -7121,13 +7403,25 @@ export type TestProviderData = {
 
 export type TestProviderErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -7332,14 +7626,14 @@ export type InjectRunResponses = {
 
 export type InjectRunResponse = InjectRunResponses[keyof InjectRunResponses];
 
-export type ListSandboxsData = {
+export type ListSandboxesData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/sandboxes';
 };
 
-export type ListSandboxsErrors = {
+export type ListSandboxesErrors = {
     /**
      * Unauthorized
      */
@@ -7350,16 +7644,16 @@ export type ListSandboxsErrors = {
     500: HandlerErrorResponse;
 };
 
-export type ListSandboxsError = ListSandboxsErrors[keyof ListSandboxsErrors];
+export type ListSandboxesError = ListSandboxesErrors[keyof ListSandboxesErrors];
 
-export type ListSandboxsResponses = {
+export type ListSandboxesResponses = {
     /**
      * OK
      */
     200: Array<StoreSandbox>;
 };
 
-export type ListSandboxsResponse = ListSandboxsResponses[keyof ListSandboxsResponses];
+export type ListSandboxesResponse = ListSandboxesResponses[keyof ListSandboxesResponses];
 
 export type CreateSandboxData = {
     /**
@@ -7399,6 +7693,12 @@ export type CreateSandboxResponse = CreateSandboxResponses[keyof CreateSandboxRe
 
 export type DeleteSandboxData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Sandbox id
@@ -7411,15 +7711,23 @@ export type DeleteSandboxData = {
 
 export type DeleteSandboxErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * workspaces live on this sandbox
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -7482,6 +7790,12 @@ export type ReplaceSandboxData = {
      * Sandbox
      */
     body: HandlerSandboxReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Sandbox id
@@ -7502,11 +7816,15 @@ export type ReplaceSandboxErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * identity change refused (workspaces live on it), or the row changed concurrently — re-read and retry
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -7528,6 +7846,12 @@ export type ReplaceSandboxResponse = ReplaceSandboxResponses[keyof ReplaceSandbo
 
 export type TestSandboxData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Sandbox id
@@ -7540,13 +7864,25 @@ export type TestSandboxData = {
 
 export type TestSandboxErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -8751,8 +9087,50 @@ export type ListSettingsResponses = {
 
 export type ListSettingsResponse = ListSettingsResponses[keyof ListSettingsResponses];
 
+export type CreateSettingData = {
+    /**
+     * New key and string value
+     */
+    body: HandlerCreateSettingReq;
+    path?: never;
+    query?: never;
+    url: '/settings';
+};
+
+export type CreateSettingErrors = {
+    /**
+     * Unauthorized
+     */
+    401: HandlerErrorResponse;
+    /**
+     * Conflict
+     */
+    409: HandlerErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: HandlerErrorResponse;
+};
+
+export type CreateSettingError = CreateSettingErrors[keyof CreateSettingErrors];
+
+export type CreateSettingResponses = {
+    /**
+     * Created
+     */
+    201: HandlerSettingView;
+};
+
+export type CreateSettingResponse = CreateSettingResponses[keyof CreateSettingResponses];
+
 export type DeleteSettingData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Setting key
@@ -8765,13 +9143,25 @@ export type DeleteSettingData = {
 
 export type DeleteSettingErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -8836,6 +9226,12 @@ export type ReplaceSettingData = {
      * Value to store
      */
     body: HandlerSetSettingReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Setting key
@@ -8855,6 +9251,18 @@ export type ReplaceSettingErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -10651,6 +11059,12 @@ export type CreateWorkspaceResponse = CreateWorkspaceResponses[keyof CreateWorks
 
 export type DeleteWorkspaceData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Workspace id
@@ -10663,15 +11077,23 @@ export type DeleteWorkspaceData = {
 
 export type DeleteWorkspaceErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * sessions still bound
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -10734,6 +11156,12 @@ export type ReplaceWorkspaceData = {
      * Name and environment
      */
     body: HandlerWorkspaceReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Workspace id
@@ -10754,11 +11182,15 @@ export type ReplaceWorkspaceErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * name already in use, or the workspace changed concurrently — re-read and retry
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -10913,6 +11345,12 @@ export type RebuildWorkspaceContainerData = {
      * The session to note the rebuild on
      */
     body?: HandlerRebuildReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Workspace id
@@ -10925,13 +11363,25 @@ export type RebuildWorkspaceContainerData = {
 
 export type RebuildWorkspaceContainerErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -10955,6 +11405,12 @@ export type RebuildWorkspaceContainerResponse = RebuildWorkspaceContainerRespons
 
 export type StartWorkspaceSandboxData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Workspace id
@@ -10967,13 +11423,25 @@ export type StartWorkspaceSandboxData = {
 
 export type StartWorkspaceSandboxErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -10997,6 +11465,12 @@ export type StartWorkspaceSandboxResponse = StartWorkspaceSandboxResponses[keyof
 
 export type StopWorkspaceSandboxData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Workspace id
@@ -11009,13 +11483,25 @@ export type StopWorkspaceSandboxData = {
 
 export type StopWorkspaceSandboxErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */

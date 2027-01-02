@@ -93,6 +93,7 @@ func TestProviderUpdateRejectsMaskedKeyAcrossDestinationChange(t *testing.T) {
 	h := NewProviderHandler(store.NewProviderStore(db), nil)
 	engine := newTestEngine()
 	engine.POST("/providers", wrap(h.Create))
+	engine.GET("/providers/:id", wrap(h.Get))
 	engine.PUT("/providers/:id", wrap(h.Update))
 
 	w := doJSON(t, engine, http.MethodPost, "/providers",
@@ -110,19 +111,19 @@ func TestProviderUpdateRejectsMaskedKeyAcrossDestinationChange(t *testing.T) {
 	}
 
 	// Backend change.
-	w = doJSON(t, engine, http.MethodPut, "/providers/"+created.ID,
+	w = reviewedJSON(t, engine, http.MethodPut, "/providers/"+created.ID,
 		`{"name":"glm","type":"chat_completions","api_key":"********","base_url":"https://x"}`)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("masked key across a type switch: got %d, want 400 (body %s)", w.Code, w.Body.String())
 	}
 	// Endpoint change.
-	w = doJSON(t, engine, http.MethodPut, "/providers/"+created.ID,
+	w = reviewedJSON(t, engine, http.MethodPut, "/providers/"+created.ID,
 		`{"name":"glm","type":"openai","api_key":"********","base_url":"https://y"}`)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("masked key across a base_url change: got %d, want 400 (body %s)", w.Code, w.Body.String())
 	}
 	// Same destination: the mask keeps the stored key.
-	w = doJSON(t, engine, http.MethodPut, "/providers/"+created.ID,
+	w = reviewedJSON(t, engine, http.MethodPut, "/providers/"+created.ID,
 		`{"name":"glm","type":"openai","api_key":"********","base_url":"https://x"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("masked key, same destination: got %d (body %s)", w.Code, w.Body.String())

@@ -54,7 +54,7 @@ func jsonBody(t *testing.T, v any) string {
 func TestWorkspaceEnvMaskRoundTrip(t *testing.T) {
 	e, workspaces, p := workspaceEnvFixture(t)
 
-	rec := doJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, jsonBody(t, map[string]any{
+	rec := reviewedJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, jsonBody(t, map[string]any{
 		"name":       "p",
 		"sandbox_id": p.SandboxID,
 		"env": []store.EnvVar{
@@ -87,7 +87,7 @@ func TestWorkspaceEnvMaskRoundTrip(t *testing.T) {
 
 	// Sending the mask straight back keeps the stored value; the neighbour is
 	// edited in the same request.
-	rec = doJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, jsonBody(t, map[string]any{
+	rec = reviewedJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, jsonBody(t, map[string]any{
 		"name":       "p",
 		"sandbox_id": p.SandboxID,
 		"env": []store.EnvVar{
@@ -118,7 +118,7 @@ func TestWorkspaceEnvMaskRoundTrip(t *testing.T) {
 // where none is, and the sibling maskers all leave "" alone.
 func TestWorkspaceEnvEmptyValueNotMasked(t *testing.T) {
 	e, _, p := workspaceEnvFixture(t)
-	rec := doJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, jsonBody(t, map[string]any{
+	rec := reviewedJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, jsonBody(t, map[string]any{
 		"name":       "p",
 		"sandbox_id": p.SandboxID,
 		"env":        []store.EnvVar{{Key: "EMPTY", Value: ""}, {Key: "SET", Value: "v"}},
@@ -142,7 +142,7 @@ func TestWorkspaceEnvEmptyValueNotMasked(t *testing.T) {
 // must be refused, never stored as the sentinel.
 func TestWorkspaceEnvMaskForUnknownNameRefused(t *testing.T) {
 	e, _, p := workspaceEnvFixture(t)
-	rec := doJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, jsonBody(t, map[string]any{
+	rec := reviewedJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, jsonBody(t, map[string]any{
 		"name":       "p",
 		"sandbox_id": p.SandboxID,
 		"env":        []store.EnvVar{{Key: "BRAND_NEW", Value: SecretMask}},
@@ -157,8 +157,8 @@ func TestWorkspaceEnvMaskForUnknownNameRefused(t *testing.T) {
 // there would make every second save conflict.
 func TestWorkspaceEnvStaleRevisionConflicts(t *testing.T) {
 	e, _, p := workspaceEnvFixture(t)
-	body := jsonBody(t, map[string]any{"name": "p", "sandbox_id": p.SandboxID, "env": []store.EnvVar{{Key: "A", Value: "1"}}, "revision": 1})
-	rec := doJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, body)
+	body := jsonBody(t, map[string]any{"name": "p", "sandbox_id": p.SandboxID, "env": []store.EnvVar{{Key: "A", Value: "1"}}})
+	rec := doJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, body, p.PublicRevision)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("first: %d %s", rec.Code, rec.Body)
 	}
@@ -166,15 +166,15 @@ func TestWorkspaceEnvStaleRevisionConflicts(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Revision != 2 {
-		t.Errorf("revision in the response = %d, want 2", got.Revision)
+	if got.PublicRevision != p.ID+".2" {
+		t.Errorf("revision in the response = %s, want version 2", got.PublicRevision)
 	}
-	if rec := doJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, body); rec.Code != http.StatusConflict {
+	if rec := doJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, body, p.PublicRevision); rec.Code != http.StatusConflict {
 		t.Fatalf("stale revision: %d, want 409 (%s)", rec.Code, rec.Body)
 	}
 	// The revision the response handed back is the one that works.
-	next := jsonBody(t, map[string]any{"name": "p2", "sandbox_id": p.SandboxID, "env": []store.EnvVar{{Key: "A", Value: "1"}}, "revision": got.Revision})
-	if rec := doJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, next); rec.Code != http.StatusOK {
+	next := jsonBody(t, map[string]any{"name": "p2", "sandbox_id": p.SandboxID, "env": []store.EnvVar{{Key: "A", Value: "1"}}})
+	if rec := doJSON(t, e, http.MethodPut, "/api/v1/workspaces/"+p.ID, next, got.PublicRevision); rec.Code != http.StatusOK {
 		t.Fatalf("update at the returned revision: %d, want 200 (%s)", rec.Code, rec.Body)
 	}
 }

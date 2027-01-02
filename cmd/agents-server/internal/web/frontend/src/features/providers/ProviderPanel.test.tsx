@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mockRequest } from '@/lib/api/mockRequest';
 import '@/features/agents/agentPanelMocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -30,7 +31,8 @@ const type = (el: HTMLInputElement, text: string) => act(() => {
 });
 
 async function render(provider?: object) {
-  vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+  vi.stubGlobal('fetch', async (input: Request | string, init?: RequestInit) => {
+    const { url, opts: options } = await mockRequest(input, init);
     if (url.endsWith('/provider-types')) return Response.json([
       { type: 'system_one', decision_api: 'systemone' },
       { type: 'openai', auth_modes: ['chatgpt_login'], decision_api: 'decisions' }, { type: 'chat_completions', auth_modes: [] },
@@ -42,7 +44,7 @@ async function render(provider?: object) {
       writes.push(JSON.parse(String(options.body)));
       return Response.json({});
     }
-    return Response.json(provider ? [provider] : []);
+    return Response.json(provider ? [{ ...provider, revision: "p.1" }] : []);
   });
   await act(async () => root.render(<ProviderPanel />));
 }

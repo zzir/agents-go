@@ -40,7 +40,7 @@ interface SandboxRow {
   prompt?: string;
   // Row version from the server; sent back on save so an edit made on a
   // stale form is refused (409) instead of overwriting a concurrent update.
-  revision?: number;
+  revision?: string;
 }
 
 interface TestResult {
@@ -51,9 +51,9 @@ interface TestResult {
 interface PackedForm {
   name: string;
   type: string;
-  config?: Record<string, unknown>;
+  config: Record<string, unknown>;
   prompt?: string;
-  revision?: number;
+  revision?: string;
 }
 
 interface DockerShape {
@@ -299,7 +299,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
       }
       return;
     }
-    onSave({ ...packed, revision: initial?.revision });
+    onSave(packed);
   };
 
   return (
@@ -517,7 +517,7 @@ export function SandboxPanel() {
     if (testing.has(s.id)) return;
     setTesting(prev => new Set(prev).add(s.id));
     try {
-      const res = await api.sandboxes.test(s.id) as TestResult;
+      const res = await api.sandboxes.test(s.id, s) as TestResult;
       if (res.ok) {
         toast.success('Sandbox "' + s.name + '" is working');
       } else {

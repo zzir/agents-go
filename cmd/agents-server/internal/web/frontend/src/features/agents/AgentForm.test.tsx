@@ -11,7 +11,7 @@ const draft = vi.hoisted(() => ({
   editing: null as null | Record<string, unknown>,
   reviewer: '' as '' | 'decision' | 'general',
   skills: [] as { id: string; owner_id: string; name: string }[],
-  servers: [] as HandlerMcpServerListItem[],
+  servers: [] as Partial<HandlerMcpServerListItem>[],
   save: vi.fn(),
 }));
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' } }) }));

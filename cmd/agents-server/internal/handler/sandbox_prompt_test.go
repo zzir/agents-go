@@ -70,6 +70,7 @@ func TestSandboxPromptEditIsNotAContentChange(t *testing.T) {
 	h := testSandboxHandler(db, sandboxes.NewManager())
 	e := newTestEngine()
 	e.POST("/sandboxes", wrap(h.Create))
+	e.GET("/sandboxes/:id", wrap(h.Get))
 	e.PUT("/sandboxes/:id", wrap(h.Update))
 
 	rec := doJSON(t, e, http.MethodPost, "/sandboxes", jsonBody(t, map[string]any{
@@ -97,7 +98,7 @@ func TestSandboxPromptEditIsNotAContentChange(t *testing.T) {
 	gen0 := readGen()
 
 	// A prompt-only edit keeps the same image: the generation stays put.
-	rec = doJSON(t, e, http.MethodPut, "/sandboxes/"+sb.ID, jsonBody(t, map[string]any{
+	rec = reviewedJSON(t, e, http.MethodPut, "/sandboxes/"+sb.ID, jsonBody(t, map[string]any{
 		"name": "box", "type": "docker", "config": map[string]any{"image": "img"}, "prompt": "now with a prompt",
 	}))
 	if rec.Code != http.StatusOK {
@@ -108,7 +109,7 @@ func TestSandboxPromptEditIsNotAContentChange(t *testing.T) {
 	}
 
 	// An image change IS a content change: the generation advances.
-	rec = doJSON(t, e, http.MethodPut, "/sandboxes/"+sb.ID, jsonBody(t, map[string]any{
+	rec = reviewedJSON(t, e, http.MethodPut, "/sandboxes/"+sb.ID, jsonBody(t, map[string]any{
 		"name": "box", "type": "docker", "config": map[string]any{"image": "img2"}, "prompt": "now with a prompt",
 	}))
 	if rec.Code != http.StatusOK {

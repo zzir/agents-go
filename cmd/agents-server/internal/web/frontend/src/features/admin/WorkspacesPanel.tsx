@@ -50,10 +50,10 @@ export function WorkspacesPanel() {
     }))) return;
     try {
       if (what === 'stop') {
-        const res = await api.workspaces.sandboxStop(p.id);
+        const res = await api.workspaces.sandboxStop(p.id, p);
         toast.success(res.stopped ? `Sandbox for “${p.name}” stopped` : `Sandbox for “${p.name}” will stop when the work using it finishes`);
       } else {
-        await api.workspaces.rebuildContainer(p.id);
+        await api.workspaces.rebuildContainer(p.id, p);
         toast.success(`Container for “${p.name}” rebuilt`);
       }
     } catch (e) {
@@ -69,7 +69,7 @@ export function WorkspacesPanel() {
       confirmButtonType: 'danger',
     }))) return;
     try {
-      await api.workspaces.delete(p.id);
+      await api.workspaces.delete(p.id, p);
       reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to delete the workspace.');

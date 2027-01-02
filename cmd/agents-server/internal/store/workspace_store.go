@@ -214,7 +214,11 @@ func (s *WorkspaceStore) List(ctx context.Context, ownerID string) ([]Workspace,
 // it. Reclaiming the storage is the caller's act (decisions §5.33).
 func (s *WorkspaceStore) DeleteIfUnreferenced(ctx context.Context, id string) (refs int, err error) {
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := lockRow(ctx, tx, new(Workspace), "id = ?", id); err != nil {
+		var current Workspace
+		if err := lockRow(ctx, tx, &current, "id=?", id); err != nil {
+			return err
+		}
+		if err := checkReview(ctx, id, current.Revision, ""); err != nil {
 			return err
 		}
 		n, err := countRows(ctx, tx.NewSelect().Model((*Session)(nil)).Where("workspace_id = ?", id))

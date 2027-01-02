@@ -80,7 +80,7 @@ vi.mock('@/components/AgentPicker', () => ({
 vi.mock('@/components/Loading', () => ({ Loading: () => <div role="status">Loading…</div> }));
 vi.mock('@/features/chat/WorkspaceControls', () => ({
   NewWorkspaceDialog: ({ onCreated }: { onCreated: (workspace: Workspace) => void }) =>
-    <button onClick={() => onCreated({ id: 'new', name: 'Created', sandbox_id: 'box' })}>Create workspace</button>,
+    <button onClick={() => onCreated({ id: 'new', name: 'Created', revision: 'w.1', sandbox_id: 'box' })}>Create workspace</button>,
 }));
 let role = 'admin';
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role } }) }));
@@ -185,7 +185,7 @@ const fetchMock = async (request: string | Request, opts: RequestInit = {}) => {
     return Response.json(body);
   }
   if (path === '/settings' && settingsFailed) return Response.json({ error: { message: 'Offline' } }, { status: 503 });
-  if (path === '/settings') return Response.json(paused ? [{ key: 'im_pause_proactive', value: 'true' }] : []);
+  if (path === '/settings') return Response.json(paused ? [{ revision: 's.1', key: 'im_pause_proactive', value: 'true' }] : []);
   if (path === '/triggers/im' && opts.method === 'POST' && lostReply) { lostReply = false; throw new TypeError('Connection lost'); }
   if (path === '/triggers/im') return Response.json(opts.method === 'POST' ? schedule : [
     ...(onceStatus !== undefined ? [{ ...followup, post_to_channel: channelPost, last_run_status: onceStatus, last_run_reason: onceReason }] : []),
@@ -1099,10 +1099,10 @@ describe('IM account boundaries', () => {
   });
 
   it('keeps a newly selected workspace and reloads the full list after creation during initial loading', async () => {
-    let finish!: (rows: Workspace[]) => void;
-    const existing = { id: 'old', name: 'Existing', sandbox_id: 'box' };
-    const created = { id: 'new', name: 'Created', sandbox_id: 'box' };
-    vi.spyOn(api.sandboxes, 'list').mockResolvedValue([{ id: 'box', name: 'Machine' }]);
+    let finish!: (rows: Awaited<ReturnType<typeof api.workspaces.list>>) => void;
+    const existing = { id: 'old', name: 'Existing', revision: 'w.1', sandbox_id: 'box' };
+    const created = { id: 'new', name: 'Created', revision: 'w.1', sandbox_id: 'box' };
+    vi.spyOn(api.sandboxes, 'list').mockResolvedValue([{ id: 'box', revision: 's.1', type: 'docker', config: {}, name: 'Machine' }]);
     vi.spyOn(api.workspaces, 'list').mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
       .mockResolvedValue([existing, created]);
     await click('Edit');

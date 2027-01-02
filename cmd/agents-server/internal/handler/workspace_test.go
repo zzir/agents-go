@@ -116,7 +116,7 @@ func TestWorkspaceAdminSurface(t *testing.T) {
 	if err := sessions.Create(ctx, sess); err != nil {
 		t.Fatalf("create session: %v", err)
 	}
-	if w := doJSON(t, admin, http.MethodDelete, "/workspaces/"+memberWs.ID, ""); w.Code != http.StatusConflict {
+	if w := doJSON(t, admin, http.MethodDelete, "/workspaces/"+memberWs.ID, "", memberWs.PublicRevision); w.Code != http.StatusConflict {
 		t.Fatalf("admin delete of a bound workspace: %d, want 409", w.Code)
 	}
 	if err := sessions.Delete(ctx, sess.ID); err != nil {
@@ -124,7 +124,7 @@ func TestWorkspaceAdminSurface(t *testing.T) {
 	}
 	// 200 with deleted:true — a delete reports what it could not reclaim
 	// without claiming the workspace survived.
-	if w := doJSON(t, admin, http.MethodDelete, "/workspaces/"+memberWs.ID, ""); w.Code != http.StatusOK {
+	if w := doJSON(t, admin, http.MethodDelete, "/workspaces/"+memberWs.ID, "", memberWs.PublicRevision); w.Code != http.StatusOK {
 		t.Fatalf("admin delete of a member's workspace: %d, want 200", w.Code)
 	}
 	if _, err := workspaces.Get(ctx, memberWs.ID); err == nil {

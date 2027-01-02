@@ -36,7 +36,7 @@ func newOAuthTestStore(t *testing.T, payload *tokenPayload) (*store.McpServerSto
 			t.Fatalf("seed token: %v", err)
 		}
 	}
-	return s, grantTarget{id: cfg.ID, updatedAt: cfg.UpdatedAt}
+	return s, grantTarget{id: cfg.ID, version: cfg.EditVersion}
 }
 
 // savedPayload reads back the persisted grant for id.

@@ -48,6 +48,7 @@ func providerEngine(h *ProviderHandler, user protocol.UserInfo) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
 	e.Use(func(c *gin.Context) { server.SetCurrentUser(c, user); c.Next() })
+	e.GET("/providers/:id", wrap(h.Get))
 	e.GET("/providers/:id/models", wrap(h.Models))
 	e.POST("/providers/:id/test", wrap(h.Test))
 	return e
@@ -95,12 +96,12 @@ func TestProviderModelsListsAndCaches(t *testing.T) {
 	}
 
 	// Test: ok with the count; a named model is looked up in the listing.
-	rec := serve(engine, httptest.NewRequest(http.MethodPost, "/providers/"+pv.ID+"/test", strings.NewReader(`{"model":"gpt-b"}`)))
+	rec := serve(engine, withSnapshot(engine, httptest.NewRequest(http.MethodPost, "/providers/"+pv.ID+"/test", strings.NewReader(`{"model":"gpt-b"}`))))
 	var tr providerTestResp
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &tr) != nil || !tr.OK || tr.ModelCount != 2 || tr.ModelFound == nil || !*tr.ModelFound {
 		t.Fatalf("test = %d %s", rec.Code, rec.Body.String())
 	}
-	rec = serve(engine, httptest.NewRequest(http.MethodPost, "/providers/"+pv.ID+"/test", strings.NewReader(`{"model":"gpt-z"}`)))
+	rec = serve(engine, withSnapshot(engine, httptest.NewRequest(http.MethodPost, "/providers/"+pv.ID+"/test", strings.NewReader(`{"model":"gpt-z"}`))))
 	if json.Unmarshal(rec.Body.Bytes(), &tr) != nil || !tr.OK || tr.ModelFound == nil || *tr.ModelFound {
 		t.Fatalf("test with an unknown model = %s, want ok with model_found false", rec.Body.String())
 	}
@@ -122,7 +123,7 @@ func TestProviderTestReportsBadKeyAs502(t *testing.T) {
 		{http.MethodPost, "/providers/" + pv.ID + "/test"},
 		{http.MethodGet, "/providers/" + pv.ID + "/models"},
 	} {
-		rec := serve(engine, httptest.NewRequest(p.method, p.path, nil))
+		rec := serve(engine, withSnapshot(engine, httptest.NewRequest(p.method, p.path, nil)))
 		if rec.Code != http.StatusBadGateway {
 			t.Fatalf("%s %s = %d %s, want 502", p.method, p.path, rec.Code, rec.Body.String())
 		}
@@ -175,7 +176,7 @@ func TestProviderModelsChatGPTLoginIs409(t *testing.T) {
 		t.Fatalf("models of a ChatGPT-login provider = %d %s, want 409", rec.Code, rec.Body.String())
 	}
 	// Test reports the login state instead of listing.
-	rec := serve(engine, httptest.NewRequest(http.MethodPost, "/providers/"+pv.ID+"/test", nil))
+	rec := serve(engine, withSnapshot(engine, httptest.NewRequest(http.MethodPost, "/providers/"+pv.ID+"/test", nil)))
 	var tr providerTestResp
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &tr) != nil || tr.OK || tr.Detail != "chatgpt_not_logged_in" {
 		t.Fatalf("test of a ChatGPT-login provider = %d %s", rec.Code, rec.Body.String())
@@ -208,19 +209,18 @@ func TestProviderMigrationRequiresExplicitCredentials(t *testing.T) {
 	}
 	h := NewProviderHandler(ps, nil)
 	e := providerEngine(h, protocol.UserInfo{ID: store.LocalUserID, Role: store.RoleAdmin})
-	e.GET("/providers/:id", wrap(h.Get))
 	e.PUT("/providers/:id", wrap(h.Update))
 	path := "/providers/" + pv.ID
 	rec := doJSON(t, e, http.MethodGet, path, "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"type":"anthropic"`) || strings.Contains(rec.Body.String(), pv.APIKey) {
 		t.Fatalf("legacy provider: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = doJSON(t, e, http.MethodPost, path+"/test", "")
+	rec = reviewedJSON(t, e, http.MethodPost, path+"/test", "")
 	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "edit the provider") || calls.Load() != 0 {
 		t.Fatalf("legacy test: %d %s, calls = %d", rec.Code, rec.Body.String(), calls.Load())
 	}
 	edit := func(typ, key string) *httptest.ResponseRecorder {
-		return doJSON(t, e, http.MethodPut, path, `{"name":"legacy","type":"`+typ+`","api_key":"`+key+`","base_url":"`+pv.BaseURL+`"}`)
+		return reviewedJSON(t, e, http.MethodPut, path, `{"name":"legacy","type":"`+typ+`","api_key":"`+key+`","base_url":"`+pv.BaseURL+`"}`)
 	}
 	for _, typ := range []string{"anthropic", "", providers.TypeOpenAI, providers.TypeChatCompletions} {
 		if rec := edit(typ, SecretMask); rec.Code != http.StatusBadRequest {
@@ -256,7 +256,7 @@ func TestProviderDecisionProbe(t *testing.T) {
 	}
 	h := NewProviderHandler(ps, nil)
 	test := func(user protocol.UserInfo) *httptest.ResponseRecorder {
-		return doJSON(t, providerEngine(h, user), http.MethodPost, "/providers/"+p.ID+"/test", `{"decision":true,"model":"m"}`)
+		return reviewedJSON(t, providerEngine(h, user), http.MethodPost, "/providers/"+p.ID+"/test", `{"decision":true,"model":"m"}`)
 	}
 	if w := test(protocol.UserInfo{ID: store.NewID(), Role: store.RoleMember}); w.Code == 200 || calls.Load() != 0 {
 		t.Fatal("member used a shared provider for a billable test")

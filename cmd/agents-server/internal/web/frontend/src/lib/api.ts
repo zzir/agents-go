@@ -1,4 +1,4 @@
-import type { HandlerAgentInput, HandlerGuardrailInput, HandlerSkillReq, StoreSkillReview, HandlerRunWorkflowReq, HandlerTriggerReq, HandlerWorkflowInput } from '@/generated/api/types.gen';
+import type { HandlerMcpServerInput, HandlerProviderInput, HandlerSandboxReq, HandlerStorageReq, HandlerStorageWrite, HandlerWorkspaceReq, HandlerAgentInput, HandlerGuardrailInput, HandlerSkillReq, StoreSkillReview, HandlerRunWorkflowReq, HandlerTriggerReq, HandlerWorkflowInput } from '@/generated/api/types.gen';
 import type { WorkflowFormData } from '@/features/workflows/WorkflowForm';
 import * as sdk from '@/generated/api/sdk.gen';
 import { BASE, call, cascade, reviewed, type Review, identity, rawFetch, setToken, clearToken } from './api/transport';
@@ -17,21 +17,16 @@ import type {
   HandlerImOverview,
   HandlerImResolution,
   HandlerImScheduleView,
-  HandlerMcpServerListItem,
   HandlerMemoryFile,
   HandlerMemoryReq,
-  HandlerProviderTestResp,
   HandlerSessionDetail,
   HandlerSessionMemoryInfo,
   HandlerSessionView,
-  HandlerSettingView,
-  HandlerWorkspaceDetail,
   ProtocolAuthConfig,
   ProtocolAuthSession,
   ProtocolPatCreated,
   ProtocolPatView,
   ProtocolUserInfo,
-  ProvidersModelInfo,
   StoreAuditEvent,
   StoreImDefinition,
   StoreImMemoryProposal,
@@ -39,12 +34,9 @@ import type {
   StoreImScheduleRun,
   StoreImSitePolicy,
   StoreMessagePage,
-  StoreProvider,
-  StoreSandbox,
   StoreSession,
   StoreTask,
   StoreUser,
-  StoreWorkspace,
 } from '@/lib/api/types';
 import type { InjectQueue } from '@/lib/protocol';
 import type { SessionOrigin } from '@/lib/sessionPages';
@@ -132,21 +124,6 @@ function crud<T>(base: string): CrudMethods<T> {
   };
 }
 
-// Moves a scoped row between private and global: promote is the admin's act,
-// demote the admin's or the owner's; 400/409 report non-global references or a
-// name collision.
-function setScope(base: string) {
-  return (id: string | number, scope: 'global' | 'private') =>
-    request<null>(`${base}/${id}/scope`, { method: 'POST', body: JSON.stringify({ scope }) });
-}
-
-// Admin: transfers a scoped row to another account; scope stays put. 409 on a
-// name collision in the target owner's namespace.
-function setOwner(base: string) {
-  return (id: string | number, userId: string) =>
-    request<null>(`${base}/${id}/owner`, { method: 'PUT', body: JSON.stringify({ user_id: userId }) });
-}
-
 export interface MemoryScopeRef {
   scope_kind: string;
   scope_id: string;
@@ -171,6 +148,10 @@ async function memoryFiles(scope: MemoryScopeRef) {
     cursors.add(page.next);
     after = page.next;
   }
+}
+
+function mcpBody({ name, config, enabled }: HandlerMcpServerInput) {
+  return { name, config, enabled };
 }
 
 function guardrailBody({ name, description, stages, mode, config }: HandlerGuardrailInput) {
@@ -281,7 +262,7 @@ export const api = {
     pin: (id: string | number, pinned: boolean) => request(`/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ pinned }) }),
   },
   attachments: {
-    config: () => request('/attachments/config'),
+    config: () => call(o => sdk.getAttachmentConfig(o)),
     // Multipart, not JSON: request() stamps a JSON Content-Type the multipart
     // boundary must replace.
     upload: async (blob: Blob, name: string) => {
@@ -292,11 +273,10 @@ export const api = {
       auth.check();
       return data;
     },
-    remove: (id: string) => request(`/attachments/${id}`, { method: 'DELETE' }),
-    // The storage section saves/tests/clears as ONE group: per-key writes are
-    // refused server-side, a value validating only with the siblings it is stored with.
-    storageSave: (body: Record<string, unknown>) => request('/attachments/storage', { method: 'PUT', body: JSON.stringify(body) }),
-    storageTest: (body: Record<string, unknown>) => request('/attachments/storage/test', { method: 'POST', body: JSON.stringify(body) }),
+    remove: (id: string) => call(o => sdk.deleteAttachment({ ...o, path: { id } })),
+    storage: () => call(o => sdk.getStorage(o)),
+    storageSave: (body: HandlerStorageWrite, row: Review) => call(o => sdk.saveStorage({ ...o, body, headers: reviewed(row) })),
+    storageTest: (body: HandlerStorageReq, row: Review) => call(o => sdk.testStorage({ ...o, body, headers: reviewed(row) })),
   },
   agents: {
     list: () => call(o => sdk.listAgents(o)),
@@ -322,12 +302,24 @@ export const api = {
     tools: (id: string | number) => call(o => sdk.listAgentTools({ ...o, path: { id: String(id) } })),
   },
   mcpServers: {
-    ...crud<HandlerMcpServerListItem>('/mcp-servers'),
-    setScope: setScope('/mcp-servers'),
-    setOwner: setOwner('/mcp-servers'),
-    connect: (id: string | number) => request(`/mcp-servers/${id}/connect`, { method: 'POST' }),
-    clearOAuth: (id: string | number) => request(`/mcp-servers/${id}/oauth-token`, { method: 'DELETE' }),
-    tools: (id: string | number) => request(`/mcp-servers/${id}/tools`),
+    list: () => call(o => sdk.listMcpServers(o)),
+    get: (id: string | number) => call(o => sdk.getMcpServer({ ...o, path: { id: String(id) } })),
+    create: (data: HandlerMcpServerInput) => call(o => sdk.createMcpServer({ ...o, body: mcpBody(data) })),
+    update: (id: string | number, data: HandlerMcpServerInput, row?: Review) => call(o => sdk.replaceMcpServer({
+      ...o, path: { id: String(id) }, body: mcpBody(data), headers: reviewed(row),
+    })),
+    delete: (id: string | number, row?: Review) => call(o => sdk.deleteMcpServer({
+      ...o, path: { id: String(id) }, headers: reviewed(row),
+    })).then(() => null),
+    setScope: (id: string | number, scope: 'global' | 'private', row?: Review) => call(o => sdk.setMcpServerScope({
+      ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
+    })).then(() => null),
+    setOwner: (id: string, user_id: string, row?: Review) => call(o => sdk.setMcpServerOwner({
+      ...o, path: { id }, body: { user_id }, headers: reviewed(row),
+    })).then(() => null),
+    connect: (id: string | number, row?: Review) => call(o => sdk.connectMcpServer({ ...o, path: { id: String(id) }, headers: reviewed(row) })),
+    clearOAuth: (id: string | number, row?: Review) => call(o => sdk.clearMcpOAuth({ ...o, path: { id: String(id) }, headers: reviewed(row) })),
+    tools: (id: string | number) => call(o => sdk.listMcpTools({ ...o, path: { id: String(id) } })),
   },
   memories: {
     scopes: () => call(o => sdk.listMemoryScopes(o)),
@@ -399,12 +391,12 @@ export const api = {
     return result;
   },
   settings: {
-    list: () => request<HandlerSettingView[]>('/settings'),
-    // The registry the panel renders from — kinds, defaults, labels. A new
-    // global setting is a Go entry; nothing here enumerates keys.
-    defs: () => request('/setting-defs'),
-    set: (key: string, value: unknown) => request(`/settings/${key}`, { method: 'PUT', body: JSON.stringify({ value }) }),
-    delete: (key: string) => request(`/settings/${key}`, { method: 'DELETE' }),
+    list: () => call(o => sdk.listSettings(o)),
+    defs: () => call(o => sdk.listSettingDefs(o)),
+    create: (key: string, value: string) => call(o => sdk.createSetting({ ...o, body: { key, value } })),
+    set: (key: string, value: string, row: Review) =>
+      call(o => sdk.replaceSetting({ ...o, path: { key }, body: { value }, headers: reviewed(row) })),
+    delete: (key: string, row?: Review) => call(o => sdk.deleteSetting({ ...o, path: { key }, headers: reviewed(row) })),
   },
   skills: {
     list: () => call(o => sdk.listSkills(o)),
@@ -438,38 +430,40 @@ export const api = {
     })).then(() => null),
   },
   providers: {
-    ...crud<StoreProvider>('/providers'),
-    setScope: setScope('/providers'),
-    setOwner: setOwner('/providers'),
-    // The provider's live model list (cached ten minutes server-side).
-    models: (id: string) => request<ProvidersModelInfo[]>(`/providers/${id}/models`),
-    // Lists the models with the stored key; a model name is looked up in the list.
-    testDecision: (id: string, model: string) => request<HandlerProviderTestResp>(`/providers/${id}/test`, { method: 'POST', body: JSON.stringify({ model, decision: true }) }),
-    test: (id: string, model?: string) => request<HandlerProviderTestResp>(`/providers/${id}/test`, { method: 'POST', body: JSON.stringify(model ? { model } : {}) }),
+    list: () => call(o => sdk.listProviders(o)),
+    get: (id: string | number) => call(o => sdk.getProvider({ ...o, path: { id: String(id) } })),
+    create: (data: HandlerProviderInput) => call(o => sdk.createProvider({ ...o, body: data })),
+    update: (id: string | number, data: HandlerProviderInput, row?: Review) => call(o => sdk.replaceProvider({
+      ...o, path: { id: String(id) }, body: data, headers: reviewed(row),
+    })),
+    delete: (id: string | number, row?: Review) => call(o => sdk.deleteProvider({
+      ...o, path: { id: String(id) }, headers: reviewed(row),
+    })).then(() => null),
+    setScope: (id: string | number, scope: 'global' | 'private', row?: Review) => call(o => sdk.setProviderScope({
+      ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
+    })).then(() => null),
+    setOwner: (id: string, user_id: string, row?: Review) => call(o => sdk.setProviderOwner({
+      ...o, path: { id }, body: { user_id }, headers: reviewed(row),
+    })).then(() => null),
+    models: (id: string) => call(o => sdk.listProviderModels({ ...o, path: { id } })),
+    testDecision: (id: string, model: string, row?: Review) =>
+      call(o => sdk.testProvider({ ...o, path: { id }, body: { model, decision: true }, headers: reviewed(row) })),
+    test: (id: string, row?: Review) => call(o => sdk.testProvider({ ...o, path: { id }, body: {}, headers: reviewed(row) })),
   },
-  // Workspaces carry a name, a template and an environment; the target is fixed at
-  // creation. A delete refuses (409) while sessions bind one, else destroys the tree.
   workspaces: {
-    list: () => request<StoreWorkspace[]>('/workspaces'),
-    // Admin: every owner's workspaces, storage hints included.
-    listAll: () => request<StoreWorkspace[]>('/workspaces?all=true'),
-    create: (data: unknown) => request<HandlerWorkspaceDetail>('/workspaces', { method: 'POST', body: JSON.stringify(data) }),
-    // The one call that returns an environment, and only to the owner.
-    get: (id: string) => request<HandlerWorkspaceDetail>(`/workspaces/${id}`),
-    update: (id: string, data: unknown) =>
-      request<HandlerWorkspaceDetail>(`/workspaces/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    // Answers 200 whenever the row is gone; storage_error names storage that
-    // could not be reclaimed with it — a warning, not a failed delete.
-    delete: (id: string) => request<{ deleted: boolean; storage_error?: string }>(`/workspaces/${id}`, { method: 'DELETE' }),
-    // Creates the container up front, or discards and recreates it, synchronously
-    // (an image pull's worth of time); sessionId is where the rebuilt note is left.
-    rebuildContainer: (id: string, sessionId?: string) => request<null>(`/workspaces/${id}/sandbox/rebuild`, { method: 'POST', body: sessionId ? JSON.stringify({ session_id: sessionId }) : undefined }),
-    // The workspace's compute: what it is doing, and starting/stopping it by
-    // hand rather than leaving both to the next run and the idle timer.
-    sandboxStatus: (id: string) => request<{ state: string }>(`/workspaces/${id}/sandbox`),
-    sandboxHost: (id: string) => request<{ sandbox_id: string; domain: string }>(`/workspaces/${id}/host`),
-    sandboxStart: (id: string) => request<null>(`/workspaces/${id}/sandbox/start`, { method: 'POST' }),
-    sandboxStop: (id: string) => request<{ stopped: boolean }>(`/workspaces/${id}/sandbox/stop`, { method: 'POST' }),
+    list: () => call(o => sdk.listWorkspaces(o)),
+    listAll: () => call(o => sdk.listWorkspaces({ ...o, query: { all: true } })),
+    create: (body: HandlerWorkspaceReq) => call(o => sdk.createWorkspace({ ...o, body })),
+    get: (id: string) => call(o => sdk.getWorkspace({ ...o, path: { id } })),
+    update: (id: string, body: HandlerWorkspaceReq, row: Review) =>
+      call(o => sdk.replaceWorkspace({ ...o, path: { id }, body, headers: reviewed(row) })),
+    delete: (id: string, row: Review) => call(o => sdk.deleteWorkspace({ ...o, path: { id }, headers: reviewed(row) })),
+    rebuildContainer: (id: string, row: Review, session_id?: string) =>
+      call(o => sdk.rebuildWorkspaceContainer({ ...o, path: { id }, body: session_id ? { session_id } : undefined, headers: reviewed(row) })),
+    sandboxStatus: (id: string) => call(o => sdk.getWorkspaceSandboxStatus({ ...o, path: { id } })),
+    sandboxHost: (id: string) => call(o => sdk.getWorkspaceSandboxHost({ ...o, path: { id } })),
+    sandboxStart: (id: string, row: Review) => call(o => sdk.startWorkspaceSandbox({ ...o, path: { id }, headers: reviewed(row) })),
+    sandboxStop: (id: string, row: Review) => call(o => sdk.stopWorkspaceSandbox({ ...o, path: { id }, headers: reviewed(row) })),
     // The working tree as a tar: a DOWNLOAD, not JSON — the bearer token must
     // ride on the fetch, and the body is a stream.
     exportTar: async (id: string, name: string): Promise<void> => {
@@ -525,7 +519,7 @@ export const api = {
     rotateSecret: (id: string, row: Review) => call(o => sdk.rotateTriggerSecret({ ...o, path: { id }, headers: reviewed(row) })),
   },
   providerTypes: {
-    list: () => request('/provider-types'),
+    list: () => call(o => sdk.listProviderTypes(o)),
   },
   im: {
     listDefinitions: () => request<IMDefinition[]>('/im/definitions'),
@@ -603,17 +597,21 @@ export const api = {
     dismiss: (id: string | number) => request<StoreTask>(`/tasks/${id}/dismiss`, { method: 'POST' }),
   },
   sandboxes: {
-    ...crud<StoreSandbox>('/sandboxes'),
-    test: (id: string | number) => request(`/sandboxes/${id}/test`, { method: 'POST' }),
+    list: () => call(o => sdk.listSandboxes(o)),
+    get: (id: string | number) => call(o => sdk.getSandbox({ ...o, path: { id: String(id) } })),
+    create: (data: HandlerSandboxReq) => call(o => sdk.createSandbox({ ...o, body: data })),
+    update: (id: string | number, data: HandlerSandboxReq, row?: Review) => call(o => sdk.replaceSandbox({
+      ...o, path: { id: String(id) }, body: data, headers: reviewed(row),
+    })),
+    delete: (id: string | number, row?: Review) => call(o => sdk.deleteSandbox({
+      ...o, path: { id: String(id) }, headers: reviewed(row),
+    })).then(() => null),
+    test: (id: string | number, row: Review) => call(o => sdk.testSandbox({ ...o, path: { id: String(id) }, headers: reviewed(row) })),
   },
-  // The OAuth flow belongs to the endpoint: the token is the provider's
-  // credential, shared by every agent pointed at it.
   chatgpt: {
-    login: (providerId: string | number) => request(`/providers/${providerId}/chatgpt/login`, { method: 'POST' }),
-    // Redeem the callback URL the user pastes after authorizing; the loopback
-    // redirect has no listener, so this is how a login completes.
-    complete: (providerId: string | number, redirectUrl: string) =>
-      request(`/providers/${providerId}/chatgpt/complete`, { method: 'POST', body: JSON.stringify({ redirect_url: redirectUrl }) }),
-    logout: (providerId: string | number) => request(`/providers/${providerId}/chatgpt/logout`, { method: 'POST' }),
+    login: (id: string, row?: Review) => call(o => sdk.startChatGpt({ ...o, path: { id }, headers: reviewed(row) })),
+    complete: (id: string, redirect_url: string, row?: Review) =>
+      call(o => sdk.completeChatGpt({ ...o, path: { id }, body: { redirect_url }, headers: reviewed(row) })),
+    logout: (id: string, row?: Review) => call(o => sdk.logoutChatGpt({ ...o, path: { id }, headers: reviewed(row) })),
   },
 };

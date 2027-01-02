@@ -24,6 +24,7 @@ GET /agents/{id}/skills listAgentSkills
 GET /agents/{id}/tools listAgentTools
 GET /approvals listApprovals
 GET /attachments/config getAttachmentConfig
+GET /attachments/storage getStorage
 GET /auth/audit listAuditEvents
 GET /auth/check checkAuth
 GET /auth/config getAuthConfig
@@ -58,7 +59,7 @@ GET /providers/{id} getProvider
 GET /providers/{id}/models listProviderModels
 GET /runs/{id} getRun
 GET /runs/{id}/events streamRunEvents
-GET /sandboxes listSandboxs
+GET /sandboxes listSandboxes
 GET /sandboxes/{id} getSandbox
 GET /server getServer
 GET /sessions listSessions
@@ -141,6 +142,7 @@ POST /sessions/{id}/memory-proposal generateSessionMemoryProposal
 POST /sessions/{id}/memory-proposal/{proposal}/decision decideSessionMemoryProposal
 POST /sessions/{id}/runs createRun
 POST /sessions/{id}/summary refreshSessionSummary
+POST /settings createSetting
 POST /skill-imports importSkills
 POST /skill-repos/scope setSkillRepoScope
 POST /skills createSkill

@@ -66,7 +66,7 @@ func TestMcpServerPrivateSlackGrantCannotMoveOrReturn(t *testing.T) {
 	if err := s.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveCurrentGrant(ctx, cfg.ID, cfg.UpdatedAt, "grant"); err != nil {
+	if err := s.SaveCurrentGrant(ctx, cfg.ID, cfg.EditVersion, "grant", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetScope(ctx, cfg.ID, ScopeGlobal, cfg.OwnerID); !errors.Is(err, ErrSlackMCPPrivate) {
@@ -84,7 +84,7 @@ func TestMcpServerPrivateSlackGrantCannotMoveOrReturn(t *testing.T) {
 	if err := s.SetOwner(ctx, cfg.ID, user.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveCurrentGrant(ctx, cfg.ID, cfg.UpdatedAt, "late"); !errors.Is(err, ErrRevisionConflict) {
+	if err := s.SaveCurrentGrant(ctx, cfg.ID, cfg.EditVersion, "late", false); !errors.Is(err, ErrRevisionConflict) {
 		t.Fatalf("late refresh: %v", err)
 	}
 	if got, err := s.Get(ctx, cfg.ID); err != nil || got.OAuthToken != "" {

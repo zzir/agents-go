@@ -133,7 +133,7 @@ export function useWorkspaceMenu({ workspace, sessionId, rebuildable, hostable, 
     setContainerBusy(true);
     toast.info('Starting the sandbox…');
     try {
-      await api.workspaces.sandboxStart(workspace.id);
+      await api.workspaces.sandboxStart(workspace.id, workspace);
       setSandboxState('running');
       toast.success('Sandbox running');
     } catch (e) {
@@ -147,7 +147,7 @@ export function useWorkspaceMenu({ workspace, sessionId, rebuildable, hostable, 
     if (!workspace || containerBusy) return;
     setContainerBusy(true);
     try {
-      const res = await api.workspaces.sandboxStop(workspace.id);
+      const res = await api.workspaces.sandboxStop(workspace.id, workspace);
       if (res.stopped) {
         setSandboxState('stopped');
         toast.success('Sandbox stopped — the files are kept');
@@ -188,7 +188,7 @@ export function useWorkspaceMenu({ workspace, sessionId, rebuildable, hostable, 
     setContainerBusy(true);
     toast.info('Rebuilding the container…');
     try {
-      await api.workspaces.rebuildContainer(workspace.id, sessionId || undefined);
+      await api.workspaces.rebuildContainer(workspace.id, workspace, sessionId || undefined);
       setSandboxState('running');
       toast.success('Container rebuilt');
     } catch (e) {

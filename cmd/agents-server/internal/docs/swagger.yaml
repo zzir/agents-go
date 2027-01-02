@@ -1083,6 +1083,22 @@ components:
         version:
           type: integer
       type: object
+    handler.McpServerInput:
+      additionalProperties: false
+      properties:
+        config:
+          $ref: '#/components/schemas/store.HTTPMcpConfig'
+          description: |-
+            Config is the connection settings object (store.HTTPMcpConfig).
+            Hosted Slack MCP requires OAuth or static headers with Authorization.
+        enabled:
+          type: boolean
+        name:
+          type: string
+      required:
+        - name
+        - config
+      type: object
     handler.MemoryFile:
       properties:
         content:
@@ -1183,6 +1199,25 @@ components:
           minLength: 1
           type: string
       type: object
+    handler.ProviderInput:
+      additionalProperties: false
+      properties:
+        api_key:
+          description: 'APIKey is write-only: the ******** mask keeps the stored key.'
+          type: string
+        auth_mode:
+          description: AuthMode defaults to API key. Only "openai" supports "chatgpt_login".
+          type: string
+        base_url:
+          type: string
+        name:
+          type: string
+        type:
+          description: Type selects openai (default), chat_completions or system_one.
+          type: string
+      required:
+        - name
+      type: object
     handler.ServerInfo:
       properties:
         credentials_sealed:
@@ -1271,6 +1306,8 @@ components:
       properties:
         key:
           type: string
+        revision:
+          type: string
         unknown:
           description: |-
             Unknown marks a row the registry does not define (a removed feature's).
@@ -1278,6 +1315,10 @@ components:
           type: boolean
         value:
           type: string
+      required:
+        - key
+        - value
+        - revision
       type: object
     handler.TaskPage:
       properties:
@@ -1625,6 +1666,17 @@ components:
         - session_id
         - status
       type: object
+    handler.createSettingReq:
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+        value:
+          type: string
+      required:
+        - key
+        - value
+      type: object
     handler.createTokenReq:
       additionalProperties: false
       properties:
@@ -1827,8 +1879,16 @@ components:
           type: string
         updated_at:
           type: string
+      required:
+        - id
+        - name
+        - revision
+        - enabled
+        - config
+        - status
       type: object
     handler.mcpServerReq:
+      additionalProperties: false
       properties:
         config:
           $ref: '#/components/schemas/store.HTTPMcpConfig'
@@ -1840,11 +1900,10 @@ components:
         name:
           type: string
         scope:
-          description: Scope defaults to private. Admins can create global servers except for Slack's hosted MCP server.
           type: string
-        updated_at:
-          description: UpdatedAt on replace guards against overwriting a newer configuration.
-          type: string
+      required:
+        - name
+        - config
       type: object
     handler.mcpToolInfo:
       properties:
@@ -2024,6 +2083,7 @@ components:
           type: boolean
       type: object
     handler.providerReq:
+      additionalProperties: false
       properties:
         api_key:
           description: 'APIKey is write-only: the ******** mask keeps the stored key.'
@@ -2036,13 +2096,12 @@ components:
         name:
           type: string
         scope:
-          description: |-
-            Scope on create only: "global" (admin) or the "private" default; an
-            update never moves it (POST /:id/scope does).
           type: string
         type:
           description: Type selects openai (default), chat_completions or system_one.
           type: string
+      required:
+        - name
       type: object
     handler.providerTestReq:
       properties:
@@ -2070,6 +2129,8 @@ components:
           type: boolean
         ok:
           type: boolean
+      required:
+        - ok
       type: object
     handler.rebuildReq:
       properties:
@@ -2118,6 +2179,7 @@ components:
         - session_id
       type: object
     handler.sandboxReq:
+      additionalProperties: false
       properties:
         config:
           type: object
@@ -2128,24 +2190,27 @@ components:
             Prompt is appended to the instructions of every agent in a session bound
             to a workspace on this sandbox; an edit reaches the next run, retiring nothing.
           type: string
-        revision:
-          description: |-
-            Revision, on update only, is the revision the edit was based on: a
-            stale form is 409. Absent (0) keeps last-writer-wins. Ignored on create.
-          type: integer
         type:
           type: string
+      required:
+        - name
+        - type
+        - config
       type: object
     handler.sandboxStateResp:
       properties:
         state:
           description: State is absent | stopped | running.
           type: string
+      required:
+        - state
       type: object
     handler.sandboxStopResp:
       properties:
         stopped:
           type: boolean
+      required:
+        - stopped
       type: object
     handler.sandboxTestResp:
       properties:
@@ -2153,6 +2218,8 @@ components:
           type: string
         ok:
           type: boolean
+      required:
+        - ok
       type: object
     handler.scopeReq:
       properties:
@@ -2293,9 +2360,12 @@ components:
           type: string
       type: object
     handler.setSettingReq:
+      additionalProperties: false
       properties:
         value:
           type: string
+      required:
+        - value
       type: object
     handler.skillDraft:
       properties:
@@ -2398,6 +2468,7 @@ components:
         - content
       type: object
     handler.storageReq:
+      additionalProperties: false
       properties:
         access_key_id:
           type: string
@@ -2413,6 +2484,59 @@ components:
           type: string
         secret_access_key:
           type: string
+      type: object
+    handler.storageView:
+      properties:
+        access_key_id:
+          type: string
+        bucket:
+          type: string
+        endpoint:
+          type: string
+        path_style:
+          type: boolean
+        public_base_url:
+          type: string
+        region:
+          type: string
+        revision:
+          type: string
+        secret_access_key:
+          type: string
+      required:
+        - revision
+        - endpoint
+        - region
+        - bucket
+        - access_key_id
+        - secret_access_key
+        - public_base_url
+        - path_style
+      type: object
+    handler.storageWrite:
+      additionalProperties: false
+      properties:
+        access_key_id:
+          type: string
+        action:
+          enum:
+            - replace
+            - clear
+          type: string
+        bucket:
+          type: string
+        endpoint:
+          type: string
+        path_style:
+          type: boolean
+        public_base_url:
+          type: string
+        region:
+          type: string
+        secret_access_key:
+          type: string
+      required:
+        - action
       type: object
     handler.taskStopReq:
       properties:
@@ -2511,11 +2635,7 @@ components:
         owner_id:
           type: string
         revision:
-          description: |-
-            Revision is the expected-revision CAS every update lands against.
-            RuntimeGen moves when the workspace's content or its sandbox changes; the
-            instance cache and terminals fence on it.
-          type: integer
+          type: string
         sandbox_id:
           description: |-
             SandboxID is what the workspace runs on; it may move only to a sandbox of
@@ -2531,6 +2651,12 @@ components:
           type: string
         updated_at:
           type: string
+      required:
+        - id
+        - name
+        - sandbox_id
+        - revision
+        - env
       type: object
     handler.workspaceHostResp:
       properties:
@@ -2538,8 +2664,12 @@ components:
           type: string
         sandbox_id:
           type: string
+      required:
+        - sandbox_id
+        - domain
       type: object
     handler.workspaceReq:
+      additionalProperties: false
       properties:
         env:
           description: |-
@@ -2551,9 +2681,6 @@ components:
           uniqueItems: false
         name:
           type: string
-        revision:
-          description: Revision is the revision an update was made against (optional); a create ignores it.
-          type: integer
         sandbox_id:
           description: SandboxID is what the workspace runs on — the machine and the image.
           type: string
@@ -2773,6 +2900,11 @@ components:
           type: integer
         placeholder:
           type: string
+      required:
+        - key
+        - kind
+        - label
+        - group
       type: object
     settings.Kind:
       enum:
@@ -3852,6 +3984,11 @@ components:
           type: string
         updated_at:
           type: string
+      required:
+        - id
+        - name
+        - type
+        - revision
       type: object
     store.ResilienceGroup:
       properties:
@@ -3885,10 +4022,7 @@ components:
             to a workspace here; an edit reaches the next run.
           type: string
         revision:
-          description: |-
-            Revision counts the row's writes, name-only included; every update
-            carries the one it expects.
-          type: integer
+          type: string
         supports:
           $ref: '#/components/schemas/store.SandboxSupports'
           description: |-
@@ -3901,6 +4035,12 @@ components:
           type: string
         updated_at:
           type: string
+      required:
+        - id
+        - name
+        - type
+        - config
+        - revision
       type: object
     store.SandboxSupports:
       properties:
@@ -4361,11 +4501,7 @@ components:
         owner_id:
           type: string
         revision:
-          description: |-
-            Revision is the expected-revision CAS every update lands against.
-            RuntimeGen moves when the workspace's content or its sandbox changes; the
-            instance cache and terminals fence on it.
-          type: integer
+          type: string
         sandbox_id:
           description: |-
             SandboxID is what the workspace runs on; it may move only to a sandbox of
@@ -4381,6 +4517,11 @@ components:
           type: string
         updated_at:
           type: string
+      required:
+        - id
+        - name
+        - sandbox_id
+        - revision
       type: object
   securitySchemes:
     BearerAuth:
@@ -5363,14 +5504,47 @@ paths:
       tags:
         - attachments
   /attachments/storage:
+    get:
+      operationId: getStorage
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.storageView'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Unauthorized
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Internal Server Error
+      security:
+        - BearerAuth: []
+      summary: Read attachment storage
+      tags:
+        - attachments
     put:
-      description: Saves the whole attachment-storage section atomically. A non-empty section is probed end to end first (signed upload, anonymous public read, delete) and refused with 400 if any stage fails — so changing one field is validated against the section it will actually be stored with. An all-empty body clears the section and turns image input off. A masked secret_access_key ("********") keeps the stored secret.
+      description: Saves the whole attachment-storage section atomically. A non-empty section is probed end to end first (signed upload, anonymous public read, delete) and refused with 400 if any stage fails — so changing one field is validated against the section it will actually be stored with. The clear action clears the section and turns image input off. A masked secret_access_key ("********") keeps the stored secret.
       operationId: saveStorage
+      parameters:
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/handler.storageReq'
+              $ref: '#/components/schemas/handler.storageWrite'
               description: The whole section
               summary: storage
         description: The whole section
@@ -5394,6 +5568,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -5409,6 +5601,13 @@ paths:
     post:
       description: Tests a signed upload, anonymous read through the public base URL and deletion without saving settings. A masked secret_access_key uses the stored secret. Success returns 204 with no body. A failed probe returns 400 with the failing stage.
       operationId: testStorage
+      parameters:
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -5433,6 +5632,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -7524,21 +7741,45 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -7590,7 +7831,7 @@ paths:
       tags:
         - mcp-servers
     put:
-      description: Full replace. Supply the last updated_at to reject stale edits. Changing enabled disconnects or reconnects the server. Masked secrets keep their stored values.
+      description: Full replace. Send the original Expected-Revision. Changing enabled disconnects or reconnects the server. Masked secrets keep their stored values.
       operationId: replaceMcpServer
       parameters:
         - description: MCP server ID
@@ -7599,11 +7840,17 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/handler.mcpServerReq'
+              $ref: '#/components/schemas/handler.McpServerInput'
               description: MCP server configuration
               summary: server
         description: MCP server configuration
@@ -7627,6 +7874,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -7638,7 +7891,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: configuration changed or duplicate name
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -7661,6 +7914,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "200":
           content:
@@ -7668,12 +7927,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.mcpConnectResp'
           description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -7685,7 +7956,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: server is disabled
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -7713,21 +7984,45 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: token cleared
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -7746,6 +8041,12 @@ paths:
         - description: MCP server ID
           in: path
           name: id
+          required: true
+          schema:
+            type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
             type: string
@@ -7773,12 +8074,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: name collision in the target owner's namespace
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -7797,6 +8110,12 @@ paths:
         - description: MCP server ID
           in: path
           name: id
+          required: true
+          schema:
+            type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
             type: string
@@ -7824,12 +8143,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: name collision in the target scope
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -8505,15 +8836,33 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -8525,7 +8874,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: still referenced
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -8586,11 +8935,17 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/handler.providerReq'
+              $ref: '#/components/schemas/handler.ProviderInput'
               description: Provider
               summary: provider
         description: Provider
@@ -8614,6 +8969,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -8625,7 +8986,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: duplicate name
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -8645,6 +9006,12 @@ paths:
         - description: Provider ID
           in: path
           name: id
+          required: true
+          schema:
+            type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
             type: string
@@ -8672,12 +9039,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -8700,6 +9079,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "200":
           content:
@@ -8719,12 +9104,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -8746,15 +9143,45 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: logged out
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -8831,6 +9258,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -8855,12 +9288,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: name collision, or referencing agents block the transfer
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -8879,6 +9324,12 @@ paths:
         - description: Provider ID
           in: path
           name: id
+          required: true
+          schema:
+            type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
             type: string
@@ -8906,12 +9357,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: name collision in the target scope, or referencing agents block the demote
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -8934,6 +9397,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -8949,18 +9418,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.providerTestResp'
           description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -9182,7 +9669,7 @@ paths:
         - runs
   /sandboxes:
     get:
-      operationId: listSandboxs
+      operationId: listSandboxes
       responses:
         "200":
           content:
@@ -9261,15 +9748,33 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -9281,7 +9786,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: workspaces live on this sandbox
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -9333,12 +9838,18 @@ paths:
       tags:
         - sandboxes
     put:
-      description: 'Include the revision the edit was based on (from GET/List) to make the write conditional: 409 if the row changed meanwhile. Omitting it falls back to last-writer-wins. Editing the top-level "prompt" is NOT a content change: it retires no container and severs no terminal, reaching bound sessions at their next run (unlike an image change).'
+      description: 'Send the original Expected-Revision. Editing the top-level "prompt" is NOT a content change: it retires no container and severs no terminal, reaching bound sessions at their next run (unlike an image change).'
       operationId: replaceSandbox
       parameters:
         - description: Sandbox id
           in: path
           name: id
+          required: true
+          schema:
+            type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
             type: string
@@ -9370,6 +9881,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -9381,7 +9898,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: identity change refused (workspaces live on it), or the row changed concurrently — re-read and retry
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -9404,6 +9921,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "200":
           content:
@@ -9411,18 +9934,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.sandboxTestResp'
           description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -10789,6 +11330,47 @@ paths:
       summary: List settings
       tags:
         - settings
+    post:
+      operationId: createSetting
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.createSettingReq'
+              description: New key and string value
+              summary: setting
+        description: New key and string value
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.SettingView'
+          description: Created
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Unauthorized
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Internal Server Error
+      security:
+        - BearerAuth: []
+      summary: Create setting
+      tags:
+        - settings
   /settings/{key}:
     delete:
       operationId: deleteSetting
@@ -10799,21 +11381,45 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -10881,6 +11487,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -10909,6 +11521,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -12986,6 +13616,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "200":
           content:
@@ -12993,12 +13629,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.workspaceDeleteResp'
           description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -13010,7 +13658,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: sessions still bound
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -13072,6 +13720,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -13100,6 +13754,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -13111,7 +13771,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: name already in use, or the workspace changed concurrently — re-read and retry
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -13280,6 +13940,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -13291,18 +13957,36 @@ paths:
       responses:
         "204":
           description: rebuilt
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -13331,21 +14015,45 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: running
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -13374,6 +14082,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "200":
           content:
@@ -13381,18 +14095,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.sandboxStopResp'
           description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:

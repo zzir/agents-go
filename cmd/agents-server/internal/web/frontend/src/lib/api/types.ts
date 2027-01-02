@@ -19,6 +19,7 @@ export type {
   HandlerImScheduleView,
   HandlerImSessionSource,
   HandlerMcpConnectionInfo,
+  HandlerMcpServerInput,
   HandlerMcpServerListItem,
   HandlerMcpToolInfo,
   HandlerMemoryFile,

@@ -85,7 +85,7 @@ func (h *ProviderHandler) listModels(ctx context.Context, pv *store.Provider) ([
 	if def.ListModels == nil {
 		return nil, errManualModel
 	}
-	key := pv.ID + "@" + pv.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	key := pv.Revision
 	if models, ok := h.models.get(key); ok {
 		return models, nil
 	}
@@ -174,11 +174,17 @@ type providerTestResp struct {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		502		{object}	ErrorResponse	"the key was refused or the endpoint is unreachable"
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID				testProvider
 //	@Router			/providers/{id}/test [post]
 func (h *ProviderHandler) Test(c *gin.Context) error {
 	pv, err := gatedRow(c, h.store.CrudStore, providerScope, visibleRow)
 	if err != nil {
+		return err
+	}
+	if err := reviewScoped(c, pv, false); err != nil {
 		return err
 	}
 	var req providerTestReq
@@ -236,9 +242,8 @@ func (h *ProviderHandler) Test(c *gin.Context) error {
 	return nil
 }
 
-// providerReq is the request body for Create and Update; the id, the
-// timestamps and the ChatGPT token are the server's.
-type providerReq struct {
+// ProviderInput holds the editable fields of a provider.
+type ProviderInput struct {
 	Name string `json:"name"`
 	// Type selects openai (default), chat_completions or system_one.
 	Type string `json:"type,omitempty"`
@@ -247,8 +252,9 @@ type providerReq struct {
 	// APIKey is write-only: the ******** mask keeps the stored key.
 	APIKey  string `json:"api_key,omitempty"`
 	BaseURL string `json:"base_url,omitempty"`
-	// Scope on create only: "global" (admin) or the "private" default; an
-	// update never moves it (POST /:id/scope does).
+}
+type providerReq struct {
+	ProviderInput
 	Scope string `json:"scope,omitempty"`
 }
 
@@ -260,7 +266,13 @@ func (r *providerReq) toModel() *store.Provider {
 // itself. Type and auth mode are the provider registry's answer.
 func (h *ProviderHandler) bind(c *gin.Context) (*store.Provider, error) {
 	var req providerReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var err error
+	if c.Request.Method == http.MethodPut {
+		err = decodeObject(c, &req.ProviderInput, "name")
+	} else {
+		err = decodeObject(c, &req, "name")
+	}
+	if err != nil {
 		return nil, badRequest(err.Error())
 	}
 	pv := req.toModel()
@@ -355,6 +367,9 @@ func sameScope(kind, current, requested string) error {
 //	@Failure	400	{object}	ErrorResponse
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target scope, or referencing agents block the demote"
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID			setProviderScope
 //	@Router		/providers/{id}/scope [post]
 func (h *ProviderHandler) SetScope(c *gin.Context) error {
@@ -383,10 +398,21 @@ func (h *ProviderHandler) SetScope(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"malformed body, or no such user"
 //	@Failure	409	{object}	ErrorResponse	"name collision, or referencing agents block the transfer"
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID			setProviderOwner
 //	@Router		/providers/{id}/owner [put]
 func (h *ProviderHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, userID string) error {
+		row, err := h.store.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := reviewScoped(c, row, false); err != nil {
+			return err
+		}
+		ctx = c.Request.Context()
 		refs, err := h.store.TransferOwner(ctx, id, userID)
 		if err == nil && refs > 0 {
 			return conflict(fmt.Sprintf("%d agent(s) outside the new owner's private set reference this provider; repoint them first", refs))
@@ -409,6 +435,9 @@ func (h *ProviderHandler) SetOwner(c *gin.Context) error {
 //	@ID			createProvider
 //	@Router		/providers [post]
 func (h *ProviderHandler) Create(c *gin.Context) error {
+	if err := rejectCreateReview(c); err != nil {
+		return err
+	}
 	pv, err := h.bind(c)
 	if err != nil {
 		return err
@@ -433,13 +462,16 @@ func (h *ProviderHandler) Create(c *gin.Context) error {
 //	@Tags			providers
 //	@Accept			json
 //	@Produce		json
-//	@Param			id			path		string		true	"Provider ID"
-//	@Param			provider	body		providerReq	true	"Provider"
+//	@Param			id			path		string			true	"Provider ID"
+//	@Param			provider	body		ProviderInput	true	"Provider"
 //	@Success		200			{object}	store.Provider
 //	@Failure		400			{object}	ErrorResponse
 //	@Failure		404			{object}	ErrorResponse
 //	@Failure		409			{object}	ErrorResponse	"duplicate name"
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID				replaceProvider
 //	@Router			/providers/{id} [put]
 func (h *ProviderHandler) Update(c *gin.Context) error {
@@ -447,11 +479,15 @@ func (h *ProviderHandler) Update(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	ctx, id := c.Request.Context(), c.Param("id")
+	id := c.Param("id")
 	cur, err := gatedRow(c, h.store.CrudStore, providerScope, editableRow)
 	if err != nil {
 		return err
 	}
+	if err := reviewScoped(c, cur, false); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
 	// The mask resolves against the stored row inside the transaction, only
 	// for the destination the key was stored for — invariant 9.
 	err = h.store.Update(ctx, id, pv, ownershipGuard(cur.Scope, cur.OwnerID, providerScope,
@@ -467,12 +503,8 @@ func (h *ProviderHandler) Update(c *gin.Context) error {
 	if err != nil {
 		return err // duplicate name -> 409, not-found -> 404
 	}
-	updated, err := h.store.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	sanitizeProvider(updated)
-	c.JSON(http.StatusOK, updated)
+	sanitizeProvider(pv)
+	c.JSON(http.StatusOK, pv)
 	return nil
 }
 
@@ -486,11 +518,17 @@ func (h *ProviderHandler) Update(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		409	{object}	ErrorResponse	"still referenced"
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID				deleteProvider
 //	@Router			/providers/{id} [delete]
 func (h *ProviderHandler) Delete(c *gin.Context) error {
 	cur, err := gatedRow(c, h.store.CrudStore, providerScope, deletableRow)
 	if err != nil {
+		return err
+	}
+	if err := reviewScoped(c, cur, false); err != nil {
 		return err
 	}
 	refs, err := h.store.DeleteIfUnreferenced(c.Request.Context(), c.Param("id"), cur.OwnerID)

@@ -89,7 +89,7 @@ describe('FirstMileCard', () => {
     { providers: [{ owner_id: 'other', api_key: '********' }, { scope: 'global', owner_id: 'other' },
       { owner_id: 'me', api_key: '********', type: 'system_one' }], action: 'Connect a model', tab: 'providers' },
   ])('offers one next action, $action, for $providers', async ({ providers, action, tab }) => {
-    vi.spyOn(api.providers, 'list').mockResolvedValue(providers);
+    vi.spyOn(api.providers, 'list').mockResolvedValue(providers.map((p, i) => ({ revision: 'p.1', id: String(i), name: 'Demo', type: 'openai', ...p })));
     await render();
     expect(host.querySelector('h2')?.textContent).toBe('Start your first chat');
     expect(host.textContent).toContain(action === 'Create an agent'

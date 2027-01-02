@@ -733,7 +733,7 @@ CIMD grant ineligible for reuse. [OAuth setup](../howto/mcp-oauth-troubleshootin
 explains deployment and existing grants.
 
 Enabled servers connect at startup and reconnect after writes, including
-tool selection changes. Send the last seen `updated_at` on `PUT` to
+tool selection changes. Send the original `Expected-Revision` on `PUT` to
 reject a stale edit with `409`. Poll for `status` after a write.
 
 | Status | Meaning |
@@ -790,7 +790,9 @@ with types, defaults and display metadata. `GET /settings` lists stored
 values. A key left by an older build appears with `"unknown": true` and a
 masked value. An admin can delete it.
 
-Admins use `PUT /settings/:key` with a string value, for example
+Admins use `POST /settings` with `{"key":"trace_retention_days","value":"30"}`
+for first use. The registry alone does not create a row. Replace an existing
+row with `PUT /settings/:key` and its original `Expected-Revision`, for example
 `{"value":"30"}`. Use `{"value":""}` to restore the default. Unknown keys
 and invalid values return `400`.
 
@@ -922,6 +924,11 @@ Deleting a workflow also requires `Expected-Set-Revision` from its
 this token, including removal through session deletion. Execution history
 does not change either configuration version. A trigger specifies
 `target` and exactly one matching target ID. Only cron uses `schedule`.
+
+Provider and MCP updates, tests, login, logout and connect use the same
+header. The OAuth callback keeps the original authorization target.
+A later configuration edit or sign-out invalidates outstanding token
+writes. Routine refreshes leave configuration drafts valid.
 
 Agent creation and replacement require `skills`. Use `null` for the
 automatic selection and `[]` for no skills. Management requires an explicit
@@ -1138,8 +1145,9 @@ remain available to Go callers.
   identity returns `409` ([§5.36](../explanation/decisions.md#536-workspace-references-freeze-sandbox-identity)).
   Identity includes `type` and Docker `host` or E2B `api_url`, `domain`,
   `template_id`, `auto_pause` and `allow_internet`.
-- Include the current `revision` on sandbox and workspace `PUT` requests.
-  Stale revisions return `409`. Omitting it allows overwriting earlier edits.
+- Send `Expected-Revision` on sandbox and workspace edits, deletion, tests,
+  start, stop and rebuild. Missing revisions return `400` and stale ones
+  return `409`. A deletion report can include a storage cleanup warning.
 
 Image changes replace Docker containers on the next run. Changes to read
 limits or SSH credentials allow reuse. Renames and prompt edits preserve
@@ -1202,7 +1210,10 @@ Missing, foreign or excess uploads and agents without Vision return `400`.
 Unavailable attachment storage returns `503`.
 
 Admins [configure the bucket](../howto/attachments.md#configuring-the-bucket)
-with `PUT /attachments/storage`. Send `{}` to clear it. Saving requires a
+using a masked snapshot from `GET /attachments/storage`. Send its
+`Expected-Revision` for both test and save. Use `PUT /attachments/storage`
+with `"action":"replace"` and all fields or `{"action":"clear"}`. Changing
+the endpoint or access key requires entering a new secret. Saving requires a
 successful upload, anonymous read and delete probe.
 `POST /attachments/storage/test` runs the probe without saving (`204`).
 

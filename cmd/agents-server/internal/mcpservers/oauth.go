@@ -198,7 +198,7 @@ func (c *OAuthCoordinator) ConnectWithOAuth(
 	fetcher, phase := newConnectFetcher(cfg.Name, urlCh, codeCh)
 
 	httpClient := oauthHTTPClient
-	target := grantTarget{id: cfg.ID, updatedAt: cfg.UpdatedAt}
+	target := grantTarget{id: cfg.ID, version: cfg.EditVersion}
 	if preregistered == nil {
 		target.clientMetadataURL = c.clientMetadataURL
 	}
@@ -219,6 +219,7 @@ func (c *OAuthCoordinator) ConnectWithOAuth(
 		NewTokenSource: func(rctx context.Context, ocfg *oauth2.Config, tok *oauth2.Token) (oauth2.TokenSource, error) {
 			// Persistence rides the caller's context for its logger, not rctx,
 			// which the SDK derives from its own background root.
+			target.login = true
 			if err := persistGrant(ctx, c.store, &target, ocfg, tok); err != nil {
 				return nil, err
 			}

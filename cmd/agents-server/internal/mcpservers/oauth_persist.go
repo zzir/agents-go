@@ -35,7 +35,8 @@ type tokenPayload struct {
 
 type grantTarget struct {
 	id                string
-	updatedAt         time.Time
+	version           int64
+	login             bool
 	clientMetadataURL string
 	verifySlack       func(context.Context, string) (string, string, error)
 	teamID, userID    string
@@ -70,9 +71,13 @@ func persistGrant(ctx context.Context, s *store.McpServerStore, target *grantTar
 	if err != nil {
 		return err
 	}
-	if err := s.SaveCurrentGrant(ctx, target.id, target.updatedAt, string(b)); err != nil {
+	if err := s.SaveCurrentGrant(ctx, target.id, target.version, string(b), target.login); err != nil {
 		log.Error("persisting MCP OAuth grant failed", "mcp", target.id)
 		return err
+	}
+	if target.login {
+		target.version++
+		target.login = false
 	}
 	// The response's "scope" is what the server ACTUALLY granted.
 	if granted, _ := tok.Extra("scope").(string); granted != "" {

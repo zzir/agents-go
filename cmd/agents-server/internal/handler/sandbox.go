@@ -58,7 +58,7 @@ func (h *SandboxHandler) bump(ctx context.Context, sandboxID string) error {
 //	@Success	200	{array}		store.Sandbox
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
-//	@ID			listSandboxs
+//	@ID			listSandboxes
 //	@Router		/sandboxes [get]
 func (h *SandboxHandler) List(c *gin.Context) error {
 	rows, err := h.store.List(c.Request.Context())
@@ -79,9 +79,6 @@ type sandboxReq struct {
 	// Prompt is appended to the instructions of every agent in a session bound
 	// to a workspace on this sandbox; an edit reaches the next run, retiring nothing.
 	Prompt string `json:"prompt,omitempty"`
-	// Revision, on update only, is the revision the edit was based on: a
-	// stale form is 409. Absent (0) keeps last-writer-wins. Ignored on create.
-	Revision int64 `json:"revision,omitempty"`
 }
 
 func (r sandboxReq) toSandbox() *store.Sandbox {
@@ -118,8 +115,11 @@ func (h *SandboxHandler) validate(req *sandboxReq) error {
 //	@ID				createSandbox
 //	@Router			/sandboxes [post]
 func (h *SandboxHandler) Create(c *gin.Context) error {
+	if err := rejectCreateReview(c); err != nil {
+		return err
+	}
 	var req sandboxReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, "name", "type", "config"); err != nil {
 		return badRequest(err.Error())
 	}
 	if err := h.validate(&req); err != nil {
@@ -169,7 +169,7 @@ func (h *SandboxHandler) Get(c *gin.Context) error {
 // and an identity change is 409 while any workspace lives on it — decisions §5.36.
 //
 //	@Summary		Update sandbox
-//	@Description	Include the revision the edit was based on (from GET/List) to make the write conditional: 409 if the row changed meanwhile. Omitting it falls back to last-writer-wins. Editing the top-level "prompt" is NOT a content change: it retires no container and severs no terminal, reaching bound sessions at their next run (unlike an image change).
+//	@Description	Send the original Expected-Revision. Editing the top-level "prompt" is NOT a content change: it retires no container and severs no terminal, reaching bound sessions at their next run (unlike an image change).
 //	@Tags			sandboxes
 //	@Accept			json
 //	@Produce		json
@@ -181,11 +181,14 @@ func (h *SandboxHandler) Get(c *gin.Context) error {
 //	@Failure		409		{object}	ErrorResponse	"identity change refused (workspaces live on it), or the row changed concurrently — re-read and retry"
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID				replaceSandbox
 //	@Router			/sandboxes/{id} [put]
 func (h *SandboxHandler) Update(c *gin.Context) error {
 	var req sandboxReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, "name", "type", "config"); err != nil {
 		return badRequest(err.Error())
 	}
 	if err := h.validate(&req); err != nil {
@@ -199,6 +202,10 @@ func (h *SandboxHandler) Update(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := requireReview(c, prev.ID, prev.Revision, ""); err != nil {
+		return err
+	}
+	ctx = c.Request.Context()
 	sb := req.toSandbox()
 	// A mask must not ride to a new destination (invariant 9); only refuse
 	// when a credential is actually stored — a mask over nothing resolves to "".
@@ -217,11 +224,7 @@ func (h *SandboxHandler) Update(c *gin.Context) error {
 		return badRequest(err.Error())
 	}
 	sb.Config = canonical
-	// Revision CAS, anchored on the client's revision when given: a race is 409.
 	expected := prev.Revision
-	if req.Revision != 0 {
-		expected = req.Revision
-	}
 	contentChanged := prev.Type != sb.Type || !store.SandboxContentEqual(sb.Type, prev.Config, sb.Config)
 	if store.SandboxIdentityChanged(prev, sb) {
 		workspaces, uerr := h.store.UpdateIdentityIfUnreferenced(ctx, id, sb, expected)
@@ -243,11 +246,10 @@ func (h *SandboxHandler) Update(c *gin.Context) error {
 			return err
 		}
 	}
-	updated, err := h.store.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	c.JSON(http.StatusOK, sanitizeSandboxConfig(*updated))
+	sb.CreatedAt = prev.CreatedAt
+	sb.Revision = expected + 1
+	sb.PublicRevision = store.Revision{ID: id, Counter: sb.Revision}.String()
+	c.JSON(http.StatusOK, sanitizeSandboxConfig(*sb))
 	return nil
 }
 
@@ -262,9 +264,19 @@ func (h *SandboxHandler) Update(c *gin.Context) error {
 //	@Failure	409	{object}	ErrorResponse	"workspaces live on this sandbox"
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID			deleteSandbox
 //	@Router		/sandboxes/{id} [delete]
 func (h *SandboxHandler) Delete(c *gin.Context) error {
+	sb, err := h.store.Get(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		return err
+	}
+	if err := requireReview(c, sb.ID, sb.Revision, ""); err != nil {
+		return err
+	}
 	workspaces, err := h.store.DeleteIfUnreferenced(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		return err
@@ -287,12 +299,18 @@ func (h *SandboxHandler) Delete(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		502	{object}	ErrorResponse	"sandbox unreachable"
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID				testSandbox
 //	@Router			/sandboxes/{id}/test [post]
 func (h *SandboxHandler) Test(c *gin.Context) error {
 	ctx := c.Request.Context()
 	sb, err := h.store.Get(ctx, c.Param("id"))
 	if err != nil {
+		return err
+	}
+	if err := requireReview(c, sb.ID, sb.Revision, ""); err != nil {
 		return err
 	}
 	// 200 with ok=false means the service answered and the command did not;

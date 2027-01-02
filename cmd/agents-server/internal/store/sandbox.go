@@ -431,7 +431,10 @@ func (s *SandboxStore) UpdateIdentityIfUnreferenced(ctx context.Context, id stri
 // decisions §5.33.
 func (s *SandboxStore) DeleteIfUnreferenced(ctx context.Context, id string) (workspaces int, err error) {
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		_, n, err := guardSandbox(ctx, tx, id)
+		rev, n, err := guardSandbox(ctx, tx, id)
+		if err == nil {
+			err = checkReview(ctx, id, rev, "")
+		}
 		if err != nil || n > 0 {
 			workspaces = n
 			return err
