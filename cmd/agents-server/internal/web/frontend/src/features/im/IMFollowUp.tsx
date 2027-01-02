@@ -1,4 +1,4 @@
-import type { HandlerImAccount, HandlerImScheduleView } from '@/lib/api/types';
+import type { HandlerImAccount, HandlerImScheduleInput, HandlerImScheduleView } from '@/lib/api/types';
 import { useMemo, useState } from 'react';
 import { Flash, Link, Select, Stack, Textarea, TextInput } from '@primer/react';
 import { FormDialog } from '@/components/FormDialog';
@@ -15,7 +15,7 @@ import { UnsavedContext } from '@/lib/unsaved';
 import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
 import { requestId, wallTime, wallTimeChoices } from './imTiming';
 
-type Schedule = HandlerImScheduleView;
+type Schedule = Partial<HandlerImScheduleView>;
 type Account = HandlerImAccount;
 
 function initialTiming(initial: Schedule) {
@@ -64,7 +64,7 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
   const [key] = useState(requestId);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [pending, setPending] = useState<Schedule>();
+  const [pending, setPending] = useState<HandlerImScheduleInput>();
   const { registry, guardedClose } = useUnsavedRegistry('dialog');
   const dirty = !!pending || name !== (initial.name || '') || brief !== (initial.brief || '') || silent !== !!initial.silent || fixed !== !!initial.fixed_message
     || time !== baseline.time || zone !== baseline.zone || (options.length > 1 && choice !== baseline.choice);
@@ -72,21 +72,21 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
   const saveDisabled = saving || tooLong || stale || (!queued && !dirty) || !name.trim() || !brief.trim() || !selected || (!pending && !!timeError);
   const save = async () => {
     if (saveDisabled || !selected) return;
-    const data: Schedule = pending || {
+    const data: HandlerImScheduleInput = pending || {
       account_id: account.id, session_id: initial.session_id, session_gen: initial.session_gen,
       name: name.trim(), brief: brief.trim(), silent: !fixed && silent, enabled: true,
       ...(fixed ? { fixed_message: true } : {}),
       run_at: new Date(selected.at).toISOString(), time_zone: zone,
       ...(initial.post_to_channel ? { post_to_channel: true } : {}),
-      ...(initial.id ? { version: initial.version } : { request_id: key }),
+      ...(!initial.id && { request_id: key }),
     };
     setSaving(true);
     setError('');
     try {
-      const saved = initial.id ? await api.im.schedules.update(initial.id, data) : await api.im.schedules.create(data);
+      const saved = initial.id ? await api.im.schedules.update(initial.id, data, initial) : await api.im.schedules.create(data);
       invalidate('im:schedules');
       if (initial.id) invalidate('im:schedule-runs:' + initial.id);
-      if (!initial.id && (saved.version ?? 0) > 1) {
+      if (!initial.id && !saved.revision.endsWith('.1')) {
         toast.warn('This follow-up has already changed. Check Scheduled for its current status.');
       } else {
         toast.success(initial.id ? 'Follow-up updated.' : 'Follow-up added to Scheduled.');

@@ -102,8 +102,8 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
     })) return false;
     setBusy(true);
     try {
-      if (account.enabled) await api.im.disable(account.id!);
-      else await api.im.delete(account.id!, account.version!);
+      if (account.enabled) await api.im.disable(account.id!, account);
+      else await api.im.delete(account.id!, account.revision!);
       invalidate('im:accounts');
       invalidate('im:deliveries:' + account.id);
       invalidate('im:schedules');
@@ -148,8 +148,8 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
     if (!await confirm(prompt)) return;
     setBusy(true);
     try {
-      if (action === 'delete') await api.im.deleteDefinition(d.id, d.version);
-      else await api.im.scopeDefinition(d.id, action, d.version);
+      if (action === 'delete') await api.im.deleteDefinition(d.id, d.revision);
+      else await api.im.scopeDefinition(d.id, action, d.revision);
       toast.success(action === 'delete' ? 'Behavior deleted.' : action === 'global' ? 'Agent published.' : 'Agent made private.');
     } catch (e) {
       toast.error((e as Error).message);
@@ -161,7 +161,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
 
   const updateFor = (a: Account) => {
     const d = a.owned && sources.get(a.definition_id || '');
-    return d && usable(d) && d.version > (a.definition_version || 0) ? d : undefined;
+    return d && usable(d) && d.revision !== a.definition_revision ? d : undefined;
   };
   const editable = (d: IMDefinition) => canEditRow(admin, me?.id, d);
   const connectButton = (d: IMDefinition) => (
@@ -176,7 +176,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
       const source = sources.get(a.definition_id || '');
       const update = updateFor(a);
       return (
-        <IMAccountForm key={a.id + ':' + a.version} initial={a} source={source && usable(source) ? source : undefined}
+        <IMAccountForm key={a.id + ':' + a.revision} initial={a} source={source && usable(source) ? source : undefined}
           accounts={accounts} agents={agents} hidden={hidden} onClose={close}
           onStop={() => stop(a)} sourceUnavailable={!source || !usable(source)}
           onEditBehavior={source && usable(source) && editable(source) ? () => edit(source, a) : undefined}
@@ -185,7 +185,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
     }
     const source = 'source' in editor ? editor.source : undefined;
     const current = source && sources.get(source.id);
-    const stale = !!source && source.version !== current?.version;
+    const stale = !!source && source.revision !== current?.revision;
     if (editor.action === 'view') return current && (
       <>
         <div><Button size="small" variant="invisible" onClick={close}>Agents</Button></div>
@@ -320,8 +320,8 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
         </Disclosure>
       </HubPages>
       {review && <IMReviewDialog {...review} agents={agents} onClose={() => setReview(undefined)}
-        stale={sources.get(review.definition.id)?.version !== review.definition.version ||
-          accounts.find(a => a.owned && a.id === review.account.id)?.version !== review.account.version}
+        stale={sources.get(review.definition.id)?.revision !== review.definition.revision ||
+          accounts.find(a => a.owned && a.id === review.account.id)?.revision !== review.account.revision}
         onSaved={result => {
           setReview(undefined);
           if (editor?.action === 'account') setEditor(result.owned ? { action: 'account', account: result } : null);

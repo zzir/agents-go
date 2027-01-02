@@ -31,7 +31,7 @@ export function IMPolicy({ policy, accounts, holds }: {
     } catch (e) { toast.error((e as Error).message); }
     finally { setBusy(false); }
   }
-  function control(id: string, version: number, action: Control['action']) {
+  function control(id: string, revision: string, action: Control['action']) {
     const label = action === 'lift' ? 'Lift suspension' : action === 'release' ? 'Release installation' : 'Suspend';
     const content = action === 'lift' ? 'The owner must reconnect manually.' : action === 'release'
       ? 'Only disabled owners qualify. Delete credentials, schedules, delivery records and shared memory. Detached history stays private to the original owner. Suspensions remain.'
@@ -39,7 +39,7 @@ export function IMPolicy({ policy, accounts, holds }: {
     return <Button size="small" variant={action === 'lift' ? 'default' : 'danger'} disabled={busy || !reason.trim()}
       onClick={async () => {
         if (await confirm({ title: label + ' · ' + id.slice(0,8) + '?', content, confirmButtonContent: label }))
-          void save(() => api.im.intervene({ id, version, action, reason }));
+          void save(() => api.im.intervene({ id, action, reason }, revision));
       }}>{label}</Button>;
   }
   return <details className="Box p-3 mb-3" onToggle={e => setOpen(e.currentTarget.open)}>
@@ -62,19 +62,19 @@ export function IMPolicy({ policy, accounts, holds }: {
           <TextInput type="number" min={1} max={8760} value={hours} onChange={e => setHours(e.target.value)} /></FormControl>
       </div>
       <div><Button disabled={busy || !available.data || !hours || !limit || (!!providers.length && +limit < 1)}
-        onClick={() => void save(() => api.im.savePolicy({ version: policy.version, teams: teams.split(/[,\s]+/).filter(Boolean),
-          providers: providers.filter(id => available.data?.some(p => p.id === id && p.scope === 'global')), limit: +limit, hours: +hours }))}>Save limits</Button></div>
+        onClick={() => void save(() => api.im.savePolicy({ teams: teams.split(/[,\s]+/).filter(Boolean),
+          providers: providers.filter(id => available.data?.some(p => p.id === id && p.scope === 'global')), limit: +limit, hours: +hours }, policy))}>Save limits</Button></div>
       {(!!accounts.length || !!holds.length) && <FormControl><FormControl.Label>Reason for administrator action</FormControl.Label>
         <TextInput block value={reason} maxLength={240} onChange={e => setReason(e.target.value)} />
         <FormControl.Caption>Included in the audit log. Do not enter secrets.</FormControl.Caption>
       </FormControl>}
       {accounts.map(a => <div key={a.id} className="im-actions">
         <span>{a.id?.slice(0,8)} · {a.status}</span>
-        {!holds.some(h => h.account_id === a.id) && control(a.id!, a.version!, 'suspend')}
-        {!a.enabled && !a.owned && control(a.id!, a.version!, 'release')}
+        {!holds.some(h => h.account_id === a.id) && control(a.id!, a.revision!, 'suspend')}
+        {!a.enabled && !a.owned && control(a.id!, a.revision!, 'release')}
       </div>)}
       {holds.map(h => <div key={h.account_id} className="im-actions">
-        <span>{h.account_id?.slice(0,8)} · Suspended</span>{control(h.account_id!, h.version!, 'lift')}
+        <span>{h.account_id?.slice(0,8)} · Suspended</span>{control(h.account_id!, h.revision!, 'lift')}
       </div>)}
     </div>}
   </details>;

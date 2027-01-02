@@ -1,63 +1,30 @@
-import type { HandlerMcpServerInput, HandlerProviderInput, HandlerSandboxReq, HandlerStorageReq, HandlerStorageWrite, HandlerWorkspaceReq, HandlerAgentInput, HandlerGuardrailInput, HandlerSkillReq, StoreSkillReview, HandlerRunWorkflowReq, HandlerTriggerReq, HandlerWorkflowInput } from '@/generated/api/types.gen';
+import type { HandlerImPolicyInput, HandlerImScheduleInput, HandlerNewImConnection, HandlerImConnectionInput, HandlerMcpServerInput, HandlerProviderInput, HandlerSandboxReq, HandlerStorageReq, HandlerStorageWrite, HandlerWorkspaceReq, HandlerAgentInput, HandlerGuardrailInput, HandlerSkillReq, StoreSkillReview, HandlerRunWorkflowReq, HandlerTriggerReq, HandlerWorkflowInput } from '@/generated/api/types.gen';
 import type { WorkflowFormData } from '@/features/workflows/WorkflowForm';
 import * as sdk from '@/generated/api/sdk.gen';
-import { BASE, call, cascade, reviewed, type Review, identity, rawFetch, setToken, clearToken } from './api/transport';
+import { call, cascade, reviewed, type Review, identity, rawFetch, setToken, clearToken } from './api/transport';
 export { TOKEN_KEY, clearToken, getToken, setToken, tokenChanged } from './api/transport';
 import type {
   HandlerApproveAllRequest,
-  HandlerImAccount,
-  HandlerImHistory,
   HandlerImIntervention,
   HandlerImManifestRequest,
-  HandlerImOverview,
   HandlerImResolution,
-  HandlerImScheduleView,
   HandlerMemoryReq,
   HandlerSessionMemoryInfo,
   ProtocolAuthConfig,
-  ProtocolAuthSession,
-  ProtocolPatCreated,
-  ProtocolPatView,
   ProtocolUserInfo,
-  StoreAuditEvent,
   StoreImDefinition,
-  StoreImMemoryProposal,
-  StoreImOutbound,
-  StoreImScheduleRun,
-  StoreImSitePolicy,
-  StoreUser,
 } from '@/lib/api/types';
 import type { InjectQueue } from '@/lib/protocol';
 import type { SessionOrigin } from '@/lib/sessionPages';
 
-export type IMDefinition = Required<StoreImDefinition>;
+export type IMDefinition = StoreImDefinition;
 export type IMDefinitionFields = Pick<IMDefinition, 'name' | 'description' | 'response_mode' | 'agent_config_id'>;
 export type ApproveAllRequest = HandlerApproveAllRequest;
 
-async function request<T = unknown>(path: string, opts: RequestInit = {}): Promise<T> {
-  const auth = identity();
-  const res = await rawFetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers as Record<string, string>) } });
-  if (res.status === 204) return null as T;
-  const payload = await res.json();
-  auth.check();
-  return payload;
-}
-
 export async function login(token: string): Promise<boolean> {
-  const res = await fetch(`${BASE}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }),
-  });
-  if (!res.ok) throw httpError(res);
+  await call(o => sdk.login({ ...o, body: { token } }), true);
   setToken(token, { persist: false });
   return true;
-}
-
-function httpError(res: Response): Error & { status: number } {
-  const err = new Error(`HTTP ${res.status}`) as Error & { status: number };
-  err.status = res.status;
-  return err;
 }
 
 export type AuthConfig = ProtocolAuthConfig;
@@ -66,51 +33,25 @@ export type AuthUser = ProtocolUserInfo;
 // How to authenticate — auth-exempt, called by the login page before any
 // credential exists.
 export async function authConfig(): Promise<AuthConfig> {
-  const res = await fetch(`${BASE}/auth/config`);
-  if (!res.ok) throw httpError(res);
-  return res.json();
+  return call(o => sdk.getAuthConfig(o), true);
 }
 
 // Trade the OAuth callback's one-time #auth_code for the session token and
 // store it. The token plaintext exists only in this response.
 export async function exchangeCode(code: string): Promise<AuthUser> {
-  const res = await fetch(`${BASE}/auth/exchange`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code }),
-  });
-  if (!res.ok) throw httpError(res);
-  const body: ProtocolAuthSession = await res.json();
-  setToken(body.token || '', { persist: true });
-  return body.user || {};
+  const body = await call(o => sdk.exchangeCode({ ...o, body: { code } }), true);
+  setToken(body.token, { persist: true });
+  return body.user;
 }
 
 // Revokes the session server-side (no-op in token mode), forgets the local copy
 // and reloads so no in-memory state survives; a dead server never blocks sign-out.
 export async function logout(): Promise<void> {
   try {
-    await request('/auth/logout', { method: 'POST' });
+    await call(o => sdk.logout(o));
   } catch { /* the local clear below is the part that must happen */ }
   clearToken();
   window.location.reload();
-}
-
-interface CrudMethods<T> {
-  list: () => Promise<T[]>;
-  create: (data: unknown) => Promise<T>;
-  get: (id: string | number) => Promise<T>;
-  update: (id: string | number, data: unknown) => Promise<T>;
-  delete: (id: string | number) => Promise<null>;
-}
-
-function crud<T>(base: string): CrudMethods<T> {
-  return {
-    list: () => request<T[]>(base),
-    create: (data: unknown) => request<T>(base, { method: 'POST', body: JSON.stringify(data) }),
-    get: (id: string | number) => request<T>(`${base}/${id}`),
-    update: (id: string | number, data: unknown) => request<T>(`${base}/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    delete: (id: string | number) => request<null>(`${base}/${id}`, { method: 'DELETE' }),
-  };
 }
 
 export interface MemoryScopeRef {
@@ -161,28 +102,19 @@ function triggerBody(t: HandlerTriggerReq): HandlerTriggerReq {
 
 export const api = {
   auth: {
-    me: () => request<AuthUser>('/auth/me'),
-    // Admin: every account; role changes and disabling (never one's own
-    // account, never the last enabled admin); signing one out everywhere.
+    me: () => call(o => sdk.getMe(o)),
     users: {
-      list: () => request<StoreUser[]>('/auth/users'),
-      patch: (id: string, patch: { role?: 'admin' | 'member'; disabled?: boolean }) =>
-        request<null>(`/auth/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
-      revokeTokens: (id: string) =>
-        request<null>(`/auth/users/${encodeURIComponent(id)}/tokens`, { method: 'DELETE' }),
+      list: () => call(o => sdk.listUsers(o)),
+      patch: (id: string, body: { role?: 'admin' | 'member'; disabled?: boolean }, row: Review) =>
+        call(o => sdk.patchUser({ ...o, path: { id }, body, headers: reviewed(row) })),
+      revokeTokens: (id: string) => call(o => sdk.revokeUserTokens({ ...o, path: { id } })),
     },
-    // The id→person directory row owners are labelled from; admin only.
-    userLabels: () => request<{ id: string; name?: string; email: string }[]>('/auth/user-labels'),
-    // Admin: the audit log, newest first; `before` (an event id) pages older.
-    audit: (limit = 50, before?: string) =>
-      request<StoreAuditEvent[]>(`/auth/audit?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}`),
-    // Personal access tokens (OAuth mode): the create response is the only
-    // place a token's plaintext appears.
+    userLabels: () => call(o => sdk.listUserLabels(o)),
+    audit: (limit = 50, before?: string) => call(o => sdk.listAuditEvents({ ...o, query: { limit, before: before || undefined } })),
     pats: {
-      list: () => request<ProtocolPatView[]>('/auth/tokens'),
-      create: (name: string, expiresInDays: number) =>
-        request<ProtocolPatCreated>('/auth/tokens', { method: 'POST', body: JSON.stringify({ name, expires_in_days: expiresInDays }) }),
-      delete: (id: string) => request<null>(`/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+      list: () => call(o => sdk.listTokens(o)),
+      create: (name: string, expires_in_days: number) => call(o => sdk.createToken({ ...o, body: { name, expires_in_days } })),
+      delete: (id: string) => call(o => sdk.deleteToken({ ...o, path: { id } })),
     },
   },
   approvals: () => call(o => sdk.listApprovals(o)),
@@ -231,8 +163,7 @@ export const api = {
   },
   attachments: {
     config: () => call(o => sdk.getAttachmentConfig(o)),
-    // Multipart, not JSON: request() stamps a JSON Content-Type the multipart
-    // boundary must replace.
+    // The browser sets the multipart boundary.
     upload: async (blob: Blob, name: string) => {
       const form = new FormData();
       form.append('file', blob, name);
@@ -490,55 +421,49 @@ export const api = {
     list: () => call(o => sdk.listProviderTypes(o)),
   },
   im: {
-    listDefinitions: () => request<IMDefinition[]>('/im/definitions'),
-    createDefinition: (data: IMDefinitionFields) =>
-      request<IMDefinition>('/im/definitions', { method: 'POST', body: JSON.stringify(data) }),
-    updateDefinition: (id: string, data: IMDefinitionFields & { version: number }) =>
-      request<IMDefinition>(`/im/definitions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    scopeDefinition: (id: string, scope: 'private' | 'global', version: number) =>
-      request<IMDefinition>(`/im/definitions/${id}/scope`, { method: 'PATCH', body: JSON.stringify({ scope, version }) }),
-    deleteDefinition: (id: string, version: number) =>
-      request<null>(`/im/definitions/${id}?version=${version}`, { method: 'DELETE' }),
-    memoryProposals: () => request<Required<StoreImMemoryProposal>[]>('/im/memory-proposals'),
+    listDefinitions: () => call(o => sdk.listImDefinitions(o)),
+    createDefinition: (body: IMDefinitionFields) => call(o => sdk.createImDefinition({ ...o, body })),
+    updateDefinition: (id: string, body: IMDefinitionFields, revision: string) =>
+      call(o => sdk.replaceImDefinition({ ...o, path: { id }, body, headers: reviewed({ revision }) })),
+    scopeDefinition: (id: string, scope: 'private' | 'global', revision: string) =>
+      call(o => sdk.setImDefinitionScope({ ...o, path: { id }, body: { scope }, headers: reviewed({ revision }) })),
+    deleteDefinition: (id: string, revision: string) =>
+      call(o => sdk.deleteImDefinition({ ...o, path: { id }, headers: reviewed({ revision }) })),
+    memoryProposals: () => call(o => sdk.listImMemoryProposals(o)),
     decideMemory: (id: string, approve: boolean, memory_scope?: 'agent' | 'chat') =>
-      request<null>(`/im/memory-proposals/${id}/decision`, { method: 'POST', body: JSON.stringify({ approve, memory_scope }) }),
+      call(o => sdk.decideImMemoryProposal({ ...o, path: { id }, body: { approve, memory_scope } })),
     schedules: {
-      ...crud<HandlerImScheduleView>('/triggers/im'),
-      delete: (id: string, version: number) => request<null>(`/triggers/im/${id}?version=${version}`, { method: 'DELETE' }),
-      fire: (id: string, version: number, requestId: string) => request<StoreImScheduleRun>(`/triggers/im/${id}/fire`, {
-        method: 'POST', body: JSON.stringify({ version, request_id: requestId }),
-      }),
-      runs: (id: string, before: string, limit: number) => {
-        const params = new URLSearchParams({ limit: String(limit) });
-        if (before) params.set('before', before);
-        return request<StoreImScheduleRun[]>(`/triggers/im/${id}/runs?${params}`);
-      },
+      list: () => call(o => sdk.listImSchedules(o)),
+      get: (id: string) => call(o => sdk.getImSchedule({ ...o, path: { id } })),
+      create: (body: HandlerImScheduleInput) => call(o => sdk.createImSchedule({ ...o, body })),
+      update: (id: string, body: HandlerImScheduleInput, row: Review) =>
+        call(o => sdk.replaceImSchedule({ ...o, path: { id }, headers: reviewed(row), body })),
+      delete: (id: string, revision: string) => call(o => sdk.deleteImSchedule({ ...o, path: { id }, headers: reviewed({ revision }) })),
+      fire: (id: string, revision: string, request_id: string) =>
+        call(o => sdk.fireImSchedule({ ...o, path: { id }, headers: reviewed({ revision }), body: { request_id } })),
+      runs: (id: string, before: string, limit: number) =>
+        call(o => sdk.listImScheduleRuns({ ...o, path: { id }, query: { limit, before: before || undefined } })),
     },
-    savePolicy: (data: StoreImSitePolicy) => request<null>('/im/policy', { method: 'PUT', body: JSON.stringify(data) }),
-    intervene: (data: HandlerImIntervention) => request<null>('/im/intervention', { method: 'POST', body: JSON.stringify(data) }),
-    overview: () => request<HandlerImOverview>('/im/accounts'),
-    get: (id: string) => request<HandlerImAccount>(`/im/accounts/${id}`),
-    createConnection: (data: { name: string; definition_id: string; definition_version: number }) =>
-      request<HandlerImAccount>('/im/accounts', { method: 'POST', body: JSON.stringify(data) }),
-    applyDefinition: (id: string, version: number, definitionVersion: number) =>
-      request<HandlerImAccount>(`/im/accounts/${id}/apply-definition`, {
-        method: 'POST', body: JSON.stringify({ version, definition_version: definitionVersion }),
-      }),
-    save: (id: string, data: HandlerImAccount) =>
-      request<HandlerImAccount>(`/im/accounts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    disable: (id: string) => request<null>(`/im/accounts/${id}/disable`, { method: 'POST' }),
-    delete: (id: string, version: number) => request<null>(`/im/accounts/${id}?version=${version}`, { method: 'DELETE' }),
+    savePolicy: (body: HandlerImPolicyInput, row: Review) => call(o => sdk.replaceImPolicy({ ...o, headers: reviewed(row), body })),
+    intervene: (body: HandlerImIntervention, revision: string) => call(o => sdk.interveneImConnection({ ...o, headers: reviewed({ revision }), body })),
+    overview: () => call(o => sdk.listImConnections(o)),
+    get: (id: string) => call(o => sdk.getImConnection({ ...o, path: { id } })),
+    createConnection: (body: HandlerNewImConnection) => call(o => sdk.createImConnection({ ...o, body })),
+    applyDefinition: (id: string, revision: string, definition_revision: string) =>
+      call(o => sdk.applyImDefinition({ ...o, path: { id }, headers: reviewed({ revision }), body: { definition_revision } })),
+    save: (id: string, body: HandlerImConnectionInput, row: Review) =>
+      call(o => sdk.replaceImConnection({ ...o, path: { id }, body, headers: reviewed(row) })),
+    disable: (id: string, row: Review) => call(o => sdk.disableImConnection({ ...o, path: { id }, headers: reviewed(row) })),
+    delete: (id: string, revision: string) => call(o => sdk.deleteImConnection({ ...o, path: { id }, headers: reviewed({ revision }) })),
     manifest: ({ name, description, file_replies, image_reading }: HandlerImManifestRequest) =>
-      request('/im/manifest', { method: 'POST', body: JSON.stringify({ name, description, file_replies, image_reading }) }),
-    deliveries: (id: string) => request<StoreImOutbound[]>(`/im/accounts/${id}/deliveries`),
-    resolve: (id: string, message: string, data: HandlerImResolution) =>
-      request<null>(`/im/accounts/${id}/deliveries/${message}`, { method: 'POST', body: JSON.stringify(data) }),
-    // The dictionary is cached for a day. Keep the previous full table out of new sessions.
-    emoji: () => request<Record<string, string>>('/im/emoji?v=1'),
-    history: (id: string, runIds?: string[]) => {
-      const query = runIds === undefined ? '' : '?run_ids=' + encodeURIComponent(runIds.join(','));
-      return request<HandlerImHistory>(`/im/sessions/${id}${query}`);
-    },
+      call(o => sdk.previewImManifest({ ...o, body: { name, description, file_replies, image_reading } })),
+    deliveries: (id: string) => call(o => sdk.listImDeliveries({ ...o, path: { id } })),
+    resolve: (id: string, message_id: string, body: HandlerImResolution, row: Review) =>
+      call(o => sdk.resolveImDelivery({ ...o, path: { id, message_id }, headers: reviewed(row), body })),
+    emoji: () => call(o => sdk.listImEmoji(o)),
+    history: (id: string, runIds?: string[]) => call(o => sdk.getImHistory({
+      ...o, path: { id }, query: runIds === undefined ? undefined : { run_ids: runIds.join(',') },
+    })),
   },
   runs: {
     // Queues input on a live run; 409 when the run is paused, starting or over.

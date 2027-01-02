@@ -18,14 +18,8 @@ type IMDefinitionInput struct {
 	AgentConfigID string `json:"agent_config_id"`
 }
 
-type imDefinitionUpdate struct {
-	IMDefinitionInput
-	Version int `json:"version"`
-}
-
 type imDefinitionScopeChange struct {
-	Scope   string `json:"scope" enums:"global,private"`
-	Version int    `json:"version"`
+	Scope string `json:"scope" enums:"global,private"`
 }
 
 func definitionScope(d *store.IMDefinition) (string, string) { return d.Scope, d.OwnerID }
@@ -93,6 +87,9 @@ func (h *IMHandler) GetDefinition(c *gin.Context) error {
 //	@ID			createImDefinition
 //	@Router		/im/definitions [post]
 func (h *IMHandler) CreateDefinition(c *gin.Context) error {
+	if err := rejectCreateReview(c); err != nil {
+		return err
+	}
 	var in IMDefinitionInput
 	if !decodeIMSettings(c, &in) {
 		return badRequest("invalid IM definition")
@@ -110,16 +107,13 @@ func (h *IMHandler) CreateDefinition(c *gin.Context) error {
 	return nil
 }
 
-func (h *IMHandler) reviewedDefinition(c *gin.Context, version int, gate func(*gin.Context, string, string) error) (*store.IMDefinition, error) {
+func (h *IMHandler) reviewedDefinition(c *gin.Context, gate func(*gin.Context, string, string) error) (*store.IMDefinition, error) {
 	d, err := gatedRow(c, h.st.IM.Definitions(), definitionScope, gate)
 	if err != nil {
 		return nil, err
 	}
-	if version < 1 {
-		return nil, badRequest("version is required")
-	}
-	if version != d.Version {
-		return nil, store.ErrIMConflict
+	if err := requireReview(c, d.ID, int64(d.Version), ""); err != nil {
+		return nil, err
 	}
 	return d, nil
 }
@@ -131,18 +125,21 @@ func (h *IMHandler) reviewedDefinition(c *gin.Context, version int, gate func(*g
 //	@Accept		json
 //	@Produce	json
 //	@Param		id				path		string				true	"Definition ID"
-//	@Param		definition		body		imDefinitionUpdate	true	"Reusable behavior and version"
+//	@Param		definition		body		IMDefinitionInput	true	"Reusable behavior"
 //	@Success	200				{object}	store.IMDefinition
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID			replaceImDefinition
 //	@Router		/im/definitions/{id} [put]
 func (h *IMHandler) UpdateDefinition(c *gin.Context) error {
-	var req imDefinitionUpdate
+	var req IMDefinitionInput
 	if !decodeIMSettings(c, &req) {
 		return badRequest("invalid IM definition")
 	}
-	d, err := h.reviewedDefinition(c, req.Version, editableRow)
+	d, err := h.reviewedDefinition(c, editableRow)
 	if err != nil {
 		return err
 	}
@@ -162,10 +159,13 @@ func (h *IMHandler) UpdateDefinition(c *gin.Context) error {
 //	@Accept			json
 //	@Produce		json
 //	@Param			id				path		string					true	"Definition ID"
-//	@Param			scope			body		imDefinitionScopeChange	true	"Target scope and version"
+//	@Param			scope			body		imDefinitionScopeChange	true	"Target scope"
 //	@Success		200				{object}	store.IMDefinition
 //	@Failure		400,403,404,409	{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID				setImDefinitionScope
 //	@Router			/im/definitions/{id}/scope [patch]
 func (h *IMHandler) SetDefinitionScope(c *gin.Context) error {
@@ -173,7 +173,7 @@ func (h *IMHandler) SetDefinitionScope(c *gin.Context) error {
 	if !decodeIMSettings(c, &req) || (req.Scope != store.ScopePrivate && req.Scope != store.ScopeGlobal) {
 		return badRequest("choose private or global scope")
 	}
-	d, err := h.reviewedDefinition(c, req.Version, func(c *gin.Context, scope, owner string) error {
+	d, err := h.reviewedDefinition(c, func(c *gin.Context, scope, owner string) error {
 		return scopeChangeAllowed(c, req.Scope, scope, owner)
 	})
 	if err != nil {
@@ -191,19 +191,17 @@ func (h *IMHandler) SetDefinitionScope(c *gin.Context) error {
 //
 //	@Summary	Delete an IM definition
 //	@Tags		im
-//	@Param		id		path	string	true	"Definition ID"
-//	@Param		version	query	int		true	"Current definition version"
+//	@Param		id	path	string	true	"Definition ID"
 //	@Success	204
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID			deleteImDefinition
 //	@Router		/im/definitions/{id} [delete]
 func (h *IMHandler) DeleteDefinition(c *gin.Context) error {
-	v, err := queryInt(c, "version")
-	if err != nil {
-		return badRequest("version is required")
-	}
-	d, err := h.reviewedDefinition(c, v, deletableRow)
+	d, err := h.reviewedDefinition(c, deletableRow)
 	if err != nil {
 		return err
 	}

@@ -1,4 +1,4 @@
-import type { HandlerImAccount, HandlerImScheduleView } from '@/lib/api/types';
+import type { HandlerImAccount, HandlerImScheduleInput, HandlerImScheduleView } from '@/lib/api/types';
 import { useState } from 'react';
 import { Flash, Heading, Select, Stack, Textarea, TextInput, useConfirm } from '@primer/react';
 import { CheckboxRow } from '@/components/CheckboxRow';
@@ -9,7 +9,7 @@ import { invalidate } from '@/lib/hooks';
 import { IMStatusLabel } from './IMControls';
 import { IMFrequency } from './IMFrequency';
 
-type Schedule = HandlerImScheduleView;
+type Schedule = Partial<HandlerImScheduleView>;
 
 function localTime(instant?: string) {
   if (!instant) return '';
@@ -41,7 +41,7 @@ export function IMScheduleForm({ accounts, initial, current = initial, timezone,
     : !form.schedule.trim() ? 'Enter a schedule' : !form.brief.trim() ? 'Enter a brief' : undefined;
   // The draft is a snapshot. Only show live clock data for this same saved
   // version, while the user hasn't changed any timing fields.
-  const nextFireAt = current?.enabled && form.enabled && current.id === initial.id && current.version === initial.version
+  const nextFireAt = current?.enabled && form.enabled && current.id === initial.id && current.revision === initial.revision
     && current.schedule === form.schedule && localTime(current.deadline) === form.deadline ? current.next_fire_at : undefined;
   const save = async () => {
     if (initial.enabled && !form.enabled && !await confirm({
@@ -52,14 +52,14 @@ export function IMScheduleForm({ accounts, initial, current = initial, timezone,
     setError('');
     try {
       const { deadline, schedule, name, brief, silent, enabled, account_id, dm } = form;
-      const data: Schedule = {
-        name: name.trim(), schedule: schedule.trim(), version: initial.version, brief, silent, enabled, account_id,
+      const data: HandlerImScheduleInput = {
+        name: name.trim(), schedule: schedule.trim(), brief, silent, enabled, account_id,
         dm, allow_relay: !dm && form.allow_relay,
         ...(dm ? { user_id: destination } : { channel_id: destination }),
         // Keep the original instant, including seconds and DST offset, on unrelated edits.
         deadline: deadline === localTime(initial.deadline) ? initial.deadline : deadline ? new Date(deadline).toISOString() : undefined,
       };
-      if (initial.id) await api.im.schedules.update(initial.id, data);
+      if (initial.id) await api.im.schedules.update(initial.id, data, initial);
       else await api.im.schedules.create(data);
       invalidate('im:schedules');
       if (initial.id) invalidate('im:schedule-runs:' + initial.id);

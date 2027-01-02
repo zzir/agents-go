@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -178,7 +179,8 @@ type IMOutbound struct {
 	RunID         string      `bun:"run_id,type:uuid,nullzero" json:"run_id"`
 	InboundID     string      `bun:"inbound_id,type:uuid,nullzero" json:"inbound_id"`
 	SessionID     string      `bun:"session_id,type:uuid,nullzero" json:"session_id"`
-	Version       int         `bun:"version" json:"version"`
+	Version       int         `bun:"version" json:"-"`
+	Revision      string      `bun:"-" json:"revision"`
 	ChannelID     string      `bun:"channel_id" json:"channel_id"`
 	ThreadTS      string      `bun:"thread_ts" json:"thread_ts"`
 	PostedTS      string      `bun:"posted_ts" json:"posted_ts"`
@@ -210,4 +212,10 @@ type IMOutbound struct {
 	// Cached place name for account deliveries. Fall back to channel_id when absent.
 	TargetName string `bun:"target_name,scanonly" json:"target_name,omitempty"`
 	DM         bool   `bun:"dm,scanonly" json:"dm,omitempty"`
+}
+
+// AfterScanRow exposes a receipt bound to this particular delivery.
+func (p *IMOutbound) AfterScanRow(context.Context) error {
+	p.Revision = Revision{p.ID, int64(p.Version)}.String()
+	return nil
 }

@@ -4,7 +4,7 @@ import type { TimelineEntry } from './timeline';
 import { slackInput, slackText } from './imText';
 import { formatTime } from './time';
 
-type Account = HandlerImAccount;
+type Account = Partial<HandlerImAccount>;
 
 interface EarlierMessage {
   sender: string;

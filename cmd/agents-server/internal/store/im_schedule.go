@@ -40,7 +40,8 @@ type IMSchedule struct {
 	AllowRelay bool       `json:"allow_relay"`
 	Enabled    bool       `json:"enabled"`
 	Deadline   *time.Time `json:"deadline,omitempty"`
-	Version    int        `json:"version"`
+	Version    int        `json:"-"`
+	Revision   string     `bun:"-" json:"revision"`
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
 	LastTickAt time.Time  `bun:"last_tick_at,nullzero" json:"last_tick_at"`
@@ -102,6 +103,7 @@ type IMScheduleRun struct {
 // AfterScanRow preserves the original response on idempotent replays even
 // when PostgreSQL uses a different time zone. TimeZone is the user's choice.
 func (t *IMSchedule) AfterScanRow(context.Context) error {
+	t.Revision = Revision{t.ID, int64(t.Version)}.String()
 	t.CreatedAt, t.UpdatedAt, t.LastTickAt = t.CreatedAt.UTC(), t.UpdatedAt.UTC(), t.LastTickAt.UTC()
 	for _, at := range []*time.Time{t.Deadline, t.RunAt, t.LastRunAt} {
 		if at != nil {

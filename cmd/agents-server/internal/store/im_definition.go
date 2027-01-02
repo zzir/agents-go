@@ -21,7 +21,8 @@ type IMDefinition struct {
 	ID           string `bun:"id,pk,type:uuid" json:"id"`
 	OwnerID      string `bun:"owner_id,type:uuid,notnull" json:"owner_id"`
 	Scope        string `bun:"scope,notnull" json:"scope" enums:"private,global"`
-	Version      int    `bun:"version,notnull" json:"version"`
+	Version      int    `bun:"version,notnull" json:"-"`
+	Revision     string `bun:"-" json:"revision"`
 	Name         string `bun:"name,notnull" json:"name" minLength:"1" maxLength:"35"`
 	Description  string `bun:"description,notnull" json:"description" maxLength:"300"`
 	ResponseMode string `bun:"response_mode,notnull" json:"response_mode" enums:"passive,active"`
@@ -33,6 +34,7 @@ type IMDefinition struct {
 
 // AfterScanRow keeps a read consistent with the original UTC response.
 func (d *IMDefinition) AfterScanRow(context.Context) error {
+	d.Revision = Revision{d.ID, int64(d.Version)}.String()
 	d.CreatedAt, d.UpdatedAt = d.CreatedAt.UTC(), d.UpdatedAt.UTC()
 	return nil
 }
@@ -85,6 +87,7 @@ func (s *IMStore) CreateDefinition(ctx context.Context, d *IMDefinition) error {
 		return ErrIMAccess
 	}
 	d.ID, d.Scope, d.Version = NewID(), ScopePrivate, 1
+	d.Revision = Revision{d.ID, int64(d.Version)}.String()
 	return s.writeDefinition(ctx, d, true)
 }
 
@@ -153,6 +156,7 @@ func (d *IMDefinition) advance(ctx context.Context, q *bun.UpdateQuery) error {
 		return ErrIMConflict
 	}
 	d.Version++
+	d.Revision = Revision{d.ID, int64(d.Version)}.String()
 	return nil
 }
 

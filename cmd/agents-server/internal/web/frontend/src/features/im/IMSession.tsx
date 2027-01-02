@@ -178,7 +178,7 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
   detached: boolean; scheduled?: boolean; task?: boolean; derived?: boolean; derivedFrom?: string; onStop?: () => void; pending?: boolean; approvalExpires?: string;
 }) {
   const [dialog, setDialog] = useState<'history' | 'review'>();
-  const [followup, setFollowup] = useState<HandlerImScheduleView>();
+  const [followup, setFollowup] = useState<Partial<HandlerImScheduleView>>();
   if (detached) return <div className="im-banner im-banner-attention">Read-only history. This Slack connection has been deleted.</div>;
   const account = accounts?.find(a => a.owned && a.id && a.id === history?.place?.account_id);
   const thread = history?.conversation;

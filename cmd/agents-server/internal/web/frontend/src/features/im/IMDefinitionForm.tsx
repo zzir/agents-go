@@ -90,7 +90,7 @@ export function IMDefinitionForm({ initial, duplicate, stale, agents, onSaved, o
     setSaving(true);
     setError('');
     try {
-      if (editing) await api.im.updateDefinition(editing.id, { ...values, version: editing.version });
+      if (editing) await api.im.updateDefinition(editing.id, values, editing.revision);
       else await api.im.createDefinition(values);
       toast.success(editing ? 'Saved. Review changes before applying them to Slack.' : duplicate ? 'Private copy created.' : 'Agent created.');
       onSaved();

@@ -63,6 +63,24 @@ func finish(doc object) {
 		"handler.triggerReq":  "target kind session_id enabled",
 		"handler.ServerInfo":  "version timezone credentials_sealed",
 		"protocol.APIError":   "code message", "handler.ErrorResponse": "error",
+		"handler.IMAccount":               "id enabled owned revision status",
+		"handler.NewIMConnection":         "name definition_id definition_revision",
+		"handler.IMDefinitionRevision":    "definition_revision",
+		"handler.imConnectionInput":       "name enabled bot_token app_token",
+		"handler.IMDefinitionInput":       "name description agent_config_id",
+		"handler.imDefinitionScopeChange": "scope",
+		"store.IMDefinition":              "id revision name description agent_config_id scope response_mode owner_id",
+		"handler.IMScheduleView":          "id account_id name revision enabled brief",
+		"handler.IMScheduleFire":          "request_id",
+		"handler.imScheduleInput":         "account_id name brief enabled",
+		"handler.imPolicyInput":           "teams providers limit hours",
+		"store.IMSitePolicy":              "revision teams providers limit hours",
+		"store.IMSuspension":              "account_id revision",
+		"handler.IMIntervention":          "action id reason",
+		"handler.IMResolution":            "action",
+		"store.IMMemoryProposal":          "id account_id session_id run_id tool_name preview created_at expires_at channel_id channel_name",
+		"store.IMOutbound":                "id revision",
+		"store.User":                      "id email role revision", "handler.UserLabel": "id email",
 		"protocol.UserInfo": "id email role", "protocol.AuthSession": "token user", "protocol.AuthConfig": "mode",
 		"handler.createTokenReq": "name", "handler.exchangeReq": "code", "handler.loginReq": "token",
 		"handler.createRunResp": "run_id session_id status", "handler.waitedRunResp": "run_id session_id status",
@@ -172,6 +190,11 @@ func finishOperation(op object) {
 	}
 	if op["security"] != nil {
 		add(401, 500)
+	}
+	switch id {
+	case "replaceImConnection", "applyImDefinition", "replaceImPolicy", "disableImConnection", "interveneImConnection", "patchUser":
+		add(503)
+		at(responses, "503")["description"] = "sync_pending means the configuration was committed. Reload it before taking further action."
 	}
 	switch id {
 	case "login", "exchangeCode", "startOAuth", "completeOAuth":

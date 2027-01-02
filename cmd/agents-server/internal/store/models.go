@@ -798,6 +798,7 @@ func (m *Workspace) AfterScanRow(context.Context) error {
 // User is an account: the one implicit local user (LocalUserID) in --auth
 // token mode, a row per first login in --auth oauth mode.
 type User struct {
+	EditState
 	bun.BaseModel `bun:"table:users,alias:u"`
 
 	ID    string `bun:"id,pk,type:uuid" json:"id"`
@@ -849,7 +850,17 @@ type AuthToken struct {
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
 func (m *User) BeforeAppendModel(_ context.Context, q bun.Query) error {
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	m.stamp(q, m.ID)
+	return nil
+}
+
+// AfterScanRow exposes the role and access configuration revision.
+func (m *User) AfterScanRow(context.Context) error {
+	m.stamp(nil, m.ID)
+	return nil
 }
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.

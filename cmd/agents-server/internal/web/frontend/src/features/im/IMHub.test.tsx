@@ -86,20 +86,20 @@ let role = 'admin';
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role } }) }));
 
 const definition: IMDefinition = {
-  id: 'source', name: 'Research assistant', owner_id: 'me', version: 1, scope: 'private',
+  id: 'source', name: 'Research assistant', owner_id: 'me', revision: 'd.1', scope: 'private',
   description: 'Researcher', response_mode: 'passive', agent_config_id: 'agent', created_at: '', updated_at: '',
 };
 let definitions = [definition];
 
 const mine = {
-  definition_id: definition.id, definition_name: definition.name, definition_version: definition.version, response_mode: 'passive' as const,
+  definition_id: definition.id, definition_name: definition.name, definition_revision: definition.revision, response_mode: 'passive' as const,
   id: 'a', team_id: 'T1', bot_user_id: 'U1', owned: true, name: 'Scout', description: 'Researcher', enabled: true, verified: true, status: 'connected' as const,
-  agent_config_id: 'agent', version: 3, bot_token: '********', app_token: '********',
+  agent_config_id: 'agent', revision: 'd.3', bot_token: '********', app_token: '********',
 };
 let connection: Omit<typeof mine, 'status'> & { status: 'disabled' | 'connected'; memory_pending?: number; uncertain?: number };
 const foreign = {
-  definition_id: 'source', definition_name: 'Foreign snapshot', definition_version: 1,
-  id: 'b', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error' as const, name: 'Private name', error: 'Foreign detail',
+  definition_id: 'source', definition_name: 'Foreign snapshot', definition_revision: 'd.1',
+  id: 'b', revision: 'b.1', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error' as const, name: 'Private name', error: 'Foreign detail',
 };
 let canUpload: boolean | undefined;
 let dmApprover: string | undefined;
@@ -117,7 +117,7 @@ const proposal = {
 };
 let proposals: (typeof proposal)[] = [];
 let conflict = false;
-const schedule = { account_id: 'a', id: 'sch', name: 'Daily update', version: 8, schedule: '@daily', channel_id: 'C1', target_name: 'team', brief: 'Summarize', enabled: true };
+const schedule = { account_id: 'a', id: 'sch', name: 'Daily update', revision: 'd.8', schedule: '@daily', channel_id: 'C1', target_name: 'team', brief: 'Summarize', enabled: true };
 let deadline: string | undefined;
 let paused = false;
 let settingsFailed = false;
@@ -144,7 +144,7 @@ const fetchMock = async (request: string | Request, opts: RequestInit = {}) => {
     return Response.json(created);
   }
   if (path === '/im/definitions/source' && opts.method === 'PUT') {
-    const updated = { ...definitions[0], ...body, version: definitions[0].version + 1 };
+    const updated = { ...definitions[0], ...body, revision: 'd.2' };
     definitions = [updated];
     return Response.json(updated);
   }
@@ -152,19 +152,19 @@ const fetchMock = async (request: string | Request, opts: RequestInit = {}) => {
   if (path === '/im/accounts' && opts.method === 'POST') {
     const d = definitions.find(d => d.id === body?.definition_id)!;
     const draft = { ...mine, id: 'draft', name: body?.name, status: 'disabled', enabled: false, verified: false,
-      version: 1, definition_id: d.id, definition_name: d.name, definition_version: d.version,
+      revision: 'd.1', definition_id: d.id, definition_name: d.name, definition_revision: d.revision,
       description: d.description, response_mode: d.response_mode, agent_config_id: d.agent_config_id,
       team_id: '', bot_user_id: '', bot_token: '', app_token: '', access: 'listed', members: [], mcp_servers: [] };
     return Response.json(draft);
   }
   if (path === '/im/accounts/draft' && opts.method === 'PUT') {
     if (rejectProbe) return Response.json({ error: { message: 'Check Slack settings' } }, { status: 400 });
-    return Response.json({ ...body, owned: true, version: 2, id: 'draft' });
+    return Response.json({ ...body, owned: true, revision: 'd.2', id: 'draft' });
   }
   if (path === '/im/accounts') return Response.json({ accounts: [connection, foreign, ...others], encrypted: false });
   if (path === '/im/accounts/a/apply-definition') {
     const next = definitions[0];
-    return Response.json({ ...connection, version: 4, definition_version: next.version, definition_name: next.name,
+    return Response.json({ ...connection, revision: 'd.4', definition_revision: next.revision, definition_name: next.name,
       description: next.description, response_mode: next.response_mode, agent_config_id: next.agent_config_id });
   }
   if (path === '/approvals') return Response.json(approvals);
@@ -216,11 +216,11 @@ const fetchMock = async (request: string | Request, opts: RequestInit = {}) => {
     { account_id: 'a', schedule_id: 'elsewhere', id: 'other-run', status: 'paused', session_id: 'elsewhere', brief: 'Unrelated execution' },
   ]);
   if (path === '/im/sessions/hidden?run_ids=r') return Response.json({ deliveries: [
-    { id: 'm', account_id: 'a', schedule_run_id: 'execution', run_id: 'r', root: true, status: 'unknown', version: 2, session_id: 'hidden' },
-    { id: 'x', account_id: 'a', run_id: 'another', status: 'failed', version: 2, session_id: 'hidden' },
-    { id: 'y', account_id: 'a', schedule_run_id: 'wrong', run_id: 'r', status: 'failed', version: 2, session_id: 'hidden' },
-    { id: 'z', account_id: 'a', run_id: 'r', status: 'failed', version: 2, session_id: 'wrong' },
-    { id: 'other', account_id: 'b', run_id: 'r', status: 'failed', version: 2, session_id: 'hidden' },
+    { id: 'm', account_id: 'a', schedule_run_id: 'execution', run_id: 'r', root: true, status: 'unknown', revision: 'd.2', session_id: 'hidden' },
+    { id: 'x', account_id: 'a', run_id: 'another', status: 'failed', revision: 'd.2', session_id: 'hidden' },
+    { id: 'y', account_id: 'a', schedule_run_id: 'wrong', run_id: 'r', status: 'failed', revision: 'd.2', session_id: 'hidden' },
+    { id: 'z', account_id: 'a', run_id: 'r', status: 'failed', revision: 'd.2', session_id: 'wrong' },
+    { id: 'other', account_id: 'b', run_id: 'r', status: 'failed', revision: 'd.2', session_id: 'hidden' },
   ] });
   if (path === '/workflows') return Response.json([
     { id: 'w', scope: 'global', name: 'Execute plan', steps: [{ agent_config_id: 'agent' }] },
@@ -257,14 +257,14 @@ const fetchMock = async (request: string | Request, opts: RequestInit = {}) => {
   ]);
   if (path === '/im/accounts/a/deliveries') return Response.json([
     ...(dmApprover ? [{ id: 'notice', account_id: 'a', target_name: dmApprover, dm: true, channel_id: 'D2',
-      session_id: 'request', kind: 'approval_dm', status: 'unknown', approval_status: 'pending', version: 4 }] : []),
+      session_id: 'request', kind: 'approval_dm', status: 'unknown', approval_status: 'pending', revision: 'd.4' }] : []),
     ...files.map(({ status, stage, reason, archived }, i) => ({
-      id: 'file-' + i, account_id: 'a', status, archived, version: 6, channel_id: 'C1', kind: 'reply',
+      id: 'file-' + i, account_id: 'a', status, archived, revision: 'd.6', channel_id: 'C1', kind: 'reply',
       file: { id: 'F' + i, name: 'reply-' + i + '.md', size: 61440, stage, reason },
     })),
-    { id: 'm', account_id: 'a', target_name: '#defects', status: 'unknown', version: 4, session_id: 's', channel_id: 'C1', kind: 'final', part: 1, parts: 2 },
-    { id: 'f', account_id: 'a', status: 'failed', version: 2, channel_id: 'C2' },
-    { id: 'foreign', account_id: 'b', target_name: 'Private DM', status: 'unknown', version: 5, channel_id: 'C1' },
+    { id: 'm', account_id: 'a', target_name: '#defects', status: 'unknown', revision: 'd.4', session_id: 's', channel_id: 'C1', kind: 'final', part: 1, parts: 2 },
+    { id: 'f', account_id: 'a', status: 'failed', revision: 'd.2', channel_id: 'C2' },
+    { id: 'foreign', account_id: 'b', target_name: 'Private DM', status: 'unknown', revision: 'd.5', channel_id: 'C1' },
   ]);
   return opts.method ? new Response(null, { status: 204 }) : Response.json([]);
 };
@@ -451,9 +451,10 @@ describe('Unified IM agent editor', () => {
     const writes = () => requests.filter(r => r.method === 'POST' || r.method === 'PUT');
     expect(writes().map(r => r.path)).toEqual(['/im/definitions', '/im/accounts', '/im/accounts/draft']);
     expect(writes()[0].body).toEqual({ name: 'Support', description: 'Answer order questions', agent_config_id: 'agent', response_mode: 'active' });
-    expect(writes()[1].body).toEqual({ name: 'Support', definition_id: 'created', definition_version: 1 });
+    expect(writes()[1].body).toEqual({ name: 'Support', definition_id: 'created', definition_revision: 'd.1' });
     expect(writes()[2].body).toMatchObject({ name: 'Support', enabled: true, members: ['U88'], bot_token: 'test-bot', app_token: 'test-app',
-      version: 1, definition_id: 'created', definition_version: 1, response_mode: 'active' });
+    });
+    expect(writes()[2].body).not.toHaveProperty('definition_id');
     expect(host.querySelector('.im-form')?.textContent).toContain('Draft created. Check Slack settings');
     rejectProbe = false;
     await click('Save changes');
@@ -467,7 +468,7 @@ describe('Unified IM agent editor', () => {
     await expand('Connect Slack');
     const token = host.querySelector<HTMLInputElement>('input[placeholder="xoxb-…"]')!;
     await input(token, 'test-bot');
-    vi.stubGlobal('fetch', (url: string, opts: RequestInit) => url.endsWith('/im/manifest')
+    vi.stubGlobal('fetch', (url: Request, opts: RequestInit) => url.url.endsWith('/im/manifest')
       ? Response.json({ error: { message: 'Preview unavailable' } }, { status: 503 }) : fetchMock(url, opts));
     await click('Generate manifest');
     const dialog = host.querySelector('[role=dialog]')!;
@@ -545,7 +546,7 @@ describe('Unified IM agent editor', () => {
     await click('Also relevant posts');
     await click('Save changes');
     expect(requests.filter(r => r.method === 'PUT')).toEqual([{ path: '/im/definitions/source', method: 'PUT',
-      body: { name: definition.name, description: definition.description, response_mode: 'active', agent_config_id: 'agent', version: 1 } }]);
+      body: { name: definition.name, description: definition.description, response_mode: 'active', agent_config_id: 'agent' } }]);
     expect(host.querySelector('.im-form')?.textContent).toContain('follow-ups in that thread');
     await click('Review changes');
     expect(host.querySelector('[role=dialog]')?.textContent).toMatch(/Passive.*Active/);
@@ -603,7 +604,7 @@ describe('IM account boundaries', () => {
   });
 
   it('reviews an exact global revision and applies only the two versions, retaining the local alias', async () => {
-    definitions = [{ ...definition, owner_id: 'other', scope: 'global', name: 'Published', version: 2,
+    definitions = [{ ...definition, owner_id: 'other', scope: 'global', name: 'Published', revision: 'd.2',
       description: 'Answer release questions', response_mode: 'active' }];
     await click('Refresh agents');
     expect(buttons('Review changes')).toHaveLength(1);
@@ -623,7 +624,7 @@ describe('IM account boundaries', () => {
     expect(requests.some(r => r.method === 'POST')).toBe(false);
     await click('Apply update');
     expect(requests.filter(r => r.method === 'POST')).toEqual([{
-      path: '/im/accounts/a/apply-definition', method: 'POST', body: { version: 3, definition_version: 2 },
+      path: '/im/accounts/a/apply-definition', method: 'POST', body: { definition_revision: 'd.2' },
     }]);
     expect(host.querySelector('.im-form')?.textContent).toContain('Slack behavior');
     expect(host.querySelector('.im-form')?.textContent).toContain('without a mention');
@@ -632,7 +633,7 @@ describe('IM account boundaries', () => {
   });
 
   it('requires a disabled connection to change agents and warns about archived context and image verification', async () => {
-    definitions = [{ ...definition, version: 2, agent_config_id: 'new' }];
+    definitions = [{ ...definition, revision: 'd.2', agent_config_id: 'new' }];
     await click('Refresh agents');
     await click('Review changes');
     const modal = host.querySelector('[role=dialog]')!;
@@ -650,11 +651,11 @@ describe('IM account boundaries', () => {
   });
 
   it('prevents use or application after a missing agent or superseded revision', async () => {
-    definitions = [{ ...definition, version: 2 }];
+    definitions = [{ ...definition, revision: 'd.2' }];
     await click('Refresh agents');
     await click('Review changes');
     expect(buttons('Apply update')[0].disabled).toBe(false);
-    definitions = [{ ...definition, version: 3, agent_config_id: '' }];
+    definitions = [{ ...definition, revision: 'd.3', agent_config_id: '' }];
     await act(async () => { invalidate(/^im:definitions:/); });
     expect(buttons('Apply update')[0].disabled).toBe(true);
     expect(host.querySelector('[role=dialog]')?.textContent).toContain('changed');
@@ -669,7 +670,7 @@ describe('IM account boundaries', () => {
   });
 
   it('keeps a snapshot after the source becomes another user’s private definition', async () => {
-    definitions = [{ ...definition, owner_id: 'other', name: 'Withdrawn', version: 2 }];
+    definitions = [{ ...definition, owner_id: 'other', name: 'Withdrawn', revision: 'd.2' }];
     await click('Refresh agents');
     expect(buttons('Review changes')).toHaveLength(0);
     await click('Edit');
@@ -699,7 +700,7 @@ describe('IM account boundaries', () => {
     await click('Cancel');
     expect(confirm).toHaveBeenCalledWith(DISCARD_PROMPT);
     expect(name.isConnected).toBe(true);
-    definitions = [{ ...definition, version: 2 }];
+    definitions = [{ ...definition, revision: 'd.2' }];
     await act(async () => { invalidate(/^im:definitions:/); });
     expect(buttons('Create connection')[0].disabled).toBe(true);
     expect(requests.some(r => r.method === 'POST')).toBe(false);
@@ -717,9 +718,12 @@ describe('IM account boundaries', () => {
     expect([...host.querySelectorAll<HTMLInputElement>('.im-form input')].some(el => el.value === mine.description)).toBe(false);
     await click('Save changes');
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
-      definition_id: 'source', definition_version: 1, definition_name: definition.name, description: mine.description,
-      access: 'listed', response_mode: 'passive', channels: ['C1'], agent_config_id: 'agent',
+      access: 'listed', channels: ['C1'],
     });
+    for (const field of ['definition_id', 'definition_revision', 'description', 'agent_config_id', 'response_mode']) {
+      expect(requests.find(r => r.method === 'PUT')?.body).not.toHaveProperty(field);
+    }
+
   });
 
   it('applies the same Unicode limits to saved settings and manifest previews', async () => {
@@ -740,7 +744,9 @@ describe('IM account boundaries', () => {
     await click('Close');
     await click('Save changes');
     for (const req of [requests.find(r => r.path === '/im/manifest'), requests.find(r => r.method === 'PUT')]) {
-      expect(req?.body).toMatchObject({ name: '🚀'.repeat(35), description: '🔭'.repeat(300) });
+      expect(req?.body).toMatchObject({ name: '🚀'.repeat(35) });
+      if (req?.method === 'PUT') expect(req.body).not.toHaveProperty('description');
+      else expect(req?.body?.description).toBe('🔭'.repeat(300));
     }
   });
 
@@ -769,7 +775,7 @@ describe('IM account boundaries', () => {
     await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Renamed');
     await click('Save changes');
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
-      response_mode: 'active', task_agents: ['helper'], mcp_servers: ['team'],
+      task_agents: ['helper'], mcp_servers: ['team'],
     });
   });
 
@@ -788,7 +794,7 @@ describe('IM account boundaries', () => {
     expect(requests.filter(r => r.path.endsWith('/tools')).map(r => r.path)).toEqual(['/mcp-servers/team/tools']);
     await click('Save changes');
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
-      response_mode, access: 'listed', members: ['U2'], channels: ['C1'], agent_config_id: 'agent', mcp_servers: ['team'],
+      access: 'listed', members: ['U2'], channels: ['C1'], mcp_servers: ['team'],
     });
   });
 
@@ -1174,9 +1180,9 @@ describe('IM account boundaries', () => {
   it('keeps cached receipts when a different session finishes loading after switching back', async () => {
     let finish!: () => void;
     const history = vi.spyOn(api.im, 'history')
-      .mockResolvedValueOnce({ deliveries: [{ status: 'posted' }] })
+      .mockResolvedValueOnce({ deliveries: [{ id: 'msg', revision: 'msg.1', status: 'posted' }] })
       .mockImplementationOnce(() => new Promise(resolve => {
-        finish = () => resolve({ deliveries: [{ status: 'failed' }] });
+        finish = () => resolve({ deliveries: [{ id: 'msg', revision: 'msg.1', status: 'failed' }] });
       }));
     function Receipt({ id }: { id: string }) {
       return useIMHistory(id).history?.deliveries?.[0]?.status ?? 'Loading';
@@ -1223,7 +1229,7 @@ describe('IM account boundaries', () => {
     expect(bar.textContent).toContain('Retry delivery history');
     await click('Retry delivery history');
     expect(reload).toHaveBeenCalledOnce();
-    await act(async () => { root.render(<IMSession {...props} error={null} history={{ deliveries: [{ status: 'failed' }] }} />); });
+    await act(async () => { root.render(<IMSession {...props} error={null} history={{ deliveries: [{ id: 'msg', revision: 'msg.1', status: 'failed' }] }} />); });
     expect(bar.querySelector('button[aria-label="Sources and deliveries"] .octicon-history')).not.toBeNull();
     expect(bar.textContent).not.toContain('Sources and deliveries');
     expect(bar.textContent).not.toContain('Slack delivery failed');
@@ -1300,7 +1306,7 @@ describe('IM account boundaries', () => {
   });
 
   it('reviews outstanding fragments across pages from the banner and refreshes a stale version', async () => {
-    const post = { id: 'part', version: 4, session_id: 'thread', account_id: 'a', status: 'unknown', kind: 'reply',
+    const post = { id: 'part', revision: 'd.4', session_id: 'thread', account_id: 'a', status: 'unknown', kind: 'reply',
       part: 2, parts: 3, channel_id: 'C1', thread_ts: '1.20' };
     const history = vi.spyOn(api.im, 'history').mockImplementation(async (_, ids) => ({
       place: { account_id: 'a', channel_id: 'C1' }, summary: { unknown: true },
@@ -1319,16 +1325,16 @@ describe('IM account boundaries', () => {
     const timestamp = () => host.querySelector<HTMLInputElement>('input[aria-label="Slack message timestamp"]')!;
     await input(timestamp(), '123.45');
     const resolve = vi.spyOn(api.im, 'resolve').mockRejectedValueOnce(Object.assign(new Error('Stale receipt'), { status: 409 }));
-    history.mockResolvedValue({ place: { account_id: 'a' }, deliveries: [{ ...post, version: 5, archived: true }] });
+    history.mockResolvedValue({ place: { account_id: 'a' }, deliveries: [{ ...post, revision: 'd.5', archived: true }] });
     await click('Mark as posted');
-    expect(resolve).toHaveBeenCalledWith('a', 'part', { action: 'posted', version: 4, posted_ts: '123.45' });
+    expect(resolve).toHaveBeenCalledWith('a', 'part', { action: 'posted', posted_ts: '123.45' }, post);
     expect(timestamp().value).toBe('');
     expect(buttons('Retry')).toHaveLength(0);
     expect(buttons('Abandon')).toHaveLength(1);
   });
 
   it('allows review in the expanded reply but never offers to resend an uncertain file share', async () => {
-    const post = { id: 'file', account_id: 'a', version: 2, kind: 'reply', status: 'unknown', file: { stage: 'sharing' } };
+    const post = { id: 'file', account_id: 'a', revision: 'd.2', kind: 'reply', status: 'unknown', file: { stage: 'sharing' } };
     await act(async () => { root.render(<IMTurnReceipts outcome={{ deliveries: [post], reply: {} }} />); });
     expect(buttons('Abandon')).toHaveLength(0);
     await click('Slack delivery unconfirmed');
@@ -1340,7 +1346,7 @@ describe('IM account boundaries', () => {
   it('keeps delivery and interruption warnings visible with the sources dialog closed', async () => {
     const history = {
       conversation: { gap: true }, runs: [{ id: 'r', status: 'interrupted' }],
-      deliveries: [{ id: 'o', run_id: 'r', status: 'unknown' }, { id: 'p', run_id: 'r', status: 'failed' }],
+      deliveries: [{ id: 'o', revision: 'o.1', run_id: 'r', status: 'unknown' }, { id: 'p', revision: 'p.1', run_id: 'r', status: 'failed' }],
     };
     await act(async () => {
       root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} />);
@@ -1402,7 +1408,7 @@ describe('IM account boundaries', () => {
       place: { name: 'team', channel_id: 'C1' }, conversation: { thread_ts: '1.1' },
       runs: [{ id: 'r', source: 'peer', initiator: 'U7', sender_id: 'app-sender', parent_id: 'prior-run', generation: '2.2',
         original: 'Please check', destination: 'thread', status: 'completed' }],
-      deliveries: [{ id: 'o', run_id: 'r', kind: 'reply', status: 'posted', posted_ts: '3.3' }],
+      deliveries: [{ id: 'o', revision: 'o.1', run_id: 'r', kind: 'reply', status: 'posted', posted_ts: '3.3' }],
     };
     await act(async () => {
       root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} approvalExpires="2026-01-01T00:00:00Z" />);
@@ -1518,7 +1524,7 @@ describe('IM account boundaries', () => {
     await act(async () => { checkbox.click(); });
     await click('Save changes');
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
-      app_token: '********', bot_token: '********', version: 3, mcp_servers: ['team'], access: 'listed', members: [],
+      app_token: '********', bot_token: '********', mcp_servers: ['team'], access: 'listed', members: [],
     });
   });
 
@@ -1711,7 +1717,7 @@ describe('IM account boundaries', () => {
     await input(name, ' Draft ');
     await click('Create connection');
     expect(requests.find(r => r.path === '/im/accounts' && r.method === 'POST')?.body).toEqual({
-      name: 'Draft', definition_id: 'source', definition_version: 1,
+      name: 'Draft', definition_id: 'source', definition_revision: 'd.1',
     });
     expect(onTabChange).not.toHaveBeenCalled();
     expect(host.querySelector('.im-form')).toBeNull();
@@ -1768,7 +1774,7 @@ describe('IM account boundaries', () => {
     const history = {
       place: { dm: true, channel_id: 'D1', user_id: 'U1' },
       runs: [{ id: 'r', source: 'slack', destination: 'thread', status: 'paused' }],
-      deliveries: [{ id: 'notice', run_id: 'r', kind: 'approval_dm', dm: true, target_name: 'U7', status: 'posted', approval_status: 'approved' }],
+      deliveries: [{ id: 'notice', revision: 'notice.1', run_id: 'r', kind: 'approval_dm', dm: true, target_name: 'U7', status: 'posted', approval_status: 'approved' }],
     };
     await act(async () => { root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} />); });
     await click('Sources and deliveries');
@@ -1827,7 +1833,7 @@ describe('IM account boundaries', () => {
     await input(ts, '123.456');
     await click('Mark as posted');
     expect(requests.find(r => r.method === 'POST')).toMatchObject({
-      path: '/im/accounts/a/deliveries/file-0', body: { action: 'posted', posted_ts: '123.456', version: 6 },
+      path: '/im/accounts/a/deliveries/file-0', body: { action: 'posted', posted_ts: '123.456' },
     });
   });
 
@@ -1844,14 +1850,14 @@ describe('IM account boundaries', () => {
     expect(requests.some(r => r.method === 'POST')).toBe(false);
     await click('Retry');
     expect(requests.find(r => r.method === 'POST')).toMatchObject({
-      path: '/im/accounts/a/deliveries/m', body: { action: 'retry', version: 4 },
+      path: '/im/accounts/a/deliveries/m', body: { action: 'retry' },
     });
     await input(host.querySelector<HTMLInputElement>('input[aria-label="Slack message timestamp"]')!, '123.456');
     await click('Mark as posted');
-    expect(requests.filter(r => r.method === 'POST')[1]?.body).toEqual({ action: 'posted', posted_ts: '123.456', version: 4 });
+    expect(requests.filter(r => r.method === 'POST')[1]?.body).toEqual({ action: 'posted', posted_ts: '123.456' });
     await click('Retry', 1);
     expect(requests.filter(r => r.method === 'POST')[2]).toMatchObject({
-      path: '/im/accounts/a/deliveries/f', body: { action: 'retry', version: 2 },
+      path: '/im/accounts/a/deliveries/f', body: { action: 'retry' },
     });
     expect(confirm).toHaveBeenCalledTimes(2);
   });
@@ -1864,7 +1870,7 @@ describe('Scheduled Slack messages', () => {
     invalidate('im:accounts');
     let finish!: (response: Response) => void;
     const pending = new Promise<Response>(resolve => { finish = resolve; });
-    vi.stubGlobal('fetch', (url: string, opts: RequestInit) => url.endsWith('/im/accounts') ? pending : fetchMock(url, opts));
+    vi.stubGlobal('fetch', (url: Request, opts: RequestInit) => url.url.endsWith('/im/accounts') ? pending : fetchMock(url, opts));
     await show();
     const active = () => host.querySelector('.hub-view:not([hidden])')?.textContent;
     expect(active()).toContain('Loading…');
@@ -1883,7 +1889,7 @@ describe('Scheduled Slack messages', () => {
     await click('New schedule');
     const field = host.querySelector<HTMLInputElement>('input[placeholder="Morning update"]')!;
     await input(field, 'Local draft');
-    vi.stubGlobal('fetch', (url: string, opts: RequestInit) => url.endsWith('/im/accounts')
+    vi.stubGlobal('fetch', (url: Request, opts: RequestInit) => url.url.endsWith('/im/accounts')
       ? Promise.resolve(Response.json({ error: { message: 'Offline' } }, { status: 503 })) : fetchMock(url, opts));
     await act(async () => { invalidate('im:accounts'); });
     expect(host.querySelector('.hub-view:not([hidden])')?.textContent).toContain('Could not load IM connections');
@@ -2050,8 +2056,8 @@ describe('Scheduled Slack messages', () => {
     await input(host.querySelector<HTMLInputElement>('input[placeholder="Check CI status"]')!, 'Updated CI');
     let finish!: () => void;
     const pending = new Promise<void>(resolve => { finish = resolve; });
-    vi.stubGlobal('fetch', async (url: string, opts: RequestInit) => {
-      if (opts.method === 'PUT') await pending;
+    vi.stubGlobal('fetch', async (url: Request, opts: RequestInit) => {
+      if (url.method === 'PUT') await pending;
       return fetchMock(url, opts);
     });
     await click('Save changes');
@@ -2064,7 +2070,7 @@ describe('Scheduled Slack messages', () => {
     expect(host.querySelector('[role=dialog]')).toBeNull();
     expect(confirm).not.toHaveBeenCalled();
     expect(requests.find(r => r.method === 'PUT')?.body).toEqual({
-      version: 8, name: 'Updated CI', brief: 'Summarize', account_id: 'a', session_id: 'original', session_gen: 'gen1',
+      name: 'Updated CI', brief: 'Summarize', account_id: 'a', session_id: 'original', session_gen: 'gen1',
       run_at: '2027-11-07T06:15:00.000Z', time_zone: 'America/New_York', enabled: true, silent: false,
     });
     onceStatus = 'queued';
@@ -2074,11 +2080,11 @@ describe('Scheduled Slack messages', () => {
     await input(host.querySelector<HTMLInputElement>('input[type=datetime-local]')!, '2027-11-02T12:00:43');
     await click('Save changes');
     expect(requests.filter(r => r.method === 'PUT')[1]?.body).toEqual({
-      version: 8, name: 'Check CI', brief: 'Summarize', account_id: 'a', session_id: 'original', session_gen: 'gen1',
+      name: 'Check CI', brief: 'Summarize', account_id: 'a', session_id: 'original', session_gen: 'gen1',
       run_at: '2027-11-02T16:00:43.000Z', time_zone: 'America/New_York', enabled: true, silent: false,
     });
     await click('Cancel follow-up');
-    expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/triggers/im/once?version=8');
+    expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/triggers/im/once');
     onceStatus = 'cancelled';
     await click('Refresh schedules');
     expect(buttons('Cancel follow-up')).toHaveLength(0);
@@ -2261,7 +2267,7 @@ describe('Scheduled Slack messages', () => {
     expect(checkboxFor('Enable schedule').checked).toBe(false);
     expect(requests.some(r => r.method === 'PUT')).toBe(false);
     await click('Save changes');
-    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ version: 8, enabled: false });
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ enabled: false });
   });
 
   it('preserves a preset time and zone through hourly and monthly edits', async () => {
@@ -2306,14 +2312,14 @@ describe('Scheduled Slack messages', () => {
     await input(host.querySelector<HTMLInputElement>('input[placeholder="Morning update"]')!, 'Updated brief');
     await click('Save changes');
     const update = requests.find(r => r.method === 'PUT');
-    expect(update?.body).toMatchObject({ name: 'Updated brief', version: 8, schedule: '@daily', channel_id: 'C1', account_id: 'a' });
+    expect(update?.body).toMatchObject({ name: 'Updated brief', schedule: '@daily', channel_id: 'C1', account_id: 'a' });
     expect(update?.body).not.toHaveProperty('target_name');
     expect(update?.body).not.toHaveProperty('id');
     confirm.mockResolvedValueOnce(false);
     await click('Delete');
     expect(requests.some(r => r.method === 'DELETE')).toBe(false);
     await click('Delete');
-    expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/triggers/im/sch?version=8');
+    expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/triggers/im/sch');
   });
 
   it('pages in both directions by execution UUID, excludes the lookahead and resets on a manual run', async () => {
@@ -2416,7 +2422,7 @@ describe('Scheduled Slack messages', () => {
     await click('Retry request');
     const fires = requests.filter(r => r.path === '/triggers/im/sch/fire');
     expect(fires).toHaveLength(2);
-    expect(fires[0].body).toEqual({ version: 8, request_id: expect.stringMatching(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/) });
+    expect(fires[0].body).toEqual({ request_id: expect.stringMatching(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/) });
     expect(fires[1].body).toEqual(fires[0].body);
     expect(host.textContent).toContain('Verify delivery');
     expect(host.querySelector('nav[aria-label="Scheduled run pages"]')).toBeNull();
@@ -2432,7 +2438,7 @@ describe('Scheduled Slack messages', () => {
     expect(host.textContent).toContain('Slack must confirm the delivery reference');
     expect(buttons('Retry')).toHaveLength(1);
     await click('Abandon');
-    expect(requests.find(r => r.path === '/im/accounts/a/deliveries/m')?.body).toEqual({ action: 'abandon', version: 2 });
+    expect(requests.find(r => r.path === '/im/accounts/a/deliveries/m')?.body).toEqual({ action: 'abandon' });
     await click('Back to schedules');
     await click('Run now');
     expect(requests.filter(r => r.path === '/triggers/im/sch/fire')[2].body).not.toEqual(fires[0].body);

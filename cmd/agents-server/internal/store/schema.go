@@ -113,6 +113,9 @@ func CreateSchema(ctx context.Context, db *bun.DB) error {
 	if err := verifyIndexes(ctx, db, indexes); err != nil {
 		return err
 	}
+	if _, err := db.NewInsert().Model(&IMSitePolicy{ID: 1, Instance: NewID(), Hours: 24}).On("CONFLICT (id) DO NOTHING").Exec(ctx); err != nil {
+		return err
+	}
 	if _, err := db.NewInsert().Model(&Setting{Key: storageKey}).On("CONFLICT (key) DO NOTHING").Exec(ctx); err != nil {
 		return err
 	}

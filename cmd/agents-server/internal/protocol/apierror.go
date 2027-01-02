@@ -24,6 +24,7 @@ const (
 	CodeUnauthorized     = "unauthorized"
 	CodeForbidden        = "forbidden"
 	CodeNotFound         = "not_found"
+	CodeSyncPending      = "sync_pending"
 	CodeRevisionConflict = "revision_conflict"
 	CodeConflict         = "conflict"
 	CodeUpstream         = "upstream"

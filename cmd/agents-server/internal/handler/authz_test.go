@@ -828,8 +828,13 @@ func TestUserManagement(t *testing.T) {
 	if rec := serve(engine, as(adminUser, http.MethodPatch, "/api/v1/auth/users/"+store.LocalUserID, `{"disabled":true}`)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("disabling the local account = %d, want 400", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPatch, "/api/v1/auth/users/"+memberUser.ID, `{"role":"admin"}`)); rec.Code != http.StatusNoContent {
-		t.Fatalf("promote = %d %s", rec.Code, rec.Body.String())
+	patch := func(n int64, body string) int {
+		req := as(adminUser, http.MethodPatch, "/api/v1/auth/users/"+memberUser.ID, body)
+		req.Header.Set("Expected-Revision", store.Revision{ID: memberUser.ID, Counter: n}.String())
+		return serve(engine, req).Code
+	}
+	if got := patch(1, `{"role":"admin"}`); got != http.StatusNoContent {
+		t.Fatalf("promote = %d %s", got, "unexpected status")
 	}
 	if promoted, err := users.ByID(ctx, memberUser.ID); err != nil || promoted.Role != store.RoleAdmin {
 		t.Fatalf("after promote: %+v %v", promoted, err)
@@ -844,14 +849,17 @@ func TestUserManagement(t *testing.T) {
 	if _, _, err := tokens.Authenticate(ctx, pat); err != nil {
 		t.Fatalf("the PAT must authenticate before the account is disabled: %v", err)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPatch, "/api/v1/auth/users/"+memberUser.ID, `{"role":"member","disabled":true}`)); rec.Code != http.StatusNoContent {
-		t.Fatalf("demote+disable = %d %s", rec.Code, rec.Body.String())
+	if got := patch(1, `{"disabled":true}`); got != 409 {
+		t.Fatal(got)
+	}
+	if got := patch(2, `{"role":"member","disabled":true}`); got != http.StatusNoContent {
+		t.Fatalf("demote+disable = %d %s", got, "unexpected status")
 	}
 	if _, _, err := tokens.Authenticate(ctx, pat); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("a disabled account's PAT authenticated: %v", err)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPatch, "/api/v1/auth/users/"+memberUser.ID, `{"disabled":false}`)); rec.Code != http.StatusNoContent {
-		t.Fatalf("re-enable = %d %s", rec.Code, rec.Body.String())
+	if got := patch(3, `{"disabled":false}`); got != http.StatusNoContent {
+		t.Fatalf("re-enable = %d %s", got, "unexpected status")
 	}
 	if err := users.Patch(ctx, adminUser.ID, store.UserPatch{Disabled: new(true)}); !errors.Is(err, store.ErrLastAdmin) {
 		t.Fatalf("disabling the last admin = %v, want ErrLastAdmin", err)

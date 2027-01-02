@@ -30,7 +30,7 @@ function Changes({ account, definition, agents }: { account: Account; definition
     <>
       <div className="im-title">
         <strong><bdi>{account.name}</bdi></strong>
-        <span>Behavior v{account.definition_version} → v{definition.version}</span>
+        <span>Behavior v{account.definition_revision?.split('.').pop()} → v{definition.revision.split('.').pop()}</span>
       </div>
       {fields.length ? (
         <dl className="im-changes">
@@ -66,7 +66,7 @@ export function IMReviewDialog({ definition, agents, account, stale, onClose, on
     setSaving(true);
     setError('');
     try {
-      const result = await api.im.applyDefinition(account.id!, account.version!, definition.version);
+      const result = await api.im.applyDefinition(account.id!, account.revision!, definition.revision);
       invalidate('im:accounts');
       invalidate('im:schedules');
       invalidate(/^im:history:/);

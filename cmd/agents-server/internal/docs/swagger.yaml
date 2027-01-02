@@ -765,12 +765,12 @@ components:
           description: Concurrency limits simultaneous runs in different threads. Defaults to 4.
           type: integer
         definition_id:
-          description: DefinitionID identifies the source. Echo the applied fields unchanged when editing the connection.
+          description: DefinitionID identifies the source of the installed copy.
           type: string
         definition_name:
           type: string
-        definition_version:
-          type: integer
+        definition_revision:
+          type: string
         description:
           maxLength: 300
           type: string
@@ -835,6 +835,8 @@ components:
             - passive
             - active
           type: string
+        revision:
+          type: string
         status:
           enum:
             - disabled
@@ -870,13 +872,16 @@ components:
           type: boolean
         verify_image_model:
           type: boolean
-        version:
-          description: Version is required when updating or deleting a saved account.
-          type: integer
         vision_verified:
           type: boolean
         workspace_id:
           type: string
+      required:
+        - id
+        - enabled
+        - owned
+        - revision
+        - status
       type: object
     handler.IMDefinitionInput:
       properties:
@@ -894,13 +899,17 @@ components:
             - passive
             - active
           type: string
+      required:
+        - name
+        - description
+        - agent_config_id
       type: object
     handler.IMDefinitionRevision:
       properties:
-        definition_version:
-          type: integer
-        version:
-          type: integer
+        definition_revision:
+          type: string
+      required:
+        - definition_revision
       type: object
     handler.IMHistory:
       properties:
@@ -944,8 +953,10 @@ components:
           type: string
         reason:
           type: string
-        version:
-          type: integer
+      required:
+        - action
+        - id
+        - reason
       type: object
     handler.IMMemoryDecision:
       properties:
@@ -1005,16 +1016,15 @@ components:
         posted_ts:
           description: PostedTS is the verified Slack message timestamp, required for posted.
           type: string
-        version:
-          description: Version is the delivery version shown to the operator.
-          type: integer
+      required:
+        - action
       type: object
     handler.IMScheduleFire:
       properties:
         request_id:
           type: string
-        version:
-          type: integer
+      required:
+        - request_id
       type: object
     handler.IMScheduleView:
       properties:
@@ -1061,6 +1071,8 @@ components:
           type: boolean
         request_id:
           type: string
+        revision:
+          type: string
         run_at:
           type: string
         schedule:
@@ -1081,8 +1093,13 @@ components:
           type: string
         user_id:
           type: string
-        version:
-          type: integer
+      required:
+        - id
+        - account_id
+        - name
+        - revision
+        - enabled
+        - brief
       type: object
     handler.McpServerInput:
       additionalProperties: false
@@ -1193,12 +1210,16 @@ components:
       properties:
         definition_id:
           type: string
-        definition_version:
-          type: integer
+        definition_revision:
+          type: string
         name:
           maxLength: 35
           minLength: 1
           type: string
+      required:
+        - name
+        - definition_id
+        - definition_revision
       type: object
     handler.ProviderInput:
       additionalProperties: false
@@ -1417,6 +1438,9 @@ components:
           type: string
         name:
           type: string
+      required:
+        - id
+        - email
       type: object
     handler.UserPatchRequest:
       properties:
@@ -1728,6 +1752,94 @@ components:
         message_id:
           type: string
       type: object
+    handler.imConnectionInput:
+      properties:
+        access:
+          enum:
+            - listed
+            - members
+          type: string
+        allow_scheduled_peers:
+          type: boolean
+        app_token:
+          type: string
+        approvers:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        bot_token:
+          type: string
+        channels:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        concurrency:
+          type: integer
+        dm_approver:
+          type: string
+        enabled:
+          type: boolean
+        file_replies:
+          type: boolean
+        followup_tools:
+          type: boolean
+        guardrail_contact:
+          type: string
+        image_model:
+          type: string
+        image_provider:
+          type: string
+        image_reading:
+          type: boolean
+        instructions:
+          type: string
+        mcp_servers:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        members:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        name:
+          maxLength: 35
+          minLength: 1
+          type: string
+        peers:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        task_agents:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        task_commands:
+          type: boolean
+        task_workflows:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        tiered_approvals:
+          type: boolean
+        unified_approvals:
+          type: boolean
+        verify_image_model:
+          type: boolean
+        workspace_id:
+          type: string
+      required:
+        - name
+        - enabled
+        - bot_token
+        - app_token
+      type: object
     handler.imDefinitionScopeChange:
       properties:
         scope:
@@ -1735,27 +1847,8 @@ components:
             - global
             - private
           type: string
-        version:
-          type: integer
-      type: object
-    handler.imDefinitionUpdate:
-      properties:
-        agent_config_id:
-          type: string
-        description:
-          maxLength: 300
-          type: string
-        name:
-          maxLength: 35
-          minLength: 1
-          type: string
-        response_mode:
-          enum:
-            - passive
-            - active
-          type: string
-        version:
-          type: integer
+      required:
+        - scope
       type: object
     handler.imManifestRequest:
       properties:
@@ -1771,6 +1864,72 @@ components:
           maxLength: 35
           minLength: 1
           type: string
+      type: object
+    handler.imPolicyInput:
+      properties:
+        hours:
+          type: integer
+        limit:
+          type: integer
+        providers:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        teams:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - teams
+        - providers
+        - limit
+        - hours
+      type: object
+    handler.imScheduleInput:
+      properties:
+        account_id:
+          type: string
+        allow_relay:
+          type: boolean
+        brief:
+          type: string
+        channel_id:
+          type: string
+        deadline:
+          type: string
+        dm:
+          type: boolean
+        enabled:
+          type: boolean
+        fixed_message:
+          type: boolean
+        name:
+          type: string
+        post_to_channel:
+          type: boolean
+        request_id:
+          type: string
+        run_at:
+          type: string
+        schedule:
+          type: string
+        session_gen:
+          type: string
+        session_id:
+          type: string
+        silent:
+          type: boolean
+        time_zone:
+          type: string
+        user_id:
+          type: string
+      required:
+        - account_id
+        - name
+        - brief
+        - enabled
       type: object
     handler.imSessionSource:
       properties:
@@ -3510,6 +3669,8 @@ components:
             - passive
             - active
           type: string
+        revision:
+          type: string
         scope:
           enum:
             - private
@@ -3517,8 +3678,15 @@ components:
           type: string
         updated_at:
           type: string
-        version:
-          type: integer
+      required:
+        - id
+        - revision
+        - name
+        - description
+        - agent_config_id
+        - scope
+        - response_mode
+        - owner_id
       type: object
     store.IMFileDelivery:
       properties:
@@ -3605,6 +3773,17 @@ components:
           type: string
         tool_name:
           type: string
+      required:
+        - id
+        - account_id
+        - session_id
+        - run_id
+        - tool_name
+        - preview
+        - created_at
+        - expires_at
+        - channel_id
+        - channel_name
       type: object
     store.IMOutbound:
       properties:
@@ -3647,6 +3826,8 @@ components:
           type: string
         retry_at:
           type: string
+        revision:
+          type: string
         root:
           type: boolean
         run_id:
@@ -3665,8 +3846,9 @@ components:
           type: string
         updated_at:
           type: string
-        version:
-          type: integer
+      required:
+        - id
+        - revision
       type: object
     store.IMPlace:
       properties:
@@ -3813,20 +3995,29 @@ components:
             type: string
           type: array
           uniqueItems: false
+        revision:
+          type: string
         teams:
           items:
             type: string
           type: array
           uniqueItems: false
-        version:
-          type: integer
+      required:
+        - revision
+        - teams
+        - providers
+        - limit
+        - hours
       type: object
     store.IMSuspension:
       properties:
         account_id:
           type: string
-        version:
-          type: integer
+        revision:
+          type: string
+      required:
+        - account_id
+        - revision
       type: object
     store.ManagementPreview:
       properties:
@@ -4457,11 +4648,18 @@ components:
           type: string
         name:
           type: string
+        revision:
+          type: string
         role:
           description: RoleAdmin | RoleMember
           type: string
         updated_at:
           type: string
+      required:
+        - id
+        - email
+        - role
+        - revision
       type: object
     store.Workflow:
       properties:
@@ -6222,6 +6420,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -6263,13 +6467,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: that would leave no admin
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: sync_pending means the configuration was committed. Reload it before taking further action.
       security:
         - BearerAuth: []
       summary: Change a user's role or disable them (admin)
@@ -6655,12 +6865,12 @@ paths:
           required: true
           schema:
             type: string
-        - description: Current account version
-          in: query
-          name: version
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
-            type: integer
+            type: string
       responses:
         "204":
           description: No Content
@@ -6693,7 +6903,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -6753,11 +6963,17 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/handler.IMAccount'
+              $ref: '#/components/schemas/handler.imConnectionInput'
               description: Account settings
               summary: account
         description: Account settings
@@ -6798,13 +7014,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: sync_pending means the configuration was committed. Reload it before taking further action.
       security:
         - BearerAuth: []
       summary: Replace a Slack account at the supplied version
@@ -6817,6 +7039,12 @@ paths:
         - description: Connection ID
           in: path
           name: id
+          required: true
+          schema:
+            type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
             type: string
@@ -6865,13 +7093,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: sync_pending means the configuration was committed. Reload it before taking further action.
       security:
         - BearerAuth: []
       summary: Apply an IM definition revision to one owned connection
@@ -6941,14 +7175,20 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/handler.IMResolution'
-              description: Version and decision
+              description: Delivery decision
               summary: decision
-        description: Version and decision
+        description: Delivery decision
         required: true
       responses:
         "204":
@@ -6982,7 +7222,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -7004,9 +7244,21 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
@@ -7025,12 +7277,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Forbidden
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: sync_pending means the configuration was committed. Reload it before taking further action.
       security:
         - BearerAuth: []
       summary: Disable a Slack account immediately
@@ -7174,12 +7438,12 @@ paths:
           required: true
           schema:
             type: string
-        - description: Current definition version
-          in: query
-          name: version
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
-            type: integer
+            type: string
       responses:
         "204":
           description: No Content
@@ -7212,7 +7476,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -7272,14 +7536,20 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/handler.imDefinitionUpdate'
-              description: Reusable behavior and version
+              $ref: '#/components/schemas/handler.IMDefinitionInput'
+              description: Reusable behavior
               summary: definition
-        description: Reusable behavior and version
+        description: Reusable behavior
         required: true
       responses:
         "200":
@@ -7317,7 +7587,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -7340,14 +7610,20 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/handler.imDefinitionScopeChange'
-              description: Target scope and version
+              description: Target scope
               summary: scope
-        description: Target scope and version
+        description: Target scope
         required: true
       responses:
         "200":
@@ -7385,7 +7661,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -7435,6 +7711,13 @@ paths:
   /im/intervention:
     post:
       operationId: interveneImConnection
+      parameters:
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -7476,13 +7759,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: sync_pending means the configuration was committed. Reload it before taking further action.
       security:
         - BearerAuth: []
       summary: Suspend or release an installation or lift a suspension
@@ -7639,14 +7928,21 @@ paths:
   /im/policy:
     put:
       operationId: replaceImPolicy
+      parameters:
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/store.IMSitePolicy'
-              description: Current version and new restrictions
+              $ref: '#/components/schemas/handler.imPolicyInput'
+              description: New restrictions
               summary: policy
-        description: Current version and new restrictions
+        description: New restrictions
         required: true
       responses:
         "204":
@@ -7669,18 +7965,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: sync_pending means the configuration was committed. Reload it before taking further action.
       security:
         - BearerAuth: []
       summary: Set member Slack workspace and provider policy
@@ -12801,7 +13109,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/handler.IMScheduleView'
+              $ref: '#/components/schemas/handler.imScheduleInput'
               description: Cron and channel or member ID, or run_at, time_zone, session_id, session_gen and request_id for a one-time follow-up
               summary: schedule
         description: Cron and channel or member ID, or run_at, time_zone, session_id, session_gen and request_id for a one-time follow-up
@@ -12870,12 +13178,12 @@ paths:
           required: true
           schema:
             type: string
-        - description: Current version
-          in: query
-          name: version
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
-            type: integer
+            type: string
       responses:
         "204":
           description: No Content
@@ -12908,7 +13216,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -12974,14 +13282,20 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/handler.IMScheduleView'
-              description: Schedule and current version
+              $ref: '#/components/schemas/handler.imScheduleInput'
+              description: Editable schedule fields
               summary: schedule
-        description: Schedule and current version
+        description: Editable schedule fields
         required: true
       responses:
         "200":
@@ -13019,7 +13333,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -13047,14 +13361,20 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/handler.IMScheduleFire'
-              description: Current version and request UUID
+              description: Request UUID
               summary: fire
-        description: Current version and request UUID
+        description: Request UUID
         required: true
       responses:
         "200":
@@ -13092,7 +13412,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:

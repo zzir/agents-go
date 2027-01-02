@@ -126,11 +126,14 @@ func (h *AuthHandler) ListUserLabels(c *gin.Context) error {
 //	@Failure	404		{object}	ErrorResponse
 //	@Failure	409		{object}	ErrorResponse	"that would leave no admin"
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID			patchUser
 //	@Router		/auth/users/{id} [patch]
 func (h *AuthHandler) PatchUser(c *gin.Context) error {
 	var req UserPatchRequest
-	if err := c.ShouldBindJSON(&req); err != nil || (req.Role == nil && req.Disabled == nil) {
+	if err := decodeObject(c, &req); err != nil || (req.Role == nil && req.Disabled == nil) {
 		return badRequest("role and/or disabled are required")
 	}
 	if req.Role != nil && *req.Role != store.RoleAdmin && *req.Role != store.RoleMember {
@@ -151,7 +154,15 @@ func (h *AuthHandler) PatchUser(c *gin.Context) error {
 		detail = append(detail, "disabled="+strconv.FormatBool(*req.Disabled))
 	}
 	server.SetAuditDetail(c, strings.Join(detail, " "))
-	err := h.users.Patch(c.Request.Context(), id, store.UserPatch{Role: req.Role, Disabled: req.Disabled})
+	row, err := h.users.ByID(c.Request.Context(), id)
+	if err != nil {
+		return err
+	}
+	if err := requireReview(c, id, row.EditVersion, ""); err != nil {
+		return err
+	}
+	actor, _ := server.CurrentUser(c)
+	err = h.users.Patch(c.Request.Context(), id, store.UserPatch{Actor: actor.ID, Role: req.Role, Disabled: req.Disabled})
 	if errors.Is(err, store.ErrLastAdmin) {
 		return conflict(err.Error())
 	}
@@ -163,12 +174,7 @@ func (h *AuthHandler) PatchUser(c *gin.Context) error {
 	h.Conns.CloseForUser(id, "account changed")
 	if h.IM != nil && (req.Role != nil || req.Disabled != nil) {
 		if err := h.IM.syncDisabled(context.WithoutCancel(c.Request.Context()), id); err != nil {
-			return err
-		}
-	}
-	if req.Disabled != nil && *req.Disabled {
-		if _, err := h.tokens.RevokeAllForUser(c.Request.Context(), id); err != nil {
-			return err
+			return syncPending()
 		}
 	}
 	c.Status(http.StatusNoContent)

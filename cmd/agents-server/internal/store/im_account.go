@@ -365,7 +365,16 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 
 // Disable invalidates pending work on an internal stop.
 func (s *IMStore) Disable(ctx context.Context, id string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error { return disableConnection(ctx, tx, id) })
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		var a IMAccount
+		if err := lockRow(ctx, tx, &a, "id=?", id); err != nil {
+			return err
+		}
+		if err := checkReview(ctx, id, int64(a.Version), ""); err != nil {
+			return err
+		}
+		return disableConnection(ctx, tx, id)
+	})
 }
 
 // DisableVersion stops a stale installation without touching a concurrent reconfiguration.

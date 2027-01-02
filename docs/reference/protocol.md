@@ -35,6 +35,7 @@ REST errors use `{"error": {"code": …, "message": …}}`. Branch on the stable
 | `forbidden` | 403 | Insufficient permissions |
 | `not_found` | 404 | Missing or hidden resource |
 | `conflict` | 409 | Current state prevents the operation |
+| `sync_pending` | 503 | The change committed but runtime synchronization failed. Recheck saved state and runtime status. |
 | `revision_conflict` | 409 | The reviewed snapshot expired. Read again and review before submitting another change. |
 | `rate_limited` | 429 | IP rate limit exceeded for this endpoint |
 | `internal` | 500 | Unexpected error. Details stay in server logs. |
@@ -58,6 +59,12 @@ Missing resources and invalid UUIDs in `:id` return `404`, including on
 writes. Invalid UUIDs in body references count as missing resources.
 
 ### Authorization
+
+For `PATCH /auth/users/:id` send only `role` and/or `disabled` with the
+original `Expected-Revision` from the user list. Local and self changes are
+forbidden. The server rechecks admin access and preserves the last enabled
+administrator. Disabling revokes tokens atomically. Re-enabling never
+restores them. Revoking tokens directly is a command without a revision.
 
 Token mode uses the local admin. OAuth uses the signed-in `admin` or
 `member`. [Switching modes](../howto/workbench-auth.md#ownership-and-roles)
@@ -180,7 +187,7 @@ provider also checks that the owner has not changed.
 | `providers` | `configure_provider` | Private routing metadata. Authenticate separately. |
 | `mcp` | `configure_mcp` | Private, disabled and disconnected HTTP servers. Review tools and trust separately. |
 | `im_definitions` | `configure_im_definition` | Private definitions. Installed copies retain their pinned revision. |
-| `im_connections` | `configure_im_connection` | Own disabled Slack installations. Supply `definition_id` and `definition_version` on creation. |
+| `im_connections` | `configure_im_connection` | Own disabled Slack installations. Supply `definition_id` and `definition_revision` on creation. |
 | `guardrails` | `configure_guardrail` | Admin only. Members may list names for references. Built-ins are immutable. |
 | `memory` | `configure_memory` | Admin only. Use `global/path` or `agent/<private-agent-id>/path` as `config.path` on create and as `id` thereafter. Include `content` explicitly on create and update. A directory deletion checks every descendant and version. |
 | `sandboxes` | `configure_sandbox` | Admin only. Docker or E2B. The review pins the sandbox revision and each workspace ID, owner, revision and runtime generation. Identity changes and removal require an unbound configuration. |
@@ -1452,6 +1459,12 @@ See the [Slack guide](../howto/workbench-im-slack.md).
 
 ### IM definitions
 
+Use the exact `revision` in `Expected-Revision` for changes to definitions,
+connections, the site policy, suspensions, schedules and delivery decisions.
+Do not send a counter in the body or query. On `409`, reload and review.
+For an uncertain create, inspect the private definitions and connections
+first. A definition, installation and its settings are separate commits.
+
 Signed-in users can read their own and global definitions. Admins can
 inspect all definitions. The author can edit or delete a definition
 even after publication. Admins can delete any definition and edit global
@@ -1460,10 +1473,10 @@ ones. Hidden rows return `404`. Disallowed edits on visible rows return `403`.
 | Request | Body and result |
 |---|---|
 | `GET /definitions` or `GET /definitions/{id}` | Array of visible definitions or one definition. No installation fields. |
-| `POST /definitions` | Send `name`, `description`, `response_mode` and `agent_config_id`. Returns `201` with a private definition owned by the caller at `version: 1`. A duplicate uses the same request with a new name. |
-| `PUT /definitions/{id}` | Replace the behavior fields with the current `version`. Returns the updated definition. |
-| `PATCH /definitions/{id}/scope` | Send `scope` and `version`. Only admins can publish (`global`). The author or an admin can withdraw (`private`). Returns the updated definition. |
-| `DELETE /definitions/{id}?version=N` | Removes the source and returns `204`. |
+| `POST /definitions` | Send `name`, `description`, `response_mode` and `agent_config_id`. Returns `201` with a private definition owned by the caller with its first `revision`. A duplicate uses the same request with a new name. |
+| `PUT /definitions/{id}` | Replace the behavior fields using the reviewed revision. Returns the updated definition. |
+| `PATCH /definitions/{id}/scope` | Send `scope`. Only admins can publish (`global`). The author or an admin can withdraw (`private`). Returns the updated definition. |
+| `DELETE /definitions/{id}` | Removes the source and returns `204`. |
 
 Trimmed names use 1–35 Unicode code points. Definition and connection
 names are unique per owner in their respective lists. Comparisons use
@@ -1472,7 +1485,7 @@ The trimmed description uses up to 300 code points. `response_mode`
 defaults to `passive`. `active` requires a description. Select an agent
 with memory tools available. Private definitions can reference the
 author's private agents or global agents. Global definitions require a
-global agent. Edits and scope changes increment `version`. Stale writes
+global agent. Edits and scope changes advance `revision`. Stale writes
 return `409`. Publishing, editing, withdrawing or deleting a definition
 leaves existing connections unchanged.
 
@@ -1488,14 +1501,14 @@ Slack workspace and app pair identifies one installation.
 
 | Request | Body and result |
 |---|---|
-| `POST /accounts` | Only `name`, `definition_id` and the current `definition_version`. Use a global definition or your own private one. Returns `201` with a disabled connection at `version: 1`, no tokens or grants, an empty member list and concurrency 4. |
-| `GET /accounts` | Members get their own rows and remaining shared-provider requests. Admins also get policy, suspensions and only `id`, `owned: false`, `enabled`, `version` and `status` for another owner's connection. |
+| `POST /accounts` | Only `name`, `definition_id` and the current `definition_revision`. Use a global definition or your own private one. Returns `201` with a disabled connection with its first `revision`, no tokens or grants, an empty member list and concurrency 4. |
+| `GET /accounts` | Members get their own rows and remaining shared-provider requests. Admins also get policy, suspensions and only `id`, `owned: false`, `enabled`, `revision` and `status` for another owner's connection. |
 | `GET /accounts/{id}` | Owner view with installed behavior and masked tokens. Another owner gets `404`. |
-| `PUT /accounts/{id}` | Replace settings with the current `version`. Echo `definition_id`, `definition_name`, `definition_version`, `description`, `response_mode` and `agent_config_id` unchanged. Send `********` to keep a configured token or an empty string to remove it. |
-| `POST /accounts/{id}/apply-definition` | Only `version` and `definition_version`. Apply the latest accessible, newer revision of the same definition. Returns the updated connection. |
+| `PUT /accounts/{id}` | Send editable settings only. Omit identity, installed behavior, revision and status fields. Include `name`, `enabled` and both token fields. Send `********` to keep a configured token or an empty string to remove it. |
+| `POST /accounts/{id}/apply-definition` | Send only `definition_revision` in the body and the connection revision in the header. Apply the latest accessible, newer revision of the same definition. Returns the updated connection. |
 | `POST /accounts/{id}/disable` | Only the owner can stop the connection. Returns `204`. |
-| `PUT /policy` | Admin only. Send `version`, `teams`, `providers`, `limit` and `hours`. Each member shares a request budget across all their bots and approved global providers. |
-| `POST /intervention` | Admin only. Send `id`, `version`, `reason` and `action`. Use `suspend` or `release` with the connection version. Use `lift` with the suspension version. Returns `204`. |
+| `PUT /policy` | Admin only. Send `teams`, `providers`, `limit` and `hours`. Each member shares a request budget across all their bots and approved global providers. |
+| `POST /intervention` | Admin only. Send `id`, `reason` and `action`. Use `suspend` or `release` with the connection version. Use `lift` with the suspension version. Returns `204`. |
 
 Editing or deleting a connection requires its current version. Applying an
 update also checks the source version. A stale version returns `409`.
@@ -1569,7 +1582,7 @@ The owner reads thread history, injections and delivery states at
 `GET /sessions/{id}`. Refresh on reconnect and `im.changed`. Without a
 session ID, refresh the installation and schedules. Deleting a session
 keeps location memory. Deleting an idle, disabled account requires
-`?version=N`, removes location memory and leaves detached histories
+`Expected-Revision`, removes location memory and leaves detached histories
 available for reading and deletion. For a detached session,
 `GET /api/v1/im/sessions/{id}` returns `404`. Read the transcript at
 `GET /api/v1/sessions/{id}/messages`.
@@ -1644,7 +1657,7 @@ the file.
 A run can finish before all fragments arrive. Inspect
 `GET /accounts/{id}/deliveries` for up to 500 parts, `unknown` and `failed`
 first. Thread history has no such cap. For a failed or unknown part, POST its
-`version` and `action` to `/accounts/{id}/deliveries/{message_id}`. A
+`action` and supply the delivery revision in `Expected-Revision` to `/accounts/{id}/deliveries/{message_id}`. A
 concurrent decision invalidates the version.
 
 | `action` | Effect |
@@ -1914,15 +1927,17 @@ mention.
 
 ### Scheduled messages
 
-The owning administrator uses `/api/v1/triggers/im`. List or create with
-`GET` or `POST`. Read or replace `/{id}` with `GET` or `PUT`. Send `version`
-on replacement and `?version=N` on `DELETE`. Account and schedule type
+The connection owner uses `/api/v1/triggers/im`. List or create with
+`GET` or `POST`. Read or replace `/{id}` with `GET` or `PUT`. Send `Expected-Revision`
+on replacement and deletion. Account and schedule type
 are fixed.
 
 **Recurring schedules.** Supply a cron `schedule` and `channel_id`. For a DM,
 use `dm: true` and `user_id` in place of `channel_id`.
-Optional `deadline` uses RFC 3339. `POST /{id}/fire` takes `version` and a
-fresh UUID `request_id` and returns the execution. Reuse the ID on retry.
+Optional `deadline` uses RFC 3339. `POST /{id}/fire` takes a
+fresh UUID `request_id` and the schedule's `Expected-Revision`. On deliberate
+retry send both original values, even after an edit. Matching retries
+return the existing execution. Reusing the ID with another revision fails.
 Manual runs leave the cron baseline unchanged.
 
 A `schedule` run targets `root`. The first confirmed post exposes the

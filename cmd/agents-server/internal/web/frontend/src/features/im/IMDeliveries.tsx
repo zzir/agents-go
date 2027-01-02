@@ -38,7 +38,7 @@ function DeliveryActions({ message, account }: { message: Delivery; account: Acc
   const uncertain = message.status === 'unknown';
   const approvalDM = message.kind === 'approval_dm';
   const accountId = account.id;
-  if (!account.owned || !accountId || !message.id || !message.version || message.account_id !== accountId) return null;
+  if (!account.owned || !accountId || !message.id || !message.revision || message.account_id !== accountId) return null;
   const mayRetry = account.enabled && account.verified;
   const file = fileDelivery(message);
   const retry = !message.archived && (!file || (!uncertain && (file.stage === 'planned' || file.stage === 'uploading')));
@@ -57,8 +57,8 @@ function DeliveryActions({ message, account }: { message: Delivery; account: Acc
     setBusy(true);
     try {
       await api.im.resolve(accountId, message.id!, {
-        action, version: message.version!, ...(action === 'posted' && { posted_ts: postedTS.trim() }),
-      });
+        action, ...(action === 'posted' && { posted_ts: postedTS.trim() }),
+      }, message);
     } catch (e) {
       toast.error((e as Error).message);
       if ((e as { status?: number }).status !== 409) return;
@@ -147,8 +147,8 @@ export function IMReceipt({ message: m, account, review = false }: { message: De
         {m.posted_ts && <code>{m.posted_ts}</code>}
         {m.error && <span className={needsReview(m) ? 'im-error' : undefined}>{m.error}</span>}
       </InlineMeta>
-      {needsReview(m) && (account ? <DeliveryActions key={m.version} account={account} message={m} />
-        : review && <TurnActions key={m.version} message={m} />)}
+      {needsReview(m) && (account ? <DeliveryActions key={m.revision} account={account} message={m} />
+        : review && <TurnActions key={m.revision} message={m} />)}
     </>
   );
 }
@@ -203,10 +203,10 @@ function DeliveryList({ account, messages, openSession }: ListProps) {
             <Button size="small" onClick={() => openSession(m.session_id!)}>Open request</Button>}
           notice={needsReview(m) && <>
             {m.error && <p className="im-error">{m.error}</p>}
-            <DeliveryActions key={m.version} account={account} message={m} />
+            <DeliveryActions key={m.revision} account={account} message={m} />
           </>}>
           <IMMetadata fields={[
-            ['Delivery ID', m.id, 'id'], ['Version', m.version], ['Run ID', m.run_id, 'id'], ['Execution ID', m.schedule_run_id, 'id'],
+            ['Delivery ID', m.id, 'id'], ['Version', m.revision.split('.').pop()], ['Run ID', m.run_id, 'id'], ['Execution ID', m.schedule_run_id, 'id'],
             ['Channel ID', m.channel_id, 'id'], ['Slack thread', m.thread_ts, 'code'], ['Slack timestamp', m.posted_ts, 'code'],
             ['File ID', m.file?.id, 'id'], ['File name', m.file?.name], ['File size', m.file?.size ? formatBytes(m.file.size) : undefined],
             ['File stage', m.file?.stage && stages[m.file.stage]], ['File note', m.file?.reason],

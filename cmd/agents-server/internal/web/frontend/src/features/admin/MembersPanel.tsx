@@ -43,7 +43,7 @@ export function MembersPanel() {
 
   const patch = useCallback(async (u: UserRow, p: { role?: 'admin' | 'member'; disabled?: boolean }) => {
     try {
-      await api.auth.users.patch(u.id, p);
+      await api.auth.users.patch(u.id, p, u);
       reload();
       reloadDirectory();
     } catch (e) {

@@ -522,17 +522,17 @@ export type HandlerImAccount = {
      */
     concurrency?: number;
     /**
-     * DefinitionID identifies the source. Echo the applied fields unchanged when editing the connection.
+     * DefinitionID identifies the source of the installed copy.
      */
     definition_id?: string;
     definition_name?: string;
-    definition_version?: number;
+    definition_revision?: string;
     description?: string;
     /**
      * DMApprover receives private approval requests. Empty disables notifications.
      */
     dm_approver?: string;
-    enabled?: boolean;
+    enabled: boolean;
     error?: string;
     file_replies?: boolean;
     /**
@@ -543,7 +543,7 @@ export type HandlerImAccount = {
      * GuardrailContact is a Slack member ID displayed for blocked requests. Empty refers to the administrator.
      */
     guardrail_contact?: string;
-    id?: string;
+    id: string;
     image_model?: string;
     image_provider?: string;
     image_reading?: boolean;
@@ -556,7 +556,7 @@ export type HandlerImAccount = {
      */
     memory_pending?: number;
     name?: string;
-    owned?: boolean;
+    owned: boolean;
     owner_id?: string;
     peers?: Array<string>;
     queued?: number;
@@ -564,7 +564,8 @@ export type HandlerImAccount = {
      * ResponseMode defaults to passive. Active can join new discussions without a mention.
      */
     response_mode?: 'passive' | 'active';
-    status?: 'disabled' | 'connecting' | 'connected' | 'error';
+    revision: string;
+    status: 'disabled' | 'connecting' | 'connected' | 'error';
     /**
      * TaskAgents and TaskWorkflows are explicit allowlists, empty by default.
      */
@@ -586,24 +587,19 @@ export type HandlerImAccount = {
      */
     verified?: boolean;
     verify_image_model?: boolean;
-    /**
-     * Version is required when updating or deleting a saved account.
-     */
-    version?: number;
     vision_verified?: boolean;
     workspace_id?: string;
 };
 
 export type HandlerImDefinitionInput = {
-    agent_config_id?: string;
-    description?: string;
-    name?: string;
+    agent_config_id: string;
+    description: string;
+    name: string;
     response_mode?: 'passive' | 'active';
 };
 
 export type HandlerImDefinitionRevision = {
-    definition_version?: number;
-    version?: number;
+    definition_revision: string;
 };
 
 export type HandlerImHistory = {
@@ -630,10 +626,9 @@ export type HandlerImHistory = {
 };
 
 export type HandlerImIntervention = {
-    action?: 'suspend' | 'lift' | 'release';
-    id?: string;
-    reason?: string;
-    version?: number;
+    action: 'suspend' | 'lift' | 'release';
+    id: string;
+    reason: string;
 };
 
 export type HandlerImMemoryDecision = {
@@ -671,36 +666,31 @@ export type HandlerImReply = {
 };
 
 export type HandlerImResolution = {
-    action?: 'retry' | 'posted' | 'abandon';
+    action: 'retry' | 'posted' | 'abandon';
     /**
      * PostedTS is the verified Slack message timestamp, required for posted.
      */
     posted_ts?: string;
-    /**
-     * Version is the delivery version shown to the operator.
-     */
-    version?: number;
 };
 
 export type HandlerImScheduleFire = {
-    request_id?: string;
-    version?: number;
+    request_id: string;
 };
 
 export type HandlerImScheduleView = {
-    account_id?: string;
+    account_id: string;
     allow_relay?: boolean;
-    brief?: string;
+    brief: string;
     channel_id?: string;
     created_at?: string;
     deadline?: string;
     dm?: boolean;
-    enabled?: boolean;
+    enabled: boolean;
     /**
      * FixedMessage sends the brief as a fixed reminder instead of an agent task. One-time only.
      */
     fixed_message?: boolean;
-    id?: string;
+    id: string;
     last_run_at?: string;
     last_run_reason?: string;
     /**
@@ -708,7 +698,7 @@ export type HandlerImScheduleView = {
      */
     last_run_status?: string;
     last_tick_at?: string;
-    name?: string;
+    name: string;
     next_fire_at?: string;
     owner_id?: string;
     /**
@@ -717,6 +707,7 @@ export type HandlerImScheduleView = {
      */
     post_to_channel?: boolean;
     request_id?: string;
+    revision: string;
     run_at?: string;
     schedule?: string;
     session_gen?: string;
@@ -727,7 +718,6 @@ export type HandlerImScheduleView = {
     time_zone?: string;
     updated_at?: string;
     user_id?: string;
-    version?: number;
 };
 
 export type HandlerMcpServerInput = {
@@ -793,9 +783,9 @@ export type HandlerMemoryScope = {
 };
 
 export type HandlerNewImConnection = {
-    definition_id?: string;
-    definition_version?: number;
-    name?: string;
+    definition_id: string;
+    definition_revision: string;
+    name: string;
 };
 
 export type HandlerProviderInput = {
@@ -937,8 +927,8 @@ export type HandlerTriggerView = {
 };
 
 export type HandlerUserLabel = {
-    email?: string;
-    id?: string;
+    email: string;
+    id: string;
     name?: string;
 };
 
@@ -1143,17 +1133,38 @@ export type HandlerForkReq = {
     message_id?: string;
 };
 
-export type HandlerImDefinitionScopeChange = {
-    scope?: 'global' | 'private';
-    version?: number;
+export type HandlerImConnectionInput = {
+    access?: 'listed' | 'members';
+    allow_scheduled_peers?: boolean;
+    app_token: string;
+    approvers?: Array<string>;
+    bot_token: string;
+    channels?: Array<string>;
+    concurrency?: number;
+    dm_approver?: string;
+    enabled: boolean;
+    file_replies?: boolean;
+    followup_tools?: boolean;
+    guardrail_contact?: string;
+    image_model?: string;
+    image_provider?: string;
+    image_reading?: boolean;
+    instructions?: string;
+    mcp_servers?: Array<string>;
+    members?: Array<string>;
+    name: string;
+    peers?: Array<string>;
+    task_agents?: Array<string>;
+    task_commands?: boolean;
+    task_workflows?: Array<string>;
+    tiered_approvals?: boolean;
+    unified_approvals?: boolean;
+    verify_image_model?: boolean;
+    workspace_id?: string;
 };
 
-export type HandlerImDefinitionUpdate = {
-    agent_config_id?: string;
-    description?: string;
-    name?: string;
-    response_mode?: 'passive' | 'active';
-    version?: number;
+export type HandlerImDefinitionScopeChange = {
+    scope: 'global' | 'private';
 };
 
 export type HandlerImManifestRequest = {
@@ -1161,6 +1172,34 @@ export type HandlerImManifestRequest = {
     file_replies?: boolean;
     image_reading?: boolean;
     name?: string;
+};
+
+export type HandlerImPolicyInput = {
+    hours: number;
+    limit: number;
+    providers: Array<string>;
+    teams: Array<string>;
+};
+
+export type HandlerImScheduleInput = {
+    account_id: string;
+    allow_relay?: boolean;
+    brief: string;
+    channel_id?: string;
+    deadline?: string;
+    dm?: boolean;
+    enabled: boolean;
+    fixed_message?: boolean;
+    name: string;
+    post_to_channel?: boolean;
+    request_id?: string;
+    run_at?: string;
+    schedule?: string;
+    session_gen?: string;
+    session_id?: string;
+    silent?: boolean;
+    time_zone?: string;
+    user_id?: string;
 };
 
 export type HandlerImSessionSource = {
@@ -2322,16 +2361,16 @@ export type StoreImDefinition = {
     /**
      * An empty ID means that the definition needs a new agent before it can be used.
      */
-    agent_config_id?: string;
+    agent_config_id: string;
     created_at?: string;
-    description?: string;
-    id?: string;
-    name?: string;
-    owner_id?: string;
-    response_mode?: 'passive' | 'active';
-    scope?: 'private' | 'global';
+    description: string;
+    id: string;
+    name: string;
+    owner_id: string;
+    response_mode: 'passive' | 'active';
+    revision: string;
+    scope: 'private' | 'global';
     updated_at?: string;
-    version?: number;
 };
 
 export type StoreImFileDelivery = {
@@ -2382,19 +2421,19 @@ export type StoreImInjection = {
 };
 
 export type StoreImMemoryProposal = {
-    account_id?: string;
+    account_id: string;
     /**
      * ChannelID and ChannelName identify the source of the proposed addition.
      */
-    channel_id?: string;
-    channel_name?: string;
-    created_at?: string;
-    expires_at?: string;
-    id?: string;
-    preview?: StoreMemoryPreview;
-    run_id?: string;
-    session_id?: string;
-    tool_name?: string;
+    channel_id: string;
+    channel_name: string;
+    created_at: string;
+    expires_at: string;
+    id: string;
+    preview: StoreMemoryPreview;
+    run_id: string;
+    session_id: string;
+    tool_name: string;
 };
 
 export type StoreImOutbound = {
@@ -2417,7 +2456,7 @@ export type StoreImOutbound = {
      */
     file?: StoreImFileDelivery;
     generation?: string;
-    id?: string;
+    id: string;
     inbound_id?: string;
     kind?: string;
     part?: number;
@@ -2425,6 +2464,7 @@ export type StoreImOutbound = {
     pause?: number;
     posted_ts?: string;
     retry_at?: string;
+    revision: string;
     root?: boolean;
     run_id?: string;
     /**
@@ -2439,7 +2479,6 @@ export type StoreImOutbound = {
     target_name?: string;
     thread_ts?: string;
     updated_at?: string;
-    version?: number;
 };
 
 export type StoreImPlace = {
@@ -2513,16 +2552,16 @@ export type StoreImScheduleRun = {
 };
 
 export type StoreImSitePolicy = {
-    hours?: number;
-    limit?: number;
-    providers?: Array<string>;
-    teams?: Array<string>;
-    version?: number;
+    hours: number;
+    limit: number;
+    providers: Array<string>;
+    revision: string;
+    teams: Array<string>;
 };
 
 export type StoreImSuspension = {
-    account_id?: string;
-    version?: number;
+    account_id: string;
+    revision: string;
 };
 
 export type StoreManagementPreview = {
@@ -2984,14 +3023,15 @@ export type StoreUser = {
     /**
      * lowercased; unique via idx_users_email
      */
-    email?: string;
-    id?: string;
+    email: string;
+    id: string;
     last_login_at?: string;
     name?: string;
+    revision: string;
     /**
      * RoleAdmin | RoleMember
      */
-    role?: string;
+    role: string;
     updated_at?: string;
 };
 
@@ -4527,6 +4567,12 @@ export type PatchUserData = {
      * What to change
      */
     body: HandlerUserPatchRequest;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * User ID
@@ -4555,13 +4601,17 @@ export type PatchUserErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * that would leave no admin
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * sync_pending means the configuration was committed. Reload it before taking further action.
+     */
+    503: HandlerErrorResponse;
 };
 
 export type PatchUserError = PatchUserErrors[keyof PatchUserErrors];
@@ -4914,18 +4964,19 @@ export type CreateImConnectionResponse = CreateImConnectionResponses[keyof Creat
 
 export type DeleteImConnectionData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Account ID
          */
         id: string;
     };
-    query: {
-        /**
-         * Current account version
-         */
-        version: number;
-    };
+    query?: never;
     url: '/im/accounts/{id}';
 };
 
@@ -4947,7 +4998,7 @@ export type DeleteImConnectionErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Bad Request
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -5009,7 +5060,13 @@ export type ReplaceImConnectionData = {
     /**
      * Account settings
      */
-    body: HandlerImAccount;
+    body: HandlerImConnectionInput;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Account ID
@@ -5038,13 +5095,17 @@ export type ReplaceImConnectionErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Bad Request
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * sync_pending means the configuration was committed. Reload it before taking further action.
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceImConnectionError = ReplaceImConnectionErrors[keyof ReplaceImConnectionErrors];
@@ -5063,6 +5124,12 @@ export type ApplyImDefinitionData = {
      * Current connection version and reviewed definition revision
      */
     body: HandlerImDefinitionRevision;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Connection ID
@@ -5091,13 +5158,17 @@ export type ApplyImDefinitionErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Bad Request
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * sync_pending means the configuration was committed. Reload it before taking further action.
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ApplyImDefinitionError = ApplyImDefinitionErrors[keyof ApplyImDefinitionErrors];
@@ -5155,9 +5226,15 @@ export type ListImDeliveriesResponse = ListImDeliveriesResponses[keyof ListImDel
 
 export type ResolveImDeliveryData = {
     /**
-     * Version and decision
+     * Delivery decision
      */
     body: HandlerImResolution;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Account ID
@@ -5190,7 +5267,7 @@ export type ResolveImDeliveryErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Bad Request
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -5212,6 +5289,12 @@ export type ResolveImDeliveryResponse = ResolveImDeliveryResponses[keyof Resolve
 
 export type DisableImConnectionData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Account ID
@@ -5223,6 +5306,10 @@ export type DisableImConnectionData = {
 };
 
 export type DisableImConnectionErrors = {
+    /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
     /**
      * Unauthorized
      */
@@ -5236,9 +5323,17 @@ export type DisableImConnectionErrors = {
      */
     404: HandlerErrorResponse;
     /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * sync_pending means the configuration was committed. Reload it before taking further action.
+     */
+    503: HandlerErrorResponse;
 };
 
 export type DisableImConnectionError = DisableImConnectionErrors[keyof DisableImConnectionErrors];
@@ -5371,18 +5466,19 @@ export type CreateImDefinitionResponse = CreateImDefinitionResponses[keyof Creat
 
 export type DeleteImDefinitionData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Definition ID
          */
         id: string;
     };
-    query: {
-        /**
-         * Current definition version
-         */
-        version: number;
-    };
+    query?: never;
     url: '/im/definitions/{id}';
 };
 
@@ -5404,7 +5500,7 @@ export type DeleteImDefinitionErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Bad Request
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -5464,9 +5560,15 @@ export type GetImDefinitionResponse = GetImDefinitionResponses[keyof GetImDefini
 
 export type ReplaceImDefinitionData = {
     /**
-     * Reusable behavior and version
+     * Reusable behavior
      */
-    body: HandlerImDefinitionUpdate;
+    body: HandlerImDefinitionInput;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Definition ID
@@ -5495,7 +5597,7 @@ export type ReplaceImDefinitionErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Bad Request
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -5517,9 +5619,15 @@ export type ReplaceImDefinitionResponse = ReplaceImDefinitionResponses[keyof Rep
 
 export type SetImDefinitionScopeData = {
     /**
-     * Target scope and version
+     * Target scope
      */
     body: HandlerImDefinitionScopeChange;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Definition ID
@@ -5548,7 +5656,7 @@ export type SetImDefinitionScopeErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Bad Request
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -5608,6 +5716,12 @@ export type InterveneImConnectionData = {
      * Reviewed action and reason
      */
     body: HandlerImIntervention;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path?: never;
     query?: never;
     url: '/im/intervention';
@@ -5631,13 +5745,17 @@ export type InterveneImConnectionErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Bad Request
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * sync_pending means the configuration was committed. Reload it before taking further action.
+     */
+    503: HandlerErrorResponse;
 };
 
 export type InterveneImConnectionError = InterveneImConnectionErrors[keyof InterveneImConnectionErrors];
@@ -5781,9 +5899,15 @@ export type DecideImMemoryProposalResponse = DecideImMemoryProposalResponses[key
 
 export type ReplaceImPolicyData = {
     /**
-     * Current version and new restrictions
+     * New restrictions
      */
-    body: StoreImSitePolicy;
+    body: HandlerImPolicyInput;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path?: never;
     query?: never;
     url: '/im/policy';
@@ -5803,13 +5927,21 @@ export type ReplaceImPolicyErrors = {
      */
     403: HandlerErrorResponse;
     /**
-     * Bad Request
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
+    /**
+     * sync_pending means the configuration was committed. Reload it before taking further action.
+     */
+    503: HandlerErrorResponse;
 };
 
 export type ReplaceImPolicyError = ReplaceImPolicyErrors[keyof ReplaceImPolicyErrors];
@@ -10315,7 +10447,7 @@ export type CreateImScheduleData = {
     /**
      * Cron and channel or member ID, or run_at, time_zone, session_id, session_gen and request_id for a one-time follow-up
      */
-    body: HandlerImScheduleView;
+    body: HandlerImScheduleInput;
     path?: never;
     query?: never;
     url: '/triggers/im';
@@ -10365,18 +10497,19 @@ export type CreateImScheduleResponse = CreateImScheduleResponses[keyof CreateImS
 
 export type DeleteImScheduleData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Schedule ID
          */
         id: string;
     };
-    query: {
-        /**
-         * Current version
-         */
-        version: number;
-    };
+    query?: never;
     url: '/triggers/im/{id}';
 };
 
@@ -10398,7 +10531,7 @@ export type DeleteImScheduleErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Bad Request
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -10462,9 +10595,15 @@ export type GetImScheduleResponse = GetImScheduleResponses[keyof GetImScheduleRe
 
 export type ReplaceImScheduleData = {
     /**
-     * Schedule and current version
+     * Editable schedule fields
      */
-    body: HandlerImScheduleView;
+    body: HandlerImScheduleInput;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Schedule ID
@@ -10493,7 +10632,7 @@ export type ReplaceImScheduleErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Bad Request
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -10519,9 +10658,15 @@ export type ReplaceImScheduleResponse = ReplaceImScheduleResponses[keyof Replace
 
 export type FireImScheduleData = {
     /**
-     * Current version and request UUID
+     * Request UUID
      */
     body: HandlerImScheduleFire;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Schedule ID
@@ -10550,7 +10695,7 @@ export type FireImScheduleErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Bad Request
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**

@@ -17,6 +17,7 @@ export type {
   HandlerImReply,
   HandlerImResolution,
   HandlerImScheduleView,
+  HandlerImScheduleInput,
   HandlerImSessionSource,
   HandlerMcpConnectionInfo,
   HandlerMcpServerInput,

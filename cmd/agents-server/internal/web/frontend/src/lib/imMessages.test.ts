@@ -15,8 +15,8 @@ describe('IM message presentation', () => {
       runs: [{ ...run, pause: 1 }, { ...run, id: 'local', destination: 'local' }, { ...run, id: 'other' }],
       replies: { r: { text: 'Checked' }, other: { text: 'Off path' }, local: { text: 'Local' } },
       deliveries: [
-        { run_id: 'r', kind: 'approval_dm', pause: 1 }, { run_id: 'r', kind: 'reply', pause: 0 },
-        { run_id: 'r', kind: 'reply', pause: 1, part: 2 }, { run_id: 'r', kind: 'reply', pause: 1, part: 1 },
+        { id: 'm1', revision: 'm1.1', run_id: 'r', kind: 'approval_dm', pause: 1 }, { id: 'm2', revision: 'm2.1', run_id: 'r', kind: 'reply', pause: 0 },
+        { id: 'm3', revision: 'm3.1', run_id: 'r', kind: 'reply', pause: 1, part: 2 }, { id: 'm4', revision: 'm4.1', run_id: 'r', kind: 'reply', pause: 1, part: 1 },
       ],
     });
     const turn: TimelineEntry = { role: 'turn', runId: 'r', parts: [] };

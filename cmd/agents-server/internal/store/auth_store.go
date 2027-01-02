@@ -119,6 +119,7 @@ func (s *UserStore) CountReal(ctx context.Context) (int, error) {
 // UserPatch is what an admin may change about an account; a nil field is
 // left alone.
 type UserPatch struct {
+	Actor    string
 	Role     *string
 	Disabled *bool
 }
@@ -128,7 +129,7 @@ type UserPatch struct {
 func (s *UserStore) Patch(ctx context.Context, id string, p UserPatch) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		// Serialize checks on different rows before either administrator is locked.
-		if p.Disabled != nil && *p.Disabled || p.Role != nil && *p.Role != RoleAdmin {
+		if p.Actor != "" || p.Disabled != nil && *p.Disabled || p.Role != nil && *p.Role != RoleAdmin {
 			if err := lockAdminCount(ctx, tx); err != nil {
 				return err
 			}
@@ -138,6 +139,15 @@ func (s *UserStore) Patch(ctx context.Context, id string, p UserPatch) error {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
+			return err
+		}
+		if p.Actor != "" {
+			var actor User
+			if p.Actor == id || shareRow(ctx, tx, &actor, "id=?", p.Actor) != nil || actor.Role != RoleAdmin || !actor.DisabledAt.IsZero() {
+				return ErrNotFound
+			}
+		}
+		if err := checkEdited(ctx, id, u); err != nil {
 			return err
 		}
 		wasRole := u.Role
@@ -181,7 +191,13 @@ func (s *UserStore) Patch(ctx context.Context, id string, p UserPatch) error {
 			}
 		}
 		u.UpdatedAt = time.Now().UTC()
-		_, err := tx.NewUpdate().Model(u).Column("role", "disabled_at", "updated_at").Where("id = ?", id).Exec(ctx)
+		if !u.DisabledAt.IsZero() {
+			if _, err := tx.NewDelete().Model((*AuthToken)(nil)).Where("user_id=?", id).Exec(ctx); err != nil {
+				return err
+			}
+		}
+		u.EditVersion++
+		_, err := tx.NewUpdate().Model(u).Column("edit_version", "role", "disabled_at", "updated_at").Where("id = ?", id).Exec(ctx)
 		return err
 	})
 }
@@ -315,7 +331,18 @@ func (s *AuthTokenStore) Mint(ctx context.Context, userID, kind, name string, ex
 	if kind == TokenKindSession {
 		t.ExpiresAt = time.Now().UTC().Truncate(time.Microsecond).Add(sessionTokenTTL)
 	}
-	if _, err := s.db.NewInsert().Model(t).Exec(ctx); err != nil {
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		var u User
+		if err := shareRow(ctx, tx, &u, "id=?", userID); err != nil {
+			return err
+		}
+		if !u.DisabledAt.IsZero() {
+			return ErrNotFound
+		}
+		_, err := tx.NewInsert().Model(t).Exec(ctx)
+		return err
+	})
+	if err != nil {
 		return "", nil, fmt.Errorf("minting a %s token: %w", kind, err)
 	}
 	return secret, t, nil

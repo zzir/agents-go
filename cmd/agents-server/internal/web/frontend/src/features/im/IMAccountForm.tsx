@@ -51,7 +51,7 @@ function memberID(value: string, label: string) {
   return id;
 }
 
-function draft(a: Account) {
+function draft(a: Partial<Account>) {
   return {
     name: a.name || '', enabled: !!a.enabled,
     file_replies: !!a.file_replies, image_reading: !!a.image_reading,
@@ -173,8 +173,8 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
   const selected = source || savedSource;
   const creating = !existing && !selected;
   const fields = selected || behavior.values;
-  const initial: Account = existing || savedAccount || {
-    name: selected?.name, definition_id: selected?.id, definition_version: selected?.version,
+  const initial: Partial<Account> = existing || savedAccount || {
+    name: selected?.name, definition_id: selected?.id, definition_revision: selected?.revision,
     definition_name: selected?.name, description: fields.description,
     agent_config_id: fields.agent_config_id, response_mode: fields.response_mode,
   };
@@ -185,6 +185,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
   const { data: workflows, error: workflowError, reload: retryWorkflows } = useApi(api.workflows.list, [], 'workflows');
   const providers = useApi(api.providers.list, [], 'providers');
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
+  const [needsReview, setNeedsReview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState('');
@@ -235,11 +236,12 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
   const nameIssue = !name ? 'Enter a name' : nameTaken ? 'Choose a unique name' : nameTooLong ? 'Shorten the name' : undefined;
   const invalidDetails = !!nameIssue || descriptionTooLong;
   const save = async () => {
-    if (saving || stale || invalidDetails) return;
+    if (saving || needsReview || stale || invalidDetails) return;
     setSaving(true);
     setError('');
     let account = existing || savedAccount;
     let definition = selected;
+    let submitting = false;
     try {
       const reviewer = memberID(form.dm_approver, 'DM approver member ID');
       const contact = memberID(form.guardrail_contact, 'Guardrail contact member ID');
@@ -254,6 +256,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
       };
       if (!account) {
         if (!definition) {
+          submitting = true;
           definition = await api.im.createDefinition(behavior.values);
           invalidate(/^im:definitions:/);
           if (!settingsChanged) {
@@ -263,18 +266,16 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
           setSavedSource(definition);
           set('name', name);
         }
-        account = await api.im.createConnection({ name, definition_id: definition.id, definition_version: definition.version });
-        if (!account.owned || !account.id || account.definition_id !== definition.id || account.definition_version !== definition.version) {
+        submitting = true;
+        account = await api.im.createConnection({ name, definition_id: definition.id, definition_revision: definition.revision });
+        if (!account.owned || !account.id || account.definition_id !== definition.id || account.definition_revision !== definition.revision) {
           throw new Error('Reopen this agent to finish setup.');
         }
         setSavedAccount(account);
       }
       if (existing || verify || JSON.stringify({ ...form, name }) !== JSON.stringify(draft(account))) {
-        await api.im.save(account.id!, {
-          ...settings, version: account.version, definition_id: account.definition_id, definition_version: account.definition_version,
-          definition_name: account.definition_name, response_mode: account.response_mode,
-          agent_config_id: account.agent_config_id, description: account.description || '',
-        });
+        submitting = true;
+        await api.im.save(account.id!, settings, account);
       }
       invalidate('im:accounts');
       invalidate('im:schedules');
@@ -283,9 +284,15 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
     } catch (e) {
       setConfirmed('');
       const partial = !existing && account ? 'Draft created. ' : creating && definition ? 'Agent created. ' : '';
-      setError(partial + (e as Error).message);
+      const status = (e as { status?: number }).status;
+      if (submitting && (!status || status >= 500 || status === 409)) {
+        setNeedsReview(true);
+        invalidate(/^im:definitions:/);
+        invalidate('im:accounts');
+        invalidate('im:schedules');
+        setError(partial + (e as Error).message + ' Reopen the saved records before continuing.');
+      } else setError(partial + (e as Error).message);
       if (account || definition) invalidate('im:accounts');
-      if ((e as { status?: number }).status === 409) invalidate(/^im:definitions:/);
     } finally {
       setSaving(false);
     }
@@ -301,7 +308,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
   };
   const installed = !!initial.verified;
   // Live status updates should not replace a partially edited installation.
-  const live = accounts.find(a => a.owned && a.id && a.id === initial.id && a.version === initial.version) || initial;
+  const live = accounts.find(a => a.owned && a.id && a.id === initial.id && a.revision === initial.revision) || initial;
   const credentialsChanged = (initial.bot_token || '') !== form.bot_token || (initial.app_token || '') !== form.app_token;
   const tokens = !!form.bot_token.trim() && !!form.app_token.trim();
   const credentialsVerified = tokens && live.verified && !credentialsChanged;
@@ -516,7 +523,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
         <div className="settings-groups">
           {installed && <SettingsGroup title="Installation details" summary={credentialsChanged ? 'Saved installation' : 'Verified'}>
             <IMMetadata fields={[
-              ['Behavior', initial.definition_name], ['Version', initial.definition_version], ['Agent ID', initial.agent_config_id, 'id'],
+              ['Behavior', initial.definition_name], ['Version', initial.definition_revision?.split('.').pop()], ['Agent ID', initial.agent_config_id, 'id'],
               ['Connection ID', initial.id, 'id'], ['Workspace ID', initial.team_id, 'id'], ['App ID', initial.app_id, 'id'],
               ['Bot ID', initial.bot_id, 'id'], ['Bot user ID', initial.bot_user_id, 'id'],
             ]} />
@@ -605,7 +612,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
       saveIssue={nameIssue ?? (creating ? behavior.saveIssue : undefined) ?? (installed ? undefined : tokenIssue)}
       saveNotice={missingTokens ? 'Both Slack tokens required' : needsVerification ? 'Verify image support'
         : hasUnavailable ? 'Remove unavailable servers' : undefined}
-      saveDisabled={stopping || stale || (!!initial.id && !dirty) || descriptionTooLong
+      saveDisabled={needsReview || stopping || stale || (!!initial.id && !dirty) || descriptionTooLong
         || ((!initial.id || !!initial.agent_config_id) && !memory) || hasUnavailable || (initial.response_mode === 'active' && !description.trim())
         || needsVerification || missingTokens || (form.enabled && !agent)}>
       <Stack as="section" className="hub-editor-section" gap="normal">

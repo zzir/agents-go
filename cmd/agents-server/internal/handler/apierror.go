@@ -201,3 +201,8 @@ func created(c *gin.Context, id string, body any) {
 	server.SetAuditResource(c, id)
 	c.JSON(http.StatusCreated, body)
 }
+
+// syncPending reports a committed write whose runtime refresh failed.
+func syncPending() *apiError {
+	return &apiError{status: http.StatusServiceUnavailable, code: protocol.CodeSyncPending, message: "Saved. Refresh to check runtime status before making another change."}
+}
