@@ -905,6 +905,24 @@ fallback `provider_id` references. Remove `behavior.thinking_mode`,
 [unsupported settings](../howto/models.md#what-the-adapter-translates),
 including incompatible `extra_body` fields.
 
+### Reviewed configuration writes
+
+Use the opaque `revision` on the row originally opened for editing. Send
+it in one `Expected-Revision` header on replacement, scope change, transfer,
+deletion or a reviewed command. Creation rejects these headers. A missing
+or malformed value is `400 validation`. A stale snapshot is `409
+revision_conflict`. Do not submit again until the user reviews current
+data. Keep a new session if a later request fails or loses its response.
+Check the session and execution lists before another start.
+
+Workflow runs and manual trigger fires use the reviewed definition.
+Rotating a webhook secret invalidates any existing trigger draft.
+Deleting a workflow also requires `Expected-Set-Revision` from its
+`set_revision`. Adding, moving, changing or removing a trigger changes
+this token, including removal through session deletion. Execution history
+does not change either configuration version. A trigger specifies
+`target` and exactly one matching target ID. Only cron uses `schedule`.
+
 ### Workflows — `/api/v1/workflows`
 
 Start a [workflow](../howto/workflows.md) with

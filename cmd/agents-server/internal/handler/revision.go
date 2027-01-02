@@ -34,3 +34,22 @@ func requireReview(c *gin.Context, id string, version int64, set string) error {
 	c.Request = c.Request.WithContext(store.WithReview(c.Request.Context(), review))
 	return nil
 }
+
+func reviewScoped(c *gin.Context, row any, deleting bool) error {
+	if r, ok := row.(*store.Workflow); ok {
+		set := ""
+		if deleting {
+			set = r.SetRevision
+		}
+		return requireReview(c, r.ID, r.EditVersion, set)
+	}
+	return nil
+}
+
+func rejectCreateReview(c *gin.Context) error {
+	h := c.Request.Header
+	if len(h.Values("Expected-Revision")) != 0 || len(h.Values("Expected-Set-Revision")) != 0 {
+		return badRequest("Creation does not accept an existing revision.")
+	}
+	return nil
+}

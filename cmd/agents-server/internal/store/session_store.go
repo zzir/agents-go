@@ -497,6 +497,15 @@ func deleteSessionRows(ctx context.Context, tx bun.Tx, id string, mustExist bool
 	if err != nil {
 		return err
 	}
+	var workflows []string
+	if err := tx.NewSelect().Model((*Trigger)(nil)).Column("workflow_id").Distinct().Where("session_id = ? AND workflow_id IS NOT NULL", id).Order("workflow_id").Scan(ctx, &workflows); err != nil {
+		return err
+	}
+	for _, wid := range workflows {
+		if err := rotateTriggerSet(ctx, tx, wid); err != nil {
+			return err
+		}
+	}
 	// Match TriggerStore.UpdateSettings when a trigger is being moved away.
 	for _, model := range []any{
 		(*SessionSummary)(nil), (*SessionNoteProposal)(nil), (*noteProgress)(nil), (*entryRow)(nil), (*appendPointRow)(nil), (*TraceEvent)(nil), (*TraceBlob)(nil),

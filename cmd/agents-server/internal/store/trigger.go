@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,9 @@ const (
 // webhook, firing a workflow or an agent turn into the session it names with
 // its brief (invariant 30).
 type Trigger struct {
+	EditVersion int64  `bun:"edit_version,notnull,default:1" json:"-"`
+	Revision    string `bun:"-" json:"revision"`
+
 	bun.BaseModel `bun:"table:triggers,alias:trg"`
 
 	ID string `bun:"id,pk,type:uuid" json:"id"`
@@ -63,7 +67,13 @@ type Trigger struct {
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
 func (m *Trigger) BeforeAppendModel(_ context.Context, q bun.Query) error {
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	if _, ok := q.(*bun.InsertQuery); ok {
+		m.EditVersion = 1
+	}
+	return m.AfterScanRow(context.Background())
 }
 
 // NewTriggerSecret returns a fresh webhook signing secret (256 bits, hex).
@@ -133,30 +143,114 @@ func NewTriggerStore(db *bun.DB) *TriggerStore {
 }
 
 // Check the target and destination again inside the trigger write transaction.
-func referencesExist(ctx context.Context, tx bun.IDB, t *Trigger) error {
-	var target any = (*Workflow)(nil)
-	id, field := t.WorkflowID, "workflow_id"
-	if t.Target == TriggerTargetAgent {
-		target, id, field = (*AgentConfig)(nil), t.AgentConfigID, "agent_config_id"
-	}
-	ok, err := tx.NewSelect().Model(target).Where("id = ?", id).Exists(ctx)
-	if err != nil {
-		return fmt.Errorf("checking the trigger's %s: %w", field, err)
-	}
-	if !ok {
-		return fmt.Errorf("%w: %s names nothing", ErrTriggerRef, field)
-	}
-	sess, err := getByID[Session](ctx, tx, "session", t.SessionID)
-	if errors.Is(err, ErrNotFound) {
-		return fmt.Errorf("%w: session_id names nothing", ErrTriggerRef)
-	}
-	if err != nil {
+func referencesExist(ctx context.Context, tx bun.Tx, t *Trigger) error {
+	var sess Session
+	if err := shareRow(ctx, tx, &sess, "id = ?", t.SessionID); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ErrTriggerRef
+		}
 		return err
 	}
 	if err := sess.CheckAutomationTarget(); err != nil {
 		return fmt.Errorf("%w: %w", ErrTriggerRef, err)
 	}
+	if owner, _ := ctx.Value(triggerOwnerKey{}).(string); owner != "" && owner != sess.OwnerID {
+		return ErrTriggerRef
+	}
 	return nil
+}
+
+type triggerOwnerKey struct{}
+
+// ForTriggerOwner keeps the authorized session owner fixed through commit.
+func ForTriggerOwner(ctx context.Context, owner string) context.Context {
+	return context.WithValue(ctx, triggerOwnerKey{}, owner)
+}
+
+// AfterScanRow formats the configuration counter independently of fire history.
+func (m *Trigger) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.ID, m.EditVersion}.String()
+	return nil
+}
+
+// CheckReviewed compares the exact snapshot about to be executed.
+func (m *Trigger) CheckReviewed(ctx context.Context) error {
+	return checkReview(ctx, m.ID, m.EditVersion, "")
+}
+
+// Lock sessions, then parents in ID order, then the trigger. Recheck the
+// original trigger after taking its locks to catch concurrent moves.
+func reviewTrigger(ctx context.Context, tx bun.Tx, id string, next *Trigger) (*Trigger, error) {
+	var old *Trigger
+	if id != "" {
+		var err error
+		old, err = getByID[Trigger](ctx, tx, "trigger", id)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessions, workflows, agents []string
+	for _, t := range []*Trigger{old, next} {
+		if t == nil {
+			continue
+		}
+		sessions = append(sessions, t.SessionID)
+		if t.WorkflowID != "" {
+			workflows = append(workflows, t.WorkflowID)
+		}
+		if t.AgentConfigID != "" {
+			agents = append(agents, t.AgentConfigID)
+		}
+	}
+	slices.Sort(sessions)
+	for _, sid := range slices.Compact(sessions) {
+		if next != nil && next.SessionID == sid || ctx.Value(triggerOwnerKey{}) != nil {
+			if err := referencesExist(ctx, tx, &Trigger{SessionID: sid}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	owner, _ := ctx.Value(triggerOwnerKey{}).(string)
+	slices.Sort(agents)
+	for _, aid := range slices.Compact(agents) {
+		if next == nil || next.AgentConfigID != aid {
+			continue
+		}
+		var agent AgentConfig
+		if err := shareRow(ctx, tx, &agent, "id = ?", aid); err != nil || owner != "" && (!Visible(agent.Scope, agent.OwnerID, owner, false) || agent.IsDecision()) {
+			return nil, ErrTriggerRef
+		}
+	}
+	slices.Sort(workflows)
+	for _, wid := range slices.Compact(workflows) {
+		var wf Workflow
+		err := lockRow(ctx, tx, &wf, "id = ?", wid)
+		if errors.Is(err, ErrNotFound) && (next == nil || next.WorkflowID != wid) {
+			continue
+		}
+		if err != nil || next != nil && next.WorkflowID == wid && owner != "" && !Visible(wf.Scope, wf.OwnerID, owner, false) {
+			return nil, ErrTriggerRef
+		}
+		if err := rotateTriggerSet(ctx, tx, wid); err != nil {
+			return nil, err
+		}
+	}
+	if old == nil {
+		return nil, nil
+	}
+	var locked Trigger
+	if err := lockRow(ctx, tx, &locked, "id = ?", id); err != nil {
+		return nil, err
+	}
+	if old.EditVersion != locked.EditVersion {
+		return nil, ErrRevisionConflict
+	}
+	return &locked, locked.CheckReviewed(ctx)
+}
+
+func rotateTriggerSet(ctx context.Context, tx bun.Tx, wid string) error {
+	_, err := tx.NewUpdate().Model((*Workflow)(nil)).Set("set_revision = ?", NewID()).Where("id = ?", wid).Exec(ctx)
+	return err
 }
 
 // ErrTriggerRef marks a missing target or an unavailable session.
@@ -179,7 +273,7 @@ func (m *Trigger) AcceptsDelivery(w *Wakeup) bool {
 // same transaction. A missing one is ErrTriggerRef.
 func (s *TriggerStore) Create(ctx context.Context, t *Trigger) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := referencesExist(ctx, tx, t); err != nil {
+		if _, err := reviewTrigger(ctx, tx, "", t); err != nil {
 			return err
 		}
 		err := s.sealedWrite(t, func() error {
@@ -197,11 +291,8 @@ func (s *TriggerStore) Create(ctx context.Context, t *Trigger) error {
 // switch), the references checked in the same transaction.
 func (s *TriggerStore) UpdateSettings(ctx context.Context, id string, t *Trigger) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := referencesExist(ctx, tx, t); err != nil {
-			return err
-		}
-		var old Trigger
-		if err := lockRow(ctx, tx, &old, "id = ?", id); err != nil {
+		old, err := reviewTrigger(ctx, tx, id, t)
+		if err != nil {
 			return err
 		}
 		if !t.Enabled || old.SessionID != t.SessionID || old.deliveryTarget() != t.deliveryTarget() {
@@ -216,7 +307,7 @@ func (s *TriggerStore) UpdateSettings(ctx context.Context, id string, t *Trigger
 			}
 		}
 		res, err := tx.NewUpdate().Model((*Trigger)(nil)).
-			Set("target = ?", t.Target).
+			Set("edit_version = edit_version + 1").Set("target = ?", t.Target).
 			Set("workflow_id = ?", uuidOrNull(t.WorkflowID)).
 			Set("agent_config_id = ?", uuidOrNull(t.AgentConfigID)).
 			Set("session_id = ?", t.SessionID).
@@ -232,44 +323,46 @@ func (s *TriggerStore) UpdateSettings(ctx context.Context, id string, t *Trigger
 		if err != nil {
 			return fmt.Errorf("updating trigger %s: %w", id, err)
 		}
-		return nil
+		if err := tx.NewSelect().Model(t).Where("id = ?", id).Scan(ctx); err != nil {
+			return err
+		}
+		return s.opened(t)
 	})
 }
 
-// Delete removes the trigger; ErrNotFound when absent.
-func (s *TriggerStore) Delete(ctx context.Context, id string) error { return s.delete(ctx, id) }
+// Delete removes a reviewed trigger.
+func (s *TriggerStore) Delete(ctx context.Context, id string) error {
+	return s.DeleteIfWorkflow(ctx, id, "")
+}
 
-// DeleteIfWorkflow removes the trigger only while it still names workflowID
-// (the self-heal of a fire that found the workflow gone); else ErrNotFound.
+// DeleteIfWorkflow also protects self-healing against a concurrent move.
 func (s *TriggerStore) DeleteIfWorkflow(ctx context.Context, id, workflowID string) error {
-	res, err := s.db.NewDelete().Model((*Trigger)(nil)).
-		Where("id = ?", id).Where("workflow_id = ?", workflowID).Exec(ctx)
-	if err == nil {
-		err = requireRows(res)
-	}
-	if err != nil {
-		return fmt.Errorf("deleting trigger %s: %w", id, err)
-	}
-	return nil
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		old, err := reviewTrigger(ctx, tx, id, nil)
+		if err != nil {
+			return err
+		}
+		if workflowID != "" && old.WorkflowID != workflowID {
+			return ErrNotFound
+		}
+		return NewCrudStore[Trigger](tx, s.label).delete(ctx, id)
+	})
 }
 
-// SetSecret writes a webhook trigger's new secret and nothing else.
+// SetSecret changes only the webhook secret and its configuration version.
 func (s *TriggerStore) SetSecret(ctx context.Context, id, secret string) error {
-	res, err := s.db.NewUpdate().Model((*Trigger)(nil)).
-		Set("secret = ?", sealSecret(labelTriggerSecret, secret)).
-		Set("updated_at = ?", time.Now().UTC()).
-		Where("id = ?", id).
-		Exec(ctx)
-	if err == nil {
-		err = requireRows(res)
-	}
-	if err != nil {
-		return fmt.Errorf("rotating the secret of trigger %s: %w", id, err)
-	}
-	return nil
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if _, err := reviewTrigger(ctx, tx, id, nil); err != nil {
+			return err
+		}
+		res, err := tx.NewUpdate().Model((*Trigger)(nil)).Set("secret = ?", sealSecret(labelTriggerSecret, secret)).Set("edit_version = edit_version + 1").Set("updated_at = ?", time.Now().UTC()).Where("id = ?", id).Exec(ctx)
+		if err != nil {
+			return err
+		}
+		return requireRows(res)
+	})
 }
 
-// openAll opens every row's secret after a custom select.
 func (s *TriggerStore) openAll(rows []Trigger) error {
 	for i := range rows {
 		if err := openTrigger(&rows[i]); err != nil {

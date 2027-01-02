@@ -827,15 +827,15 @@ export type HandlerTriggerView = {
      * Brief leads every execution or turn this trigger starts; a webhook's
      * payload is appended.
      */
-    brief?: string;
+    brief: string;
     created_at?: string;
-    enabled?: boolean;
+    enabled: boolean;
     /**
      * HookPath is where a webhook trigger is called (POST, signed).
      */
     hook_path?: string;
-    id?: string;
-    kind?: string;
+    id: string;
+    kind: 'cron' | 'webhook';
     last_error?: string;
     /**
      * What the last fire did: the task or run it started, or why it started nothing.
@@ -847,6 +847,7 @@ export type HandlerTriggerView = {
      * zone (ServerInfo.Timezone); absent for webhooks and disabled triggers.
      */
     next_fire_at?: string;
+    revision: string;
     /**
      * Schedule is the cron expression (five fields, @hourly, @every 10m),
      * optionally prefixed CRON_TZ=<IANA zone>; cron kind only.
@@ -864,12 +865,12 @@ export type HandlerTriggerView = {
      * SessionID is the conversation the work reports to, or for an agent turn
      * happens in.
      */
-    session_id?: string;
+    session_id: string;
     /**
      * Target says what a fire starts; WorkflowID or AgentConfigID names it, the
      * other stays empty.
      */
-    target?: string;
+    target: 'agent' | 'workflow';
     updated_at?: string;
     workflow_id?: string;
 };
@@ -883,6 +884,13 @@ export type HandlerUserLabel = {
 export type HandlerUserPatchRequest = {
     disabled?: boolean;
     role?: string;
+};
+
+export type HandlerWorkflowInput = {
+    budget?: StoreWorkflowBudget;
+    description: string;
+    name: string;
+    steps: Array<StoreWorkflowStep>;
 };
 
 export type HandlerApprovalResultResp = {
@@ -1563,11 +1571,11 @@ export type HandlerTaskStopReq = {
 export type HandlerTriggerReq = {
     agent_config_id?: string;
     brief?: string;
-    enabled?: boolean;
-    kind?: string;
+    enabled: boolean;
+    kind: 'cron' | 'webhook';
     schedule?: string;
-    session_id?: string;
-    target?: string;
+    session_id: string;
+    target: 'agent' | 'workflow';
     workflow_id?: string;
 };
 
@@ -1578,7 +1586,7 @@ export type HandlerWaitedRunResp = {
     status: string;
 };
 
-export type HandlerWorkflowInput = {
+export type HandlerWorkflowCreate = {
     budget?: StoreWorkflowBudget;
     description: string;
     name: string;
@@ -9255,6 +9263,12 @@ export type CreateTriggerResponse = CreateTriggerResponses[keyof CreateTriggerRe
 
 export type DeleteTriggerData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Trigger ID
@@ -9267,13 +9281,25 @@ export type DeleteTriggerData = {
 
 export type DeleteTriggerErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -9334,6 +9360,12 @@ export type ReplaceTriggerData = {
      * Trigger
      */
     body: HandlerTriggerReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Trigger ID
@@ -9354,9 +9386,17 @@ export type ReplaceTriggerErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -9379,6 +9419,12 @@ export type FireTriggerData = {
      * Optional payload
      */
     body?: HandlerFireReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Trigger ID
@@ -9399,11 +9445,15 @@ export type FireTriggerErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * Conflict
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -9425,6 +9475,12 @@ export type FireTriggerResponse = FireTriggerResponses[keyof FireTriggerResponse
 
 export type RotateTriggerSecretData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Trigger ID
@@ -9445,9 +9501,17 @@ export type RotateTriggerSecretErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -9845,7 +9909,7 @@ export type CreateWorkflowData = {
     /**
      * Workflow
      */
-    body: HandlerWorkflowInput;
+    body: HandlerWorkflowCreate;
     path?: never;
     query?: never;
     url: '/workflows';
@@ -9883,6 +9947,16 @@ export type CreateWorkflowResponse = CreateWorkflowResponses[keyof CreateWorkflo
 
 export type DeleteWorkflowData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+        /**
+         * Reviewed dependency set
+         */
+        'Expected-Set-Revision': string;
+    };
     path: {
         /**
          * Workflow ID
@@ -9895,13 +9969,25 @@ export type DeleteWorkflowData = {
 
 export type DeleteWorkflowErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -9962,6 +10048,12 @@ export type ReplaceWorkflowData = {
      * Workflow
      */
     body: HandlerWorkflowInput;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Workflow ID
@@ -9982,11 +10074,15 @@ export type ReplaceWorkflowErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * duplicate name
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -10011,6 +10107,12 @@ export type SetWorkflowOwnerData = {
      * The new owner
      */
     body: HandlerSetOwnerRequest;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Workflow ID
@@ -10031,7 +10133,15 @@ export type SetWorkflowOwnerErrors = {
      */
     401: HandlerErrorResponse;
     /**
-     * name collision in the target owner's namespace
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -10056,6 +10166,12 @@ export type RunWorkflowData = {
      * Session and brief
      */
     body: HandlerRunWorkflowReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Workflow ID
@@ -10076,11 +10192,15 @@ export type RunWorkflowErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * Conflict
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -10109,6 +10229,12 @@ export type SetWorkflowScopeData = {
      * global or private
      */
     body: HandlerScopeReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Workflow ID
@@ -10129,7 +10255,15 @@ export type SetWorkflowScopeErrors = {
      */
     401: HandlerErrorResponse;
     /**
-     * name collision in the target scope
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**

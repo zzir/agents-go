@@ -138,7 +138,7 @@ export function RowActionsMenu({ name, firstAction, onEdit, editReadOnly, onDupl
   // canPromote/canDemote follow role and authorship.
   scope?: {
     row: ScopedRow & { id: string | number };
-    setScope: (id: string | number, scope: 'global' | 'private') => Promise<null>;
+    setScope: (id: string | number, scope: 'global' | 'private', review?: ScopedRow) => Promise<null>;
     canPromote: boolean;
     canDemote: boolean;
     onDone: () => void;
@@ -161,7 +161,8 @@ export function RowActionsMenu({ name, firstAction, onEdit, editReadOnly, onDupl
     const ownerId = scope.row.owner_id;
     if (!(await confirm(scopeFlipPrompt(name, target, { id: ownerId, label: ownerId && ownerId === me?.id ? 'you' : undefined })))) return;
     try {
-      await scope.setScope(scope.row.id, target);
+      if (scope.row.revision) await scope.setScope(scope.row.id, target, scope.row);
+      else await scope.setScope(scope.row.id, target);
       scope.onDone();
     } catch (e) {
       toast.error((e as Error).message);

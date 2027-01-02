@@ -26,7 +26,9 @@ func TestWorkflowRefusesTaskSessionBeforeBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := `{"session_id":"` + task.ID + `","workspace_id":"` + ws.ID + `","input":"go"}`
-	rec := serve(r.engine, as(memberUser, http.MethodPost, "/api/v1/workflows/"+wf.ID+"/runs", body))
+	req := as(memberUser, http.MethodPost, "/api/v1/workflows/"+wf.ID+"/runs", body)
+	req.Header.Set("Expected-Revision", wf.Revision)
+	rec := serve(r.engine, req)
 	got, err := r.sessions.Get(ctx, task.ID)
 	if err != nil || rec.Code != http.StatusBadRequest || got.WorkspaceID != "" {
 		t.Fatalf("rejected workflow changed binding: %d %s, session = %+v, error = %v", rec.Code, rec.Body, got, err)
@@ -56,7 +58,9 @@ func TestWorkflowRunAnswersTheHubsRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := func() (int, string) {
-		rec := serve(r.engine, as(memberUser, http.MethodPost, "/api/v1/workflows/"+wf.ID+"/runs", `{"session_id":"`+sess.ID+`","input":"go"}`))
+		req := as(memberUser, http.MethodPost, "/api/v1/workflows/"+wf.ID+"/runs", `{"session_id":"`+sess.ID+`","input":"go"}`)
+		req.Header.Set("Expected-Revision", wf.Revision)
+		rec := serve(r.engine, req)
 		return rec.Code, rec.Body.String()
 	}
 

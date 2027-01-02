@@ -820,3 +820,11 @@ func lockWorkflow(ctx context.Context, tx bun.Tx, id string) error {
 	}
 	return checkReview(ctx, w.ID, w.EditVersion, w.SetRevision)
 }
+
+// CheckReviewed verifies a manually launched workflow against its review.
+func (m *Workflow) CheckReviewed(ctx context.Context) error {
+	if review, ok := ctx.Value(reviewKey{}).(Review); ok && review.Target.ID == m.ID {
+		return review.Check(m.ID, m.EditVersion, m.SetRevision)
+	}
+	return nil
+}

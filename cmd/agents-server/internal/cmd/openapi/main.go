@@ -59,15 +59,17 @@ func finish(doc object) {
 	schemas := at(doc, "components", "schemas")
 	fields := func(name string) object { return at(schemas, name, "properties") }
 	for name, names := range map[string]string{
-		"handler.ServerInfo": "version timezone credentials_sealed",
-		"protocol.APIError":  "code message", "handler.ErrorResponse": "error",
+		"handler.TriggerView": "id revision target kind session_id enabled brief",
+		"handler.triggerReq":  "target kind session_id enabled",
+		"handler.ServerInfo":  "version timezone credentials_sealed",
+		"protocol.APIError":   "code message", "handler.ErrorResponse": "error",
 		"protocol.UserInfo": "id email role", "protocol.AuthSession": "token user", "protocol.AuthConfig": "mode",
 		"handler.createTokenReq": "name", "handler.exchangeReq": "code", "handler.loginReq": "token",
 		"handler.createRunResp": "run_id session_id status", "handler.waitedRunResp": "run_id session_id status",
 		"store.PendingToolCall":     "tool_call_id tool_name arguments",
 		"handler.ApproveAllRequest": "run_id approval_id tool_call_ids",
 		"handler.SetOwnerRequest":   "user_id", "handler.scopeReq": "scope", "handler.branchReq": "entry_id",
-		"handler.workflowInput": "name description steps", "store.WorkflowStep": "agent_config_id prompt",
+		"handler.workflowCreate": "name description steps", "handler.WorkflowInput": "name description steps", "store.WorkflowStep": "agent_config_id prompt",
 		"store.Workflow":          "id name description steps budget scope created_at updated_at revision set_revision",
 		"store.AgentConfig":       "name skills",
 		"handler.SessionApproval": "run_id session_id created_at",
@@ -78,7 +80,7 @@ func finish(doc object) {
 		}
 		at(schemas, name)["required"] = required
 	}
-	for _, name := range strings.Fields("handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants") {
+	for _, name := range strings.Fields("handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowCreate handler.WorkflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants") {
 		at(schemas, name)["additionalProperties"] = false
 	}
 	at(fields("handler.createTokenReq"), "expires_in_days")["minimum"] = 0
@@ -86,9 +88,10 @@ func finish(doc object) {
 	for _, val := range fields("store.WorkflowBudget") {
 		val.(object)["minimum"] = 0
 	}
-	at(fields("handler.workflowInput"), "steps")["minItems"] = 1
+	at(fields("handler.workflowCreate"), "steps")["minItems"] = 1
+	at(fields("handler.WorkflowInput"), "steps")["minItems"] = 1
 	for _, key := range []string{"description", "name", "prompt", "agent_config_id"} {
-		name := "handler.workflowInput"
+		name := "handler.WorkflowInput"
 		if key == "prompt" || key == "agent_config_id" {
 			name = "store.WorkflowStep"
 		}
@@ -105,6 +108,11 @@ func finish(doc object) {
 	fields("handler.playgroundResp")["output"] = object{}
 	fields("store.Task")["state"] = object{}
 	maps.Copy(fields("store.TaskWithSession"), fields("store.Task"))
+	for _, name := range []string{"handler.triggerReq", "handler.TriggerView"} {
+		at(fields(name), "target")["enum"] = []string{"agent", "workflow"}
+		at(fields(name), "kind")["enum"] = []string{"cron", "webhook"}
+	}
+	at(schemas, "handler.triggerReq")["additionalProperties"] = false
 	for _, path := range at(doc, "paths") {
 		for _, op := range path.(object) {
 			finishOperation(op.(object))
@@ -123,6 +131,14 @@ func finishOperation(op object) {
 			if responses[key] == nil {
 				responses[key] = object{"description": http.StatusText(code)}
 			}
+		}
+	}
+	params, _ := op["parameters"].([]any)
+	for _, v := range params {
+		p := v.(object)
+		if p["name"] == "Expected-Revision" {
+			add(400, 403, 404, 409)
+			at(responses, "409")["description"] = "revision_conflict for an expired review, conflict for a business refusal."
 		}
 	}
 	if op["security"] != nil {

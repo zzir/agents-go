@@ -254,8 +254,8 @@ type triggerLockBarrier struct {
 }
 
 func (h *triggerLockBarrier) BeforeQuery(ctx context.Context, e *bun.QueryEvent) context.Context {
-	// Hold the trigger lock until session deletion reaches the trigger.
-	// Taking the wake-up lock first in the delete would now deadlock.
+	// Hold the trigger lock until deletion enumerates the target parents.
+	// It now takes the workflow lock before deleting triggers or wake-ups.
 	if e.Operation() == "UPDATE" && strings.Contains(e.Query, "wakeups") {
 		close(h.moving)
 		select {
@@ -263,7 +263,7 @@ func (h *triggerLockBarrier) BeforeQuery(ctx context.Context, e *bun.QueryEvent)
 		case <-ctx.Done():
 		}
 	}
-	if e.Operation() == "DELETE" && strings.Contains(e.Query, "triggers") {
+	if e.Operation() == "SELECT" && strings.Contains(e.Query, "DISTINCT") && strings.Contains(e.Query, "triggers") {
 		close(h.deleting)
 	}
 	return ctx

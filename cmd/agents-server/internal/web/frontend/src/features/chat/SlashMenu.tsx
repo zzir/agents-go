@@ -36,7 +36,7 @@ export function matchesWorkflowName(spec: string, name: string): boolean {
 }
 
 // A menu pick fixes the boundary between name and brief, even when a longer name also fits.
-export function resolveWorkflow(spec: string, rows: { id?: string; name?: string; scope?: string; owner_id?: string }[], pick?: WorkflowPick) {
+export function resolveWorkflow(spec: string, rows: { revision?: string; id?: string; name?: string; scope?: string; owner_id?: string }[], pick?: WorkflowPick) {
   const matches = rows.filter(w => w.id && w.name && matchesWorkflowName(spec, w.name));
   if (!pick && matches.length > 1) throw new Error('Several workflows match. Pick one from the /workflow menu before adding your brief.');
   const match = pick ? matches.find(w => w.id === pick.id && w.name === pick.name) : matches[0];
@@ -44,7 +44,7 @@ export function resolveWorkflow(spec: string, rows: { id?: string; name?: string
     if (pick) throw new Error('The selected workflow changed or was removed. Pick a workflow again.');
     throw new Error('No matching workflow. Type /workflow to see available workflows.');
   }
-  return { id: match.id, name: match.name, brief: spec.slice(match.name.length).trim() };
+  return { revision: match.revision, id: match.id, name: match.name, brief: spec.slice(match.name.length).trim() };
 }
 
 // slashQuery is the command prefix the composer holds, or null when it holds

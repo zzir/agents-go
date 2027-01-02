@@ -65,6 +65,7 @@ const button = (label: string) => [...host.querySelectorAll('button')].find(b =>
 const click = (label: string) => act(async () => button(label).click());
 const render = (hidden = false) => act(async () => { root.render(<TriggersView sessionId={null} hidden={hidden} />); });
 const trigger: Trigger = {
+  revision: 'v1',
   id: 't', target: 'workflow', workflow_id: 'w', session_id: 's', kind: 'cron',
   enabled: true, schedule: '0 9 * * 1-5', brief: 'Check the latest changes',
 };
@@ -109,7 +110,7 @@ describe('Triggers', () => {
     expect(summary.firstElementChild?.textContent).toBe('Weekdays at 09:00 Asia/Singapore →\u00a0Engineering');
     expect(summary.lastElementChild?.textContent).toBe('Never triggered');
     await act(async () => button('Run now').click());
-    expect(fire).toHaveBeenCalledWith('t');
+    expect(fire).toHaveBeenCalledWith('t', trigger);
     await act(async () => button('Disable').click());
     expect(update).toHaveBeenCalledWith('t', expect.objectContaining({ enabled: false }));
     expect(host.textContent).not.toContain(trigger.brief);
@@ -168,7 +169,7 @@ describe('Triggers', () => {
 
   it('searches displayed trigger fields across pages, excluding secrets and instructions', async () => {
     const hooks: Trigger[] = Array.from({ length: PAGE_SIZE }, (_, i) => ({
-      id: String(i), kind: 'webhook', target: 'agent', agent_config_id: 'a', session_id: 's',
+      revision: 'v1', id: String(i), kind: 'webhook', target: 'agent', agent_config_id: 'a', session_id: 's',
       brief: '', enabled: false, secret: 'secret-value', last_error: 'Internal detail',
     }));
     list.mockResolvedValue([...hooks, trigger]);
@@ -222,7 +223,7 @@ describe('Triggers', () => {
 
   it('reports disabled and failed webhooks without exposing the signing secret', async () => {
     list.mockResolvedValue([{
-      id: 'hook', target: 'agent', agent_config_id: 'a', session_id: 's', kind: 'webhook', enabled: false,
+      revision: 'v1', id: 'hook', target: 'agent', agent_config_id: 'a', session_id: 's', kind: 'webhook', enabled: false,
       brief: '', last_error: 'Quota exceeded', last_fired_at: '2026-10-07T03:12:44Z', secret: 'do-not-display',
     }]);
     await render();

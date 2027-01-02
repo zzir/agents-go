@@ -23,6 +23,7 @@ const args = JSON.stringify({
 // The same definition as the API stores it: ids, a nameless first step, edges
 // by id, agent ids.
 const stored: Workflow = {
+  revision: 'v1', set_revision: 's1',
   id: 'wf1', name: 'build', description: 'Implement a feature end to end',
   steps: [
     { id: 's1', name: '', agent_config_id: 'a-plan', prompt: 'Write a plan.' },

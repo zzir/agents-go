@@ -4,7 +4,7 @@ import type { Hub } from '@/lib/route';
 export type DraftPick = { kind: 'agent' | 'workspace'; id: string };
 export type Command =
   | DraftPick
-  | { kind: 'workflow'; id: string }
+  | { kind: 'workflow'; id: string; revision: string }
   | { kind: 'session'; id: string }
   | { kind: 'page'; id: Hub }
   | { kind: 'action'; id: 'new' | 'help' | 'settings' }

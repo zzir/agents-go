@@ -1201,6 +1201,9 @@ components:
         id:
           type: string
         kind:
+          enum:
+            - cron
+            - webhook
           type: string
         last_error:
           type: string
@@ -1213,6 +1216,8 @@ components:
           description: |-
             NextFireAt is when an enabled cron trigger next fires, in the server's
             zone (ServerInfo.Timezone); absent for webhooks and disabled triggers.
+          type: string
+        revision:
           type: string
         schedule:
           description: |-
@@ -1234,11 +1239,22 @@ components:
           description: |-
             Target says what a fire starts; WorkflowID or AgentConfigID names it, the
             other stays empty.
+          enum:
+            - agent
+            - workflow
           type: string
         updated_at:
           type: string
         workflow_id:
           type: string
+      required:
+        - id
+        - revision
+        - target
+        - kind
+        - session_id
+        - enabled
+        - brief
       type: object
     handler.UserLabel:
       properties:
@@ -1255,6 +1271,28 @@ components:
           type: boolean
         role:
           type: string
+      type: object
+    handler.WorkflowInput:
+      additionalProperties: false
+      properties:
+        budget:
+          $ref: '#/components/schemas/store.WorkflowBudget'
+        description:
+          pattern: \S
+          type: string
+        name:
+          pattern: \S
+          type: string
+        steps:
+          items:
+            $ref: '#/components/schemas/store.WorkflowStep'
+          minItems: 1
+          type: array
+          uniqueItems: false
+      required:
+        - name
+        - description
+        - steps
       type: object
     handler.approvalResultResp:
       properties:
@@ -2101,6 +2139,7 @@ components:
           type: boolean
       type: object
     handler.triggerReq:
+      additionalProperties: false
       properties:
         agent_config_id:
           type: string
@@ -2109,15 +2148,26 @@ components:
         enabled:
           type: boolean
         kind:
+          enum:
+            - cron
+            - webhook
           type: string
         schedule:
           type: string
         session_id:
           type: string
         target:
+          enum:
+            - agent
+            - workflow
           type: string
         workflow_id:
           type: string
+      required:
+        - target
+        - kind
+        - session_id
+        - enabled
       type: object
     handler.waitedRunResp:
       properties:
@@ -2134,16 +2184,14 @@ components:
         - session_id
         - status
       type: object
-    handler.workflowInput:
+    handler.workflowCreate:
       additionalProperties: false
       properties:
         budget:
           $ref: '#/components/schemas/store.WorkflowBudget'
         description:
-          pattern: \S
           type: string
         name:
-          pattern: \S
           type: string
         scope:
           type: string
@@ -11134,21 +11182,45 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -11208,6 +11280,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -11236,12 +11314,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -11261,6 +11351,12 @@ paths:
         - description: Trigger ID
           in: path
           name: id
+          required: true
+          schema:
+            type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
             type: string
@@ -11291,6 +11387,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -11302,7 +11404,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Conflict
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -11325,6 +11427,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "200":
           content:
@@ -11344,12 +11452,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -11808,7 +11928,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/handler.workflowInput'
+              $ref: '#/components/schemas/handler.workflowCreate'
               description: Workflow
               summary: workflow
         description: Workflow
@@ -11860,21 +11980,51 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
+        - description: Reviewed dependency set
+          in: header
+          name: Expected-Set-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -11935,11 +12085,17 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/handler.workflowInput'
+              $ref: '#/components/schemas/handler.WorkflowInput'
               description: Workflow
               summary: workflow
         description: Workflow
@@ -11963,6 +12119,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -11974,7 +12136,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: duplicate name
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -11993,6 +12155,12 @@ paths:
         - description: Workflow ID
           in: path
           name: id
+          required: true
+          schema:
+            type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
             type: string
@@ -12020,12 +12188,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: name collision in the target owner's namespace
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -12045,6 +12225,12 @@ paths:
         - description: Workflow ID
           in: path
           name: id
+          required: true
+          schema:
+            type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
             type: string
@@ -12076,6 +12262,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -12087,7 +12279,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Conflict
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -12115,6 +12307,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -12139,12 +12337,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: name collision in the target scope
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:

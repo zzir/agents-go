@@ -1,5 +1,7 @@
+import type { HandlerRunWorkflowReq, HandlerTriggerReq, HandlerWorkflowInput } from '@/generated/api/types.gen';
+import type { WorkflowFormData } from '@/features/workflows/WorkflowForm';
 import * as sdk from '@/generated/api/sdk.gen';
-import { BASE, call, identity, rawFetch, setToken, clearToken } from './api/transport';
+import { BASE, call, cascade, reviewed, type Review, identity, rawFetch, setToken, clearToken } from './api/transport';
 export { TOKEN_KEY, clearToken, getToken, setToken, tokenChanged } from './api/transport';
 import type {
   BridgeDecisionSample,
@@ -29,7 +31,6 @@ import type {
   HandlerSessionView,
   HandlerSettingView,
   HandlerSkillDraft,
-  HandlerTriggerView,
   HandlerWorkspaceDetail,
   ProtocolAuthConfig,
   ProtocolAuthSession,
@@ -52,7 +53,6 @@ import type {
   StoreSkill,
   StoreTask,
   StoreUser,
-  StoreWorkflow,
   StoreWorkspace,
 } from '@/lib/api/types';
 import type { InjectQueue } from '@/lib/protocol';
@@ -175,6 +175,18 @@ async function memoryFiles(scope: MemoryScopeRef) {
     if (!page.next) return { files, can_write: !!page.can_write, can_delete: !!page.can_delete };
     params.set('after', page.next);
   }
+}
+
+function workflowBody({ name, description, steps, budget }: WorkflowFormData): HandlerWorkflowInput {
+  return { name, description, steps: steps.map(({ gate, ...step }) => ({ ...step, gate: gate ?? undefined })), budget };
+}
+
+function triggerBody(t: HandlerTriggerReq): HandlerTriggerReq {
+  return {
+    target: t.target, session_id: t.session_id, brief: t.brief, kind: t.kind, enabled: t.enabled,
+    ...(t.target === 'agent' ? { agent_config_id: t.agent_config_id } : { workflow_id: t.workflow_id }),
+    ...(t.kind === 'cron' && { schedule: t.schedule }),
+  };
 }
 
 export const api = {
@@ -458,21 +470,37 @@ export const api = {
     },
   },
   workflows: {
-    ...crud<StoreWorkflow>('/workflows'),
-    setScope: setScope('/workflows'),
-    setOwner: setOwner('/workflows'),
-    // A person's own run of a workflow: the brief, for the session the result
-    // comes back to; workspace_id binds a still-unbound session first — invariant 27.
-    run: (id: string | number, body: { session_id: string; input: string; workspace_id?: string }) =>
-      request(`/workflows/${id}/runs`, { method: 'POST', body: JSON.stringify(body) }),
+    list: () => call(o => sdk.listWorkflows(o)),
+    get: (id: string) => call(o => sdk.getWorkflow({ ...o, path: { id } })),
+    create: (data: WorkflowFormData) => call(o => sdk.createWorkflow({ ...o, body: workflowBody(data) })),
+    update: (id: string | number, data: WorkflowFormData, row?: Review) => call(o => sdk.replaceWorkflow({
+      ...o, path: { id: String(id) }, headers: reviewed(row), body: workflowBody(data),
+    })),
+    delete: (id: string | number, row?: Review) => call(o => sdk.deleteWorkflow({
+      ...o, path: { id: String(id) }, headers: cascade(row),
+    })).then(() => null),
+    setScope: (id: string | number, scope: 'global' | 'private', row?: Review) => call(o => sdk.setWorkflowScope({
+      ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
+    })).then(() => null),
+    setOwner: (id: string, user_id: string, row?: Review) => call(o => sdk.setWorkflowOwner({
+      ...o, path: { id }, body: { user_id }, headers: reviewed(row),
+    })).then(() => null),
+    run: (id: string, body: HandlerRunWorkflowReq, row?: Review) =>
+      call(o => sdk.runWorkflow({ ...o, path: { id }, body, headers: reviewed(row) })),
   },
-  // Triggers start a workflow without a conversation asking: on a cron
-  // schedule, or on a signed webhook call. fire runs one by hand.
   triggers: {
-    ...crud<HandlerTriggerView>('/triggers'),
-    listFor: (workflowId: string) => request(`/triggers?workflow_id=${encodeURIComponent(workflowId)}`),
-    fire: (id: string | number, payload = '') => request(`/triggers/${id}/fire`, { method: 'POST', body: JSON.stringify({ payload }) }),
-    rotateSecret: (id: string | number) => request(`/triggers/${id}/rotate-secret`, { method: 'POST' }),
+    list: () => call(o => sdk.listTriggers(o)),
+    get: (id: string) => call(o => sdk.getTrigger({ ...o, path: { id } })),
+    listFor: (workflow_id: string) => call(o => sdk.listTriggers({ ...o, query: { workflow_id } })),
+    create: (body: HandlerTriggerReq) => call(o => sdk.createTrigger({ ...o, body: triggerBody(body) })),
+    update: (id: string, data: HandlerTriggerReq & Review) => call(o => sdk.replaceTrigger({
+      ...o, path: { id }, body: triggerBody(data), headers: reviewed(data),
+    })),
+    delete: (id: string, row: Review) => call(o => sdk.deleteTrigger({ ...o, path: { id }, headers: reviewed(row) })),
+    fire: (id: string, row: Review, payload = '') => call(o => sdk.fireTrigger({
+      ...o, path: { id }, headers: reviewed(row), body: { payload },
+    })),
+    rotateSecret: (id: string, row: Review) => call(o => sdk.rotateTriggerSecret({ ...o, path: { id }, headers: reviewed(row) })),
   },
   providerTypes: {
     list: () => request('/provider-types'),

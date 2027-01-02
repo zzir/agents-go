@@ -52,7 +52,7 @@ export function useResults(userId: string, settings: DialogTab[], _admin: boolea
     if (a.id && a.name) items.push({ kind: 'agent', id: a.id, name: a.name, detail: a.model, type: 'Agent' });
   }
   for (const w of workflows.data || []) {
-    if (w.id && w.name) items.push({ kind: 'workflow', id: w.id, name: w.name, detail: w.description, type: 'Workflow' });
+    if (w.id && w.name) items.push({ kind: 'workflow', revision: w.revision, id: w.id, name: w.name, detail: w.description, type: 'Workflow' });
   }
   for (const { workspace, sandboxName } of composerWorkspaceRows(workspaces.data, sandboxes.data)) {
     items.push({ kind: 'workspace', id: workspace.id, name: workspace.name, detail: sandboxName, type: 'Workspace' });

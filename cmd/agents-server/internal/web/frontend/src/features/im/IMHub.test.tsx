@@ -132,7 +132,9 @@ let channelPost = false;
 let onceReason: string | undefined;
 const runId = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const requests: { path: string; method?: string; body?: Record<string, unknown> }[] = [];
-const fetchMock = async (url: string, opts: RequestInit) => {
+const fetchMock = async (request: string | Request, opts: RequestInit = {}) => {
+  const url = typeof request === 'string' ? request : new URL(request.url).pathname + new URL(request.url).search;
+  if (request instanceof Request) opts = { method: request.method === 'GET' ? undefined : request.method, body: await request.text() };
   const path = url.slice('/api/v1'.length);
   requests.push({ path, method: opts.method, body: opts.body ? JSON.parse(String(opts.body)) : undefined });
   const body = requests[requests.length - 1]?.body;

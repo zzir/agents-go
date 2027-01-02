@@ -32,7 +32,7 @@ vi.mock('@/features/chat/TracePanel', () => ({ TraceDetail: () => <div>Waterfall
 vi.mock('@/features/chat/RejectButton', () => ({ RejectButton: () => null }));
 vi.mock('@/lib/markdown', () => ({ useHighlightedCode: () => '', useAsyncMarkdown: (text: string) => text }));
 vi.mock('@/lib/toast', () => ({ toast: { success: () => {}, error: () => {} } }));
-vi.mock('@/lib/api', () => ({ api: { sessions: { memoryKey }, workflows: { run } } }));
+vi.mock('@/lib/api', () => ({ api: { sessions: { memoryKey }, workflows: { run, get: async () => ({ revision: 'v1' }) } } }));
 import { ChatSessionProvider, deriveChatTasks, type ChatActions, type ChatSessionState } from '@/features/chat/ChatSessionContext';
 import { BackgroundDetailPanel, BackgroundListPanel, BackgroundMissingPanel } from '@/features/chat/BackgroundPanel';
 import type { BackgroundItem } from '@/lib/background';
@@ -284,7 +284,7 @@ describe('Task detail views', () => {
     expect(run).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(controls.querySelector('button[aria-label="More workflow actions"]'));
     await act(async () => again.click());
-    expect(run).toHaveBeenCalledExactlyOnceWith('build', { session_id: 'parent', input: 'publish docs' });
+    expect(run).toHaveBeenCalledExactlyOnceWith('build', { session_id: 'parent', input: 'publish docs' }, { revision: 'v1' });
     expect(retryTask).toHaveBeenCalledOnce();
     m.unmount();
   });

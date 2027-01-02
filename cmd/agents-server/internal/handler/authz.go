@@ -251,6 +251,9 @@ func deleteOwned[T any](c *gin.Context, s *store.CrudStore[T], scopeOf func(*T) 
 	if err != nil {
 		return err
 	}
+	if err := reviewScoped(c, row, true); err != nil {
+		return err
+	}
 	_, owner := scopeOf(row)
 	if err := del(c.Request.Context(), c.Param("id"), owner); err != nil {
 		return err // moved since the check -> 409
@@ -309,6 +312,10 @@ func setScope[T any](c *gin.Context, s *store.CrudStore[T], kind string, scopeOf
 	if err := scopeChangeAllowed(c, scope, cur, owner); err != nil {
 		return err
 	}
+	if err := reviewScoped(c, row, false); err != nil {
+		return err
+	}
+	ctx = c.Request.Context()
 	if err := sameScope(kind, cur, scope); err != nil {
 		return err
 	}

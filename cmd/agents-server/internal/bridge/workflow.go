@@ -53,6 +53,9 @@ func (r *Runner) startSessionWorkflow(ctx context.Context, sess *store.Session, 
 			return nil, err
 		}
 	}
+	if err := wf.CheckReviewed(ctx); err != nil {
+		return nil, err
+	}
 	if len(wf.Steps) == 0 {
 		return nil, fmt.Errorf("%w: %q has no steps", ErrWorkflowUnavailable, wf.Name)
 	}

@@ -12,7 +12,7 @@ import (
 func TestClosedObject(t *testing.T) {
 	for _, raw := range []string{`null`, `[]`, `{} {}`, `{"name":"one","name":"two"}`, `{"name":null}`, `{"name":"n","id":"server"}`, `{"name":"n","steps":[{"id":"a","\u0069d":"b"}]}`, `{"name":"n","steps":[{"unexpected":0}]}`} {
 		c := &gin.Context{Request: httptest.NewRequest(http.MethodPost, "/", strings.NewReader(raw))}
-		if err := decodeObject(c, &workflowInput{}, "name"); err == nil {
+		if err := decodeObject(c, &WorkflowInput{}, "name"); err == nil {
 			t.Errorf("accepted %s", raw)
 		}
 	}

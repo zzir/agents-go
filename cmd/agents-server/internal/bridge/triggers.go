@@ -358,6 +358,9 @@ func (s *TriggerScheduler) Fire(ctx context.Context, triggerID, payload string) 
 	if err != nil {
 		return nil, err
 	}
+	if err := t.CheckReviewed(ctx); err != nil {
+		return nil, err
+	}
 	fired, err := s.start(ctx, t, briefWith(t, FireManual, payload))
 	s.record(ctx, t, fired, err, false)
 	return fired, err

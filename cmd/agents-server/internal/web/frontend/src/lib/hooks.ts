@@ -329,8 +329,8 @@ type CrudId = string | number;
 interface CrudResource<F> {
   list: () => Promise<unknown>;
   create: (data: F) => Promise<unknown>;
-  update: (id: CrudId, data: F) => Promise<unknown>;
-  delete: (id: CrudId) => Promise<unknown>;
+  update: (id: CrudId, data: F, review?: { id: CrudId; revision?: string; set_revision?: string }) => Promise<unknown>;
+  delete: (id: CrudId, review?: { id: CrudId; revision?: string; set_revision?: string }) => Promise<unknown>;
 }
 
 interface UseCrudResult<T, F> {
@@ -376,8 +376,10 @@ export function useCrud<T extends { id: CrudId }, F = Partial<T>>(
     setSaving(true);
     try {
       let created: unknown;
-      if (editing) await resource.update(editing.id, form);
-      else created = await resource.create(form);
+      if (editing) {
+        if ('revision' in editing) await resource.update(editing.id, form, editing);
+        else await resource.update(editing.id, form);
+      } else created = await resource.create(form);
       setAdding(false);
       setEditing(null);
       await reload();
@@ -385,33 +387,36 @@ export function useCrud<T extends { id: CrudId }, F = Partial<T>>(
       return true;
     } catch (e) {
       toast.error((e as Error).message);
-      // A 409 on an EDIT means the row changed under the form: close the editor
-      // and reload, so the next Edit starts from current data. An add's 409
-      // keeps the form.
-      if (editing && (e as { status?: number }).status === 409) {
-        setEditing(null);
-        await reload();
-      }
+      const { status, code } = e as { status?: number; code?: string };
+      if (status === 401 || status === 403 || status === 404) cancel();
+      if (editing && code === 'revision_conflict') await reload();
       return false;
     } finally {
       savingRef.current = false;
       setSaving(false);
     }
-  }, [editing, resource, reload]);
+  }, [editing, resource, reload, cancel]);
 
   // Every delete confirms here — invariant 41. Returns whether the row was deleted.
+  const deleting = useRef(false);
   const remove = useCallback(async (id: CrudId, label?: string) => {
-    const ok = await confirmDialog(deletePrompt('Delete this item?', label, 'This action cannot be undone.'));
-    if (!ok) return false;
+    if (deleting.current) return false;
+    deleting.current = true;
+    const row = editing?.id === id ? editing : data?.find(item => item.id === id);
     try {
-      await resource.delete(id);
+      const ok = await confirmDialog(deletePrompt('Delete this item?', label, 'This action cannot be undone.'));
+      if (!ok) return false;
+      if (row && 'revision' in row) await resource.delete(id, row);
+      else await resource.delete(id);
       await reload();
       return true;
     } catch (e) {
       toast.error((e as Error).message);
       return false;
+    } finally {
+      deleting.current = false;
     }
-  }, [confirmDialog, resource, reload]);
+  }, [confirmDialog, resource, reload, editing, data]);
 
   return { items: data ?? [], loading, error, reload, adding, editing, saving, startAdd, startEdit, cancel, save, remove };
 }

@@ -146,7 +146,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const adminTabs = isAdmin ? (authMode === 'token' ? ADMIN_TABS.filter(t => t.key !== 'members') : ADMIN_TABS) : undefined;
   const { view, setView } = useCommands();
   const [pendingPick, setPendingPick] = useState<DraftPick | null>(null);
-  const [runTarget, setRunTarget] = useState<{ id: string; name: string } | null>(null);
+  const [runTarget, setRunTarget] = useState<{ id: string; name: string; revision: string } | null>(null);
   const [panelSearch, setPanelSearch] = useState<{ tab: string; name: string }>();
   const [initialRoute] = useState(readHash);
   const [activeSession, setActiveSession] = useState(initialRoute.sessionId);

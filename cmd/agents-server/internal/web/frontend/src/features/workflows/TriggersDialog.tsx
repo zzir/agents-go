@@ -34,6 +34,7 @@ import './triggers.css';
 // webhook call) into the session it names, with a brief written in advance; its
 // target is a workflow execution or an agent turn run as a message of the session.
 export interface Trigger {
+  revision: string;
   id: string;
   target: 'workflow' | 'agent';
   workflow_id?: string;
@@ -116,7 +117,10 @@ export function useTriggerActions(reload: () => void, sessionName: (id: string) 
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
   const [minted, setMinted] = useState<Trigger | null>(null);
   const [editing, setEditing] = useState<Trigger | 'new' | null>(null);
+  const pending = useRef(new Set<string>());
   const run = async (what: string, fn: () => Promise<unknown>, done?: string) => {
+    if (pending.current.has(what)) return;
+    pending.current.add(what);
     setBusy(prev => new Set(prev).add(what));
     try {
       await fn();
@@ -125,6 +129,7 @@ export function useTriggerActions(reload: () => void, sessionName: (id: string) 
     } catch (e) {
       toast.error((e as Error).message || 'Request failed');
     } finally {
+      pending.current.delete(what);
       setBusy(prev => { const next = new Set(prev); next.delete(what); return next; });
     }
   };
@@ -141,18 +146,18 @@ export function useTriggerActions(reload: () => void, sessionName: (id: string) 
     },
     toggle: (t: Trigger) => run(t.id, () => api.triggers.update(t.id, { ...t, enabled: !t.enabled })),
     fire: (t: Trigger) => run(t.id, async () => {
-      const fired = await api.triggers.fire(t.id) as { task_id?: string; run_id?: string };
+      const fired = await api.triggers.fire(t.id, t);
       const what = fired.task_id ? `task ${fired.task_id.slice(0, 8)}` : `run ${(fired.run_id || '').slice(0, 8)}`;
       toast.success(`Fired — ${what} started in "${sessionName(t.session_id)}"`);
     }),
-    rotate: (t: Trigger) => run(t.id, async () => { setMinted(await api.triggers.rotateSecret(t.id) as Trigger); }, 'Secret rotated — the old one no longer works'),
+    rotate: (t: Trigger) => run(t.id, async () => { setMinted(await api.triggers.rotateSecret(t.id, t)); }, 'Secret rotated — the old one no longer works'),
     remove: async (t: Trigger) => {
       if (!await confirm({
         title: 'Delete trigger?',
         content: 'It stops firing at once. Work it already started keeps running.',
         confirmButtonContent: 'Delete', confirmButtonType: 'danger',
       })) return;
-      run(t.id, () => api.triggers.delete(t.id), 'Trigger deleted');
+      run(t.id, () => api.triggers.delete(t.id, t), 'Trigger deleted');
     },
   };
 }
@@ -296,9 +301,10 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
     : !agent && !form.workflow_id ? 'Choose a workflow'
     : !form.session_id ? 'Choose a session'
     : form.kind === 'cron' && !form.schedule.trim() ? 'Enter a schedule' : undefined;
-  // "New session" is made here, on Save, named after what the trigger starts;
-  // a refused trigger takes it back (invariant 69).
+  const saving = useRef(false);
   const save = async () => {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     const newSession = () => api.sessions.create({
       name: sessionTitle(agent ? nameOf(agents, form.agent_config_id) : nameOf(workflows, form.workflow_id), form.brief),
@@ -309,13 +315,14 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
         const fields = { ...triggerValues(form), session_id: sessionId };
         return (initial
           ? api.triggers.update(initial.id, { ...initial, ...fields })
-          : api.triggers.create({ ...fields, enabled: true })) as Promise<Trigger>;
+          : api.triggers.create({ ...fields, enabled: true }));
       });
       onSaved(saved, !initial);
       toast.success(initial ? 'Trigger saved' : 'Trigger added');
     } catch (e) {
       toast.error((e as Error).message || (initial ? 'Could not save the trigger' : 'Could not add the trigger'));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -382,7 +389,7 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
 // Reuse the Triggers view's rows and form for one workflow.
 export function TriggersDialog({ workflowId, workflowName, sessionId, onClose }:
   { workflowId: string; workflowName: string; sessionId: string | null; onClose: () => void }) {
-  const { data: triggers, loading, error, reload } = useApi<Trigger[]>(() => api.triggers.listFor(workflowId) as Promise<Trigger[]>, [workflowId]);
+  const { data: triggers, loading, error, reload } = useApi<Trigger[]>(() => api.triggers.listFor(workflowId), [workflowId]);
   const { data: sessions } = useApi<Named[]>(() => api.sessions.list() as Promise<Named[]>, [], 'sessions');
   const { data: server } = useServerInfo();
   const sessionName = (id: string) => nameOf(sessions, id);

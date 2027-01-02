@@ -75,6 +75,18 @@ async function checked(res: Response, auth: ReturnType<typeof identity>, profile
   throw new ApiError(message, res.status, error?.code);
 }
 
+export interface Review { revision?: string; set_revision?: string }
+
+export function reviewed(row?: Review) {
+  if (!row?.revision) throw new Error('Refresh and review the current record.');
+  return { 'Expected-Revision': row.revision };
+}
+
+export function cascade(row?: Review) {
+  if (!row?.set_revision) throw new Error('Refresh and review related records.');
+  return { ...reviewed(row), 'Expected-Set-Revision': row.set_revision };
+}
+
 interface Call { client: Client; throwOnError: true }
 
 // Each invocation owns its credentials, abort signal and response. A 204
