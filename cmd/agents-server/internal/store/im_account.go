@@ -18,6 +18,10 @@ type IMStore struct{ db bun.IDB }
 // ErrIMConflict refuses a stale configuration or state transition.
 var ErrIMConflict = errors.New("IM state changed. Refresh before retrying")
 
+// Preserve the scheduler's general conflict check while classifying a
+// failed REST precondition separately from an invalid lifecycle transition.
+var errIMRevision = fmt.Errorf("%w: %w", ErrIMConflict, ErrRevisionConflict)
+
 // ErrIMAccess is a missing or revoked installation grant.
 var ErrIMAccess = errors.New("IM access unavailable")
 
@@ -304,7 +308,7 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 	if !IsID(a.ID) || !IsID(a.DefinitionID) {
 		return ErrIMAccess
 	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		prev, err := lockConnection(ctx, tx, a.ID, a.OwnerID, a.Version)
 		if err != nil {
 			return err
@@ -365,12 +369,21 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 
 // Disable invalidates pending work on an internal stop.
 func (s *IMStore) Disable(ctx context.Context, id string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error { return disableConnection(ctx, tx, id) })
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		var a IMAccount
+		if err := lockRow(ctx, tx, &a, "id=?", id); err != nil {
+			return err
+		}
+		if err := checkReview(ctx, id, int64(a.Version), ""); err != nil {
+			return err
+		}
+		return disableConnection(ctx, tx, id)
+	})
 }
 
 // DisableVersion stops a stale installation without touching a concurrent reconfiguration.
 func (s *IMStore) DisableVersion(ctx context.Context, id string, version int) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var a IMAccount
 		err := lockRow(ctx, tx, &a, "id=?", id)
 		if errors.Is(err, ErrNotFound) {

@@ -20,7 +20,7 @@ export interface AttachmentConfig {
 // reads as disabled.
 let configPromise: Promise<AttachmentConfig> | null = null;
 export function fetchAttachmentConfig(): Promise<AttachmentConfig> {
-  configPromise ??= (api.attachments.config() as Promise<AttachmentConfig>).catch(() => {
+  configPromise ??= (api.attachments.config()).catch(() => {
     configPromise = null;
     return { enabled: false, max_bytes: 0, max_count: 0, downscale_px: 0 };
   });
@@ -82,5 +82,5 @@ export async function uploadAttachment(file: File, cfg: AttachmentConfig): Promi
   if (cfg.max_bytes && blob.size > cfg.max_bytes) {
     throw new Error('image is too large even after downscaling');
   }
-  return api.attachments.upload(blob, file.name) as Promise<AttachmentMeta>;
+  return api.attachments.upload(blob, file.name);
 }

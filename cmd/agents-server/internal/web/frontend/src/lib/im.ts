@@ -1,4 +1,4 @@
-import type { ApiSchemas } from './api';
+import type { HandlerImHistory, HandlerImSessionSource, HandlerSettingView, StoreImPlace, StoreImRun } from '@/lib/api/types';
 import type { InjectQueue } from './protocol';
 
 export const IM_FORK = {
@@ -9,11 +9,11 @@ export const IM_FORK = {
 export const IM_DELETE = 'Resolve any pending work and deliveries first. This removes local messages, session memory, traces and delivery records. Slack messages, chat memory and IM agent memory remain. Pending card edits will still sync. A new request in the Slack thread will start a fresh conversation.';
 
 export type IMTarget = { runId: string; intent: 'local' | 'slack' };
-export type IMRun = ApiSchemas['store.IMRun'];
-export type IMHistory = ApiSchemas['handler.IMHistory'];
-export type IMSessionSource = ApiSchemas['handler.imSessionSource'];
+export type IMRun = StoreImRun;
+export type IMHistory = HandlerImHistory;
+export type IMSessionSource = HandlerImSessionSource;
 
-export function imPaused(settings: ApiSchemas['handler.SettingView'][] | null) {
+export function imPaused(settings: HandlerSettingView[] | null) {
   const value = settings?.find(s => s.key === 'im_pause_proactive')?.value;
   return /^(1|t|true)$/i.test(value?.trim() || '');
 }
@@ -23,7 +23,7 @@ export function imSessionSource(source: IMSessionSource): string {
   return [source.agent, 'Slack', place, source.scheduled && 'Scheduled'].filter(Boolean).join(' · ');
 }
 
-export function slackPlace(p?: ApiSchemas['store.IMPlace']): string {
+export function slackPlace(p?: StoreImPlace): string {
   if (!p) return '';
   if (p.dm) return 'DM with ' + (p.name || p.user_id || p.channel_id);
   return p.name ? '#' + p.name.replace(/^#/, '') : p.channel_id || '';

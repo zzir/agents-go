@@ -54,9 +54,29 @@ type IMScheduleView struct {
 	NextFireAt *time.Time `json:"next_fire_at,omitempty"`
 }
 
+type imScheduleInput struct {
+	AccountID     string     `json:"account_id"`
+	Name          string     `json:"name"`
+	Schedule      string     `json:"schedule"`
+	Brief         string     `json:"brief"`
+	ChannelID     string     `json:"channel_id"`
+	UserID        string     `json:"user_id"`
+	DM            bool       `json:"dm"`
+	Silent        bool       `json:"silent"`
+	AllowRelay    bool       `json:"allow_relay"`
+	Enabled       bool       `json:"enabled"`
+	Deadline      *time.Time `json:"deadline,omitempty"`
+	PostToChannel bool       `json:"post_to_channel,omitempty"`
+	FixedMessage  bool       `json:"fixed_message,omitempty"`
+	RunAt         *time.Time `json:"run_at,omitempty"`
+	TimeZone      string     `json:"time_zone,omitempty"`
+	SessionID     string     `json:"session_id,omitempty"`
+	SessionGen    string     `json:"session_gen,omitempty"`
+	RequestID     string     `json:"request_id,omitempty"`
+}
+
 // IMScheduleFire identifies a single deliberate manual run across retries.
 type IMScheduleFire struct {
-	Version   int    `json:"version"`
 	RequestID string `json:"request_id"`
 }
 
@@ -73,6 +93,7 @@ func (h *IMScheduleHandler) owned(c *gin.Context) (*store.IMSchedule, error) {
 }
 
 func (h *IMScheduleHandler) view(t *store.IMSchedule) IMScheduleView {
+	t.Revision = store.Revision{ID: t.ID, Counter: int64(t.Version)}.String()
 	return IMScheduleView{IMSchedule: t, NextFireAt: h.clock.NextIMFires([]store.IMSchedule{*t})[0]}
 }
 
@@ -84,6 +105,7 @@ func (h *IMScheduleHandler) view(t *store.IMSchedule) IMScheduleView {
 //	@Success	200	{array}		IMScheduleView
 //	@Failure	403	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listImSchedules
 //	@Router		/triggers/im [get]
 func (h *IMScheduleHandler) List(c *gin.Context) error {
 	u, ok := server.CurrentUser(c)
@@ -112,6 +134,7 @@ func (h *IMScheduleHandler) List(c *gin.Context) error {
 //	@Success	200		{object}	IMScheduleView
 //	@Failure	403,404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getImSchedule
 //	@Router		/triggers/im/{id} [get]
 func (h *IMScheduleHandler) Get(c *gin.Context) error {
 	t, err := h.owned(c)
@@ -128,10 +151,11 @@ func (h *IMScheduleHandler) Get(c *gin.Context) error {
 //	@Tags		im
 //	@Accept		json
 //	@Produce	json
-//	@Param		schedule			body		IMScheduleView	true	"Cron and channel or member ID, or run_at, time_zone, session_id, session_gen and request_id for a one-time follow-up"
+//	@Param		schedule			body		imScheduleInput	true	"Cron and channel or member ID, or run_at, time_zone, session_id, session_gen and request_id for a one-time follow-up"
 //	@Success	201					{object}	IMScheduleView
 //	@Failure	400,403,404,409,503	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			createImSchedule
 //	@Router		/triggers/im [post]
 func (h *IMScheduleHandler) Create(c *gin.Context) error { return h.save(c, nil) }
 
@@ -142,10 +166,14 @@ func (h *IMScheduleHandler) Create(c *gin.Context) error { return h.save(c, nil)
 //	@Accept		json
 //	@Produce	json
 //	@Param		id					path		string			true	"Schedule ID"
-//	@Param		schedule			body		IMScheduleView	true	"Schedule and current version"
+//	@Param		schedule			body		imScheduleInput	true	"Editable schedule fields"
 //	@Success	200					{object}	IMScheduleView
 //	@Failure	400,403,404,409,503	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			replaceImSchedule
 //	@Router		/triggers/im/{id} [put]
 func (h *IMScheduleHandler) Update(c *gin.Context) error {
 	t, err := h.owned(c)
@@ -156,8 +184,13 @@ func (h *IMScheduleHandler) Update(c *gin.Context) error {
 }
 
 func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
-	var req IMScheduleView
-	if !decodeIMSettings(c, &req) || req.IMSchedule == nil {
+	if prev == nil {
+		if err := rejectCreateReview(c); err != nil {
+			return err
+		}
+	}
+	var req imScheduleInput
+	if decodeObject(c, &req, "name", "brief", "enabled", "account_id") != nil {
 		return badRequest("invalid schedule, run time or deadline")
 	}
 	u, ok := server.CurrentUser(c)
@@ -181,8 +214,8 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 		if t.AccountID != prev.AccountID {
 			return badRequest("account_id cannot change")
 		}
-		if req.Version != prev.Version {
-			return store.ErrIMConflict
+		if err := requireReview(c, prev.ID, int64(prev.Version), ""); err != nil {
+			return err
 		}
 		if (req.RunAt == nil) != (prev.RunAt == nil) {
 			return badRequest("schedule type cannot change")
@@ -197,7 +230,7 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 	}
 	ctx := c.Request.Context()
 	if req.RunAt != nil {
-		replay, err := h.followup(ctx, t, req.IMSchedule, prev)
+		replay, err := h.followup(ctx, t, &req, prev)
 		if err != nil {
 			return err
 		}
@@ -206,7 +239,7 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 			return nil
 		}
 	} else {
-		if req.FixedMessage || req.PostToChannel || req.SessionID != "" || req.SessionGen != "" || req.ThreadTS != "" || req.TimeZone != "" || req.RequestID != "" {
+		if req.FixedMessage || req.PostToChannel || req.SessionID != "" || req.SessionGen != "" || req.TimeZone != "" || req.RequestID != "" {
 			return badRequest("a thread follow-up requires run_at")
 		}
 		if err := bridge.ValidateCronSchedule(t.Schedule); err != nil {
@@ -267,7 +300,7 @@ func (h *IMScheduleHandler) validateDestination(ctx context.Context, a *store.IM
 
 // followup accepts only the original session reference from the owner. The
 // destination is resolved here and checked again under lock by SaveSchedule.
-func (h *IMScheduleHandler) followup(ctx context.Context, t, req, prev *store.IMSchedule) (*store.IMSchedule, error) {
+func (h *IMScheduleHandler) followup(ctx context.Context, t *store.IMSchedule, req *imScheduleInput, prev *store.IMSchedule) (*store.IMSchedule, error) {
 	if req.PostToChannel != (prev != nil && prev.PostToChannel) {
 		return nil, badRequest("the original follow-up destination is fixed")
 	}
@@ -281,7 +314,7 @@ func (h *IMScheduleHandler) followup(ctx context.Context, t, req, prev *store.IM
 	if t.Schedule != "" || t.Deadline != nil || req.AllowRelay || !t.Enabled {
 		return nil, badRequest("a one-time follow-up must be enabled and cannot use cron, a deadline or relays")
 	}
-	if !store.IsID(req.SessionID) || req.SessionGen == "" || req.ChannelID != "" || req.UserID != "" || req.ThreadTS != "" || req.DM {
+	if !store.IsID(req.SessionID) || req.SessionGen == "" || req.ChannelID != "" || req.UserID != "" || req.DM {
 		return nil, badRequest("provide the original session_id and session_gen without a Slack destination")
 	}
 	at := req.RunAt.UTC()
@@ -338,23 +371,22 @@ func validateFollowupTime(at time.Time, zone string, now time.Time) error {
 //
 //	@Summary	Cancel a pending follow-up or remove a recurring Slack schedule
 //	@Tags		im
-//	@Param		id		path	string	true	"Schedule ID"
-//	@Param		version	query	int		true	"Current version"
+//	@Param		id	path	string	true	"Schedule ID"
 //	@Success	204
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			deleteImSchedule
 //	@Router		/triggers/im/{id} [delete]
 func (h *IMScheduleHandler) Delete(c *gin.Context) error {
 	t, err := h.owned(c)
 	if err != nil {
 		return err
 	}
-	version, err := queryInt(c, "version")
-	if err != nil {
+	if err := requireReview(c, t.ID, int64(t.Version), ""); err != nil {
 		return err
-	}
-	if version != t.Version {
-		return store.ErrIMConflict
 	}
 	ctx := c.Request.Context()
 	if err := h.st.DeleteSchedule(ctx, t); err != nil {
@@ -372,10 +404,14 @@ func (h *IMScheduleHandler) Delete(c *gin.Context) error {
 //	@Accept		json
 //	@Produce	json
 //	@Param		id				path		string			true	"Schedule ID"
-//	@Param		fire			body		IMScheduleFire	true	"Current version and request UUID"
+//	@Param		fire			body		IMScheduleFire	true	"Request UUID"
 //	@Success	200				{object}	store.IMScheduleRun
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			fireImSchedule
 //	@Router		/triggers/im/{id}/fire [post]
 func (h *IMScheduleHandler) Fire(c *gin.Context) error {
 	t, err := h.owned(c)
@@ -386,12 +422,16 @@ func (h *IMScheduleHandler) Fire(c *gin.Context) error {
 		return conflict("a one-time follow-up cannot be run manually")
 	}
 	var req IMScheduleFire
-	if err := c.ShouldBindJSON(&req); err != nil || !store.IsID(req.RequestID) {
+	if err := decodeObject(c, &req, "request_id"); err != nil || !store.IsID(req.RequestID) {
 		return badRequest("provide a request_id UUID")
 	}
 	// The clock checks this revision under lock after checking for a
 	// replay, so retries still work after a concurrent edit.
-	t.Version = req.Version
+	version, err := commandVersion(c, t.ID)
+	if err != nil {
+		return err
+	}
+	t.Version = version
 	run, err := h.clock.FireIM(c.Request.Context(), t, req.RequestID)
 	if err != nil {
 		return err
@@ -412,6 +452,7 @@ func (h *IMScheduleHandler) Fire(c *gin.Context) error {
 //	@Success	200			{array}		store.IMScheduleRun
 //	@Failure	400,403,404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listImScheduleRuns
 //	@Router		/triggers/im/{id}/runs [get]
 func (h *IMScheduleHandler) Runs(c *gin.Context) error {
 	t, err := h.owned(c)

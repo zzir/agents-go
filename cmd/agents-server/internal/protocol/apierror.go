@@ -20,13 +20,15 @@ func NewErrorResponse(code, message string) ErrorResponse {
 // APIError.Code values, the vocabulary of protocol.md "Errors"; disjoint from
 // the RunError codes in messages.go, which classify a run, not a request.
 const (
-	CodeValidation   = "validation"
-	CodeUnauthorized = "unauthorized"
-	CodeForbidden    = "forbidden"
-	CodeNotFound     = "not_found"
-	CodeConflict     = "conflict"
-	CodeUpstream     = "upstream"
-	CodeInternal     = "internal"
+	CodeValidation       = "validation"
+	CodeUnauthorized     = "unauthorized"
+	CodeForbidden        = "forbidden"
+	CodeNotFound         = "not_found"
+	CodeSyncPending      = "sync_pending"
+	CodeRevisionConflict = "revision_conflict"
+	CodeConflict         = "conflict"
+	CodeUpstream         = "upstream"
+	CodeInternal         = "internal"
 	// CodeUnavailable is a transient refusal (the server is shutting down):
 	// retry later.
 	CodeUnavailable = "unavailable"

@@ -19,11 +19,11 @@ const { answer, confirmSpy, deleteSpy, fileGet, fileList, report, context } = vi
   };
   return {
     answer, report, context: vi.fn(async (): Promise<unknown> => report),
-    fileGet: vi.fn(async () => ({ scope_kind: 'session', scope_id: 's1', key: 'notes', content: 'remember this', version: 'v1' })),
+    fileGet: vi.fn(async () => ({ scope_kind: 'session', scope_id: 's1', key: 'notes', content: 'remember this', revision: 'v1' })),
     fileList: vi.fn(async ({ scope_kind, scope_id }: MemoryScopeRef) => ({ can_delete: true, files: scope_kind === 'session' ? [
-      { id: 'm1', key: 'notes', bytes: 12, written_by: 'model', updated_at: 't1', version: 'v1' },
-      { id: 'm2', key: 'summary.md', bytes: 24, written_by: 'user', updated_at: 't2', version: 'v2' },
-    ] : [{ id: scope_id + '-file', key: 'MEMORY.md', bytes: 18, written_by: 'model', updated_at: 't1', version: 'v1' }] })),
+      { id: 'm1', key: 'notes', bytes: 12, written_by: 'model', updated_at: 't1', revision: 'v1' },
+      { id: 'm2', key: 'summary.md', bytes: 24, written_by: 'user', updated_at: 't2', revision: 'v2' },
+    ] : [{ id: scope_id + '-file', key: 'MEMORY.md', bytes: 18, written_by: 'model', updated_at: 't1', revision: 'v1' }] })),
     confirmSpy: vi.fn(async () => answer.value), deleteSpy: vi.fn(async () => null),
   };
 });
@@ -290,10 +290,10 @@ it('shows independent, read-only channel and connection files and loads each bod
   }
   expect(fileGet).not.toHaveBeenCalled();
   const open = (section: Element) => act(async () => section.querySelector<HTMLButtonElement>('button[aria-label="MEMORY.md"]')!.click());
-  fileGet.mockResolvedValueOnce({ scope_kind: 'chat', scope_id: 'place', key: 'MEMORY.md', version: 'v1', content: 'Team only' });
+  fileGet.mockResolvedValueOnce({ scope_kind: 'chat', scope_id: 'place', key: 'MEMORY.md', revision: 'v1', content: 'Team only' });
   await open(chat);
   expect(fileGet).toHaveBeenCalledWith('place-file');
-  fileGet.mockResolvedValueOnce({ scope_kind: 'im_agent', scope_id: 'connection', key: 'MEMORY.md', version: 'v1', content: 'Project fact' });
+  fileGet.mockResolvedValueOnce({ scope_kind: 'im_agent', scope_id: 'connection', key: 'MEMORY.md', revision: 'v1', content: 'Project fact' });
   await open(agent);
   expect(fileGet).toHaveBeenCalledWith('connection-file');
   expect(chat.querySelector('pre')?.textContent).toBe('Team only');
@@ -347,7 +347,7 @@ it('limits DMs to their chat and session and omits shared files for unbound or o
 it('does not show a reclassified file under its former IM agent or carry previews across connections', async () => {
   const { host, render, unmount } = await mount();
   await render('thread', false, false, channel);
-  fileGet.mockResolvedValueOnce({ scope_kind: 'chat', scope_id: 'archive', key: 'MEMORY.md', version: 'v1', content: 'Archived' });
+  fileGet.mockResolvedValueOnce({ scope_kind: 'chat', scope_id: 'archive', key: 'MEMORY.md', revision: 'v1', content: 'Archived' });
   await act(async () => host.querySelector<HTMLButtonElement>('section[aria-label="IM agent memory"] .memory-node')!.click());
   expect(host.textContent).not.toContain('Archived');
   expect(host.textContent).toContain('Refresh the file list');

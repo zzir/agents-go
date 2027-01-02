@@ -168,7 +168,7 @@ describe('Sandbox list', () => {
   });
 
   it('tracks each running test after menu selection and allows a retry on failure', async () => {
-    let finish!: (value: unknown) => void;
+    let finish!: (value: { ok: boolean }) => void;
     const test = vi.spyOn(api.sandboxes, 'test')
       .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
       .mockResolvedValueOnce({ ok: false, detail: 'unreachable' });
@@ -181,9 +181,9 @@ describe('Sandbox list', () => {
     expect(local.querySelector('[role="status"]')?.textContent).toBe('Testing Local…');
     expect(action(local).disabled).toBe(true);
     act(() => action(local).click());
-    expect(test).toHaveBeenCalledExactlyOnceWith('1');
+    expect(test).toHaveBeenCalledExactlyOnceWith('1', expect.objectContaining({ id: '1' }));
     await act(async () => action(build).click());
-    expect(test).toHaveBeenLastCalledWith('2');
+    expect(test).toHaveBeenLastCalledWith('2', expect.objectContaining({ id: '2' }));
     expect(error).toHaveBeenCalledWith('Sandbox "Build" failed: unreachable');
     expect(action(build).disabled).toBe(false);
     expect(action(local).disabled).toBe(true);

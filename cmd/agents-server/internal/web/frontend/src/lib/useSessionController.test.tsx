@@ -214,10 +214,10 @@ it('drops late confirmation of a local IM reply after leaving that conversation'
 });
 
 it('uses the same first-send path for a picked workflow without losing the brief', async () => {
-  const pick = { id: 'first', name: 'Review' };
+  const pick = { id: 'first', name: 'Review', revision: 'v1' };
   workflows.list.mockResolvedValue([pick, { id: 'second', name: 'Review docs' }]);
   await act(async () => { expect(await run.onSend('/workflow Review docs now', 'agent', 'w', [], pick)).toBe(true); });
-  expect(workflows.run).toHaveBeenCalledWith('first', { session_id: 'new', input: 'docs now', workspace_id: 'w' });
+  expect(workflows.run).toHaveBeenCalledWith('first', { session_id: 'new', input: 'docs now', workspace_id: 'w' }, expect.objectContaining({ revision: 'v1' }));
   expect(session.run.activeSession).toBe('new');
   expect(socket.reloadSession).toHaveBeenCalledWith('new');
   expect(socket.sendRun).not.toHaveBeenCalled();

@@ -64,7 +64,7 @@ export function useRunActions(session: ReturnType<typeof useSessionController>['
       return withSession(agent, workspaceId, async id => {
         if (token !== getToken()) return false;
         try {
-          await api.workflows.run(wf.id, { session_id: id, input: wf.brief, ...(workspaceId && { workspace_id: workspaceId }) });
+          await api.workflows.run(wf.id, { session_id: id, input: wf.brief, ...(workspaceId && { workspace_id: workspaceId }) }, wf);
           toast.success(`Started "${wf.name}" in the background — the result comes back here`);
           if (!bound && !workspaceId) toast.info('This session has no workspace — the workflow has no file or command tools');
           void reloadSession(id);

@@ -20,9 +20,10 @@ it('posts the exact pause and call ids and surfaces a stale decision as a confli
   const fetch = vi.fn().mockResolvedValue(new Response('{}', { status: 409 }));
   vi.stubGlobal('fetch', fetch);
   await expect(api.sessions.approveAll('s1', batch)).rejects.toMatchObject({ status: 409 });
-  expect(fetch).toHaveBeenCalledWith('/api/v1/sessions/s1/approvals/approve-all', expect.objectContaining({
-    method: 'POST', body: JSON.stringify(batch),
-  }));
+  const request: Request = fetch.mock.calls[0][0];
+  expect(new URL(request.url).pathname).toBe('/api/v1/sessions/s1/approvals/approve-all');
+  expect(request.method).toBe('POST');
+  expect(await request.json()).toEqual(batch);
 });
 
 it('only marks the selected calls and restores them after a failed request', () => {

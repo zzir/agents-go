@@ -30,7 +30,7 @@ func TestIMDefinitionSharing(t *testing.T) {
 	noMemory := agent("unavailable", store.ScopeGlobal, false)
 	const root = "/definitions"
 	const create = `{"name":" Review ","description":" Check documents ","agent_config_id":%q}`
-	const replace = `{"version":%d,"name":"Editor","description":"Edit documents","response_mode":"active","agent_config_id":%q}`
+	const replace = `{"name":"Editor","description":"Edit documents","response_mode":"active","agent_config_id":%q}`
 	body := fmt.Sprintf(create, private)
 	parse := func(raw string) store.IMDefinition {
 		t.Helper()
@@ -42,7 +42,7 @@ func TestIMDefinitionSharing(t *testing.T) {
 		return d
 	}
 	d := parse(imCall(t, owner, "POST", root, body, 201))
-	if d.Version != 1 || d.Scope != store.ScopePrivate || d.Name != "Review" || d.Description != "Check documents" || d.ResponseMode != "passive" {
+	if d.Revision != imRevision(d.ID, 1) || d.Scope != store.ScopePrivate || d.Name != "Review" || d.Description != "Check documents" || d.ResponseMode != "passive" {
 		t.Fatal("creation must normalize private behavior", d)
 	}
 	path := root + "/" + d.ID
@@ -54,51 +54,51 @@ func TestIMDefinitionSharing(t *testing.T) {
 		t.Fatal("private definition visible", got)
 	}
 	imCall(t, other, "GET", path, "", 404)
-	imCall(t, other, "PUT", path, fmt.Sprintf(replace, 1, shared), 404)
-	imCall(t, other, "DELETE", path+"?version=1", "", 404)
-	imCall(t, other, "PATCH", path+"/scope", `{"scope":"global","version":1}`, 404)
+	imCall(t, other, "PUT", path, fmt.Sprintf(replace, shared), 404, imRevision(d.ID, 1))
+	imCall(t, other, "DELETE", path, "", 404, imRevision(d.ID, 1))
+	imCall(t, other, "PATCH", path+"/scope", `{"scope":"global"}`, 404, imRevision(d.ID, 1))
 	imCall(t, admin, "GET", path, "", 200)
-	imCall(t, admin, "PUT", path, fmt.Sprintf(replace, 1, shared), 403)
-	imCall(t, owner, "PATCH", path+"/scope", `{"scope":"global","version":1}`, 403)
-	imCall(t, admin, "PATCH", path+"/scope", `{"scope":"global","version":1}`, 400)
-	up := parse(imCall(t, owner, "PUT", path, fmt.Sprintf(replace, 1, shared), 200))
-	if up.Name != "Editor" || up.Description != "Edit documents" || up.ResponseMode != "active" || up.AgentConfigID != shared || up.Version != 2 || !up.CreatedAt.Equal(d.CreatedAt) {
+	imCall(t, admin, "PUT", path, fmt.Sprintf(replace, shared), 403, imRevision(d.ID, 1))
+	imCall(t, owner, "PATCH", path+"/scope", `{"scope":"global"}`, 403, imRevision(d.ID, 1))
+	imCall(t, admin, "PATCH", path+"/scope", `{"scope":"global"}`, 400, imRevision(d.ID, 1))
+	up := parse(imCall(t, owner, "PUT", path, fmt.Sprintf(replace, shared), 200, imRevision(d.ID, 1)))
+	if up.Name != "Editor" || up.Description != "Edit documents" || up.ResponseMode != "active" || up.AgentConfigID != shared || up.Revision != imRevision(up.ID, 2) || !up.CreatedAt.Equal(d.CreatedAt) {
 		t.Fatal("unexpected update", up)
 	}
-	imCall(t, admin, "PATCH", path+"/scope", `{"scope":"global","version":1}`, 409)
-	pub := parse(imCall(t, admin, "PATCH", path+"/scope", `{"scope":"global","version":2}`, 200))
-	if pub.Version != 3 || pub.Scope != store.ScopeGlobal || pub.AgentConfigID != shared || pub.Name != up.Name {
+	imCall(t, admin, "PATCH", path+"/scope", `{"scope":"global"}`, 409, imRevision(d.ID, 1))
+	pub := parse(imCall(t, admin, "PATCH", path+"/scope", `{"scope":"global"}`, 200, imRevision(d.ID, 2)))
+	if pub.Revision != imRevision(pub.ID, 3) || pub.Scope != store.ScopeGlobal || pub.AgentConfigID != shared || pub.Name != up.Name {
 		t.Fatal("publish changed content", pub)
 	}
 	if got := imCall(t, other, "GET", root, "", 200); !strings.Contains(got, d.ID) {
 		t.Fatal("global definition missing", got)
 	}
 	imCall(t, other, "GET", path, "", 200)
-	imCall(t, other, "PUT", path, fmt.Sprintf(replace, 3, shared), 403)
-	imCall(t, other, "DELETE", path+"?version=3", "", 403)
-	imCall(t, other, "PATCH", path+"/scope", `{"scope":"private","version":3}`, 403)
-	imCall(t, owner, "PUT", path, fmt.Sprintf(replace, 3, private), 400)
-	imCall(t, admin, "PATCH", path+"/scope", `{"scope":"global","version":3}`, 409)
-	imCall(t, owner, "PUT", path, fmt.Sprintf(replace, 2, shared), 409)
-	imCall(t, admin, "PUT", path, fmt.Sprintf(replace, 3, shared), 200)
-	imCall(t, owner, "PUT", path, fmt.Sprintf(replace, 4, shared), 200)
+	imCall(t, other, "PUT", path, fmt.Sprintf(replace, shared), 403, imRevision(d.ID, 3))
+	imCall(t, other, "DELETE", path, "", 403, imRevision(d.ID, 3))
+	imCall(t, other, "PATCH", path+"/scope", `{"scope":"private"}`, 403, imRevision(d.ID, 3))
+	imCall(t, owner, "PUT", path, fmt.Sprintf(replace, private), 400, imRevision(d.ID, 3))
+	imCall(t, admin, "PATCH", path+"/scope", `{"scope":"global"}`, 409, imRevision(d.ID, 3))
+	imCall(t, owner, "PUT", path, fmt.Sprintf(replace, shared), 409, imRevision(d.ID, 2))
+	imCall(t, admin, "PUT", path, fmt.Sprintf(replace, shared), 200, imRevision(d.ID, 3))
+	imCall(t, owner, "PUT", path, fmt.Sprintf(replace, shared), 200, imRevision(d.ID, 4))
 	var copied store.IMDefinition
 	raw := imCall(t, other, "POST", root, `{"name":"Editor","description":"Edit documents","response_mode":"active","agent_config_id":"`+shared+`"}`, 201)
-	if json.Unmarshal([]byte(raw), &copied) != nil || copied.ID == d.ID || copied.OwnerID != otherUser.ID || copied.Scope != store.ScopePrivate || copied.Version != 1 {
+	if json.Unmarshal([]byte(raw), &copied) != nil || copied.ID == d.ID || copied.OwnerID != otherUser.ID || copied.Scope != store.ScopePrivate || copied.Revision != imRevision(copied.ID, 1) {
 		t.Fatal("copy must be independent", raw)
 	}
-	retracted := parse(imCall(t, owner, "PATCH", path+"/scope", `{"scope":"private","version":5}`, 200))
-	if retracted.Scope != store.ScopePrivate || retracted.Version != 6 {
+	retracted := parse(imCall(t, owner, "PATCH", path+"/scope", `{"scope":"private"}`, 200, imRevision(d.ID, 5)))
+	if retracted.Scope != store.ScopePrivate || retracted.Revision != imRevision(retracted.ID, 6) {
 		t.Fatal("unpublish failed", retracted)
 	}
 	imCall(t, other, "GET", path, "", 404)
 	imCall(t, owner, "GET", root+"/"+copied.ID, "", 404)
 	imCall(t, owner, "DELETE", path, "", 400)
-	imCall(t, owner, "DELETE", path+"?version=5", "", 409)
-	imCall(t, owner, "DELETE", path+"?version=6", "", 204)
+	imCall(t, owner, "DELETE", path, "", 409, imRevision(d.ID, 5))
+	imCall(t, owner, "DELETE", path, "", 204, imRevision(d.ID, 6))
 	imCall(t, admin, "GET", path, "", 404)
 	imCall(t, other, "GET", root+"/"+copied.ID, "", 200)
-	imCall(t, admin, "DELETE", root+"/"+copied.ID+"?version=1", "", 204)
+	imCall(t, admin, "DELETE", root+"/"+copied.ID, "", 204, imRevision(copied.ID, 1))
 	if len(svc.synced) != 0 || len(svc.woken) != 0 {
 		t.Fatal("definition changes must not start any connection")
 	}

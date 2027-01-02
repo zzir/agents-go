@@ -106,21 +106,25 @@ func TestMcpServerNameUniqueIndex(t *testing.T) {
 	}
 }
 
-// SaveOAuthToken on a deleted/nonexistent server reports ErrNotFound rather than
-// silently succeeding, so the OAuth flow can't mistake a lost write for success.
-func TestSaveOAuthTokenNotFound(t *testing.T) {
-	ctx := context.Background()
-	db := newTestDB(t)
-	s := NewMcpServerStore(db)
-	if err := s.SaveOAuthToken(ctx, NewID(), `{"access_token":"x"}`); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("SaveOAuthToken(missing) err = %v, want ErrNotFound", err)
+// Deletion and a newer login both invalidate a pending login.
+func TestMCPLoginBoundToRevision(t *testing.T) {
+	ctx := t.Context()
+	s := NewMcpServerStore(newTestDB(t))
+	if err := s.SaveCurrentGrant(ctx, NewID(), 1, "missing", true); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("missing server: %v", err)
 	}
-	// An existing server persists fine.
-	cfg := &McpServerConfig{ID: NewID(), Name: "s", OwnerID: NewID()}
+	cfg := &McpServerConfig{ID: NewID(), Name: "srv", OwnerID: NewID()}
 	if err := s.Create(ctx, cfg); err != nil {
-		t.Fatalf("create: %v", err)
+		t.Fatal(err)
 	}
-	if err := s.SaveOAuthToken(ctx, cfg.ID, `{"access_token":"x"}`); err != nil {
-		t.Fatalf("SaveOAuthToken(existing) err = %v, want nil", err)
+	if err := s.SaveCurrentGrant(ctx, cfg.ID, cfg.EditVersion, "winner", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveCurrentGrant(ctx, cfg.ID, cfg.EditVersion, "late", true); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("late login: %v", err)
+	}
+	got, err := s.Get(ctx, cfg.ID)
+	if err != nil || got.OAuthToken != "winner" || got.EditVersion != cfg.EditVersion+1 {
+		t.Fatalf("grant changed after late login: %v", err)
 	}
 }

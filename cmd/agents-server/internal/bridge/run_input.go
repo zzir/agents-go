@@ -16,6 +16,8 @@ import (
 // RunInput is what a person's message carries into a run: the text, and the
 // image attachments uploaded beforehand (invariant 57); every other path is text-only.
 type RunInput struct {
+	// Admission pins a personal message to the session authorized by the transport.
+	Admission *store.Session
 	// Direct identifies personal messages submitted through the chat transports.
 	Direct bool
 	// Intent and AbandonRunID record the sender's choice for an IM session.

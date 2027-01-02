@@ -1,13 +1,14 @@
+import type { HandlerImAccount, StoreAgentConfig } from '@/lib/api/types';
 import { useState } from 'react';
 import { Flash, Stack } from '@primer/react';
 import { FormDialog } from '@/components/FormDialog';
-import { api, type ApiSchemas, type IMDefinition } from '@/lib/api';
+import { api, type IMDefinition } from '@/lib/api';
 import { invalidate } from '@/lib/hooks';
 import { SESSION_LISTS } from '@/lib/sessionPages';
 import { eligibleAgent } from './imAgent';
 
-type Account = ApiSchemas['handler.IMAccount'];
-type Agent = ApiSchemas['store.AgentConfig'];
+type Account = HandlerImAccount;
+type Agent = StoreAgentConfig;
 
 function modeLabel(mode?: string) {
   return mode === 'active' ? 'Active' : 'Passive';
@@ -29,7 +30,7 @@ function Changes({ account, definition, agents }: { account: Account; definition
     <>
       <div className="im-title">
         <strong><bdi>{account.name}</bdi></strong>
-        <span>Behavior v{account.definition_version} → v{definition.version}</span>
+        <span>Behavior v{account.definition_revision?.split('.').pop()} → v{definition.revision.split('.').pop()}</span>
       </div>
       {fields.length ? (
         <dl className="im-changes">
@@ -65,7 +66,7 @@ export function IMReviewDialog({ definition, agents, account, stale, onClose, on
     setSaving(true);
     setError('');
     try {
-      const result = await api.im.applyDefinition(account.id!, account.version!, definition.version);
+      const result = await api.im.applyDefinition(account.id!, account.revision!, definition.revision);
       invalidate('im:accounts');
       invalidate('im:schedules');
       invalidate(/^im:history:/);

@@ -19,6 +19,7 @@ import (
 //	@Failure		400	{object}	ErrorResponse
 //	@Failure		403	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				testDecisions
 //	@Router			/agents/{id}/decision-test [post]
 func (h *PlaygroundHandler) TestDecisions(c *gin.Context) error {
 	samples, err := h.runner.Deps.TestDecisions(c.Request.Context(), c.Param("id"))
@@ -41,6 +42,7 @@ func (h *PlaygroundHandler) TestDecisions(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		403	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				getDecisionUsage
 //	@Router			/agents/{id}/decision-usage [get]
 func (h *PlaygroundHandler) DecisionUsage(c *gin.Context) error {
 	id := c.Param("id")

@@ -1,14 +1,15 @@
+import type { HandlerImAccount, HandlerImScheduleInput, HandlerImScheduleView } from '@/lib/api/types';
 import { useState } from 'react';
 import { Flash, Heading, Select, Stack, Textarea, TextInput, useConfirm } from '@primer/react';
 import { CheckboxRow } from '@/components/CheckboxRow';
 import { HubEditor } from '@/components/HubEditor';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { fc, seg } from '@/lib/form';
 import { invalidate } from '@/lib/hooks';
 import { IMStatusLabel } from './IMControls';
 import { IMFrequency } from './IMFrequency';
 
-type Schedule = ApiSchemas['handler.IMScheduleView'];
+type Schedule = Partial<HandlerImScheduleView>;
 
 function localTime(instant?: string) {
   if (!instant) return '';
@@ -25,7 +26,7 @@ function draft(t: Schedule) {
 }
 
 export function IMScheduleForm({ accounts, initial, current = initial, timezone, onClose }: {
-  accounts: ApiSchemas['handler.IMAccount'][]; initial: Schedule; current?: Schedule | null; timezone?: string; onClose: () => void;
+  accounts: HandlerImAccount[]; initial: Schedule; current?: Schedule | null; timezone?: string; onClose: () => void;
 }) {
   const [form, setForm] = useState(() => draft(initial));
   const [error, setError] = useState('');
@@ -40,7 +41,7 @@ export function IMScheduleForm({ accounts, initial, current = initial, timezone,
     : !form.schedule.trim() ? 'Enter a schedule' : !form.brief.trim() ? 'Enter a brief' : undefined;
   // The draft is a snapshot. Only show live clock data for this same saved
   // version, while the user hasn't changed any timing fields.
-  const nextFireAt = current?.enabled && form.enabled && current.id === initial.id && current.version === initial.version
+  const nextFireAt = current?.enabled && form.enabled && current.id === initial.id && current.revision === initial.revision
     && current.schedule === form.schedule && localTime(current.deadline) === form.deadline ? current.next_fire_at : undefined;
   const save = async () => {
     if (initial.enabled && !form.enabled && !await confirm({
@@ -51,14 +52,14 @@ export function IMScheduleForm({ accounts, initial, current = initial, timezone,
     setError('');
     try {
       const { deadline, schedule, name, brief, silent, enabled, account_id, dm } = form;
-      const data: Schedule = {
-        name: name.trim(), schedule: schedule.trim(), version: initial.version, brief, silent, enabled, account_id,
+      const data: HandlerImScheduleInput = {
+        name: name.trim(), schedule: schedule.trim(), brief, silent, enabled, account_id,
         dm, allow_relay: !dm && form.allow_relay,
         ...(dm ? { user_id: destination } : { channel_id: destination }),
         // Keep the original instant, including seconds and DST offset, on unrelated edits.
         deadline: deadline === localTime(initial.deadline) ? initial.deadline : deadline ? new Date(deadline).toISOString() : undefined,
       };
-      if (initial.id) await api.im.schedules.update(initial.id, data);
+      if (initial.id) await api.im.schedules.update(initial.id, data, initial);
       else await api.im.schedules.create(data);
       invalidate('im:schedules');
       if (initial.id) invalidate('im:schedule-runs:' + initial.id);

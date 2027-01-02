@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/authn"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/server"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
@@ -320,8 +321,8 @@ func TestPersonalAccessTokens(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+created.Token)
 	rec = httptest.NewRecorder()
 	engine.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("me with PAT = %d", rec.Code)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), created.Pat.ID) || strings.Contains(rec.Body.String(), "account_version") {
+		t.Fatalf("me with PAT = %d or included internal credential data", rec.Code)
 	}
 
 	// The list carries names and dates, never token material.
@@ -492,5 +493,67 @@ func TestUnreachableStoreIs503NotUnauthorized(t *testing.T) {
 		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"unavailable"`) {
 			t.Fatalf("me with the store down = %d %s, want 503 unavailable", rec.Code, rec.Body.String())
 		}
+	}
+}
+
+// Invalidate access after authentication but before the handler starts its write.
+func TestWriteRechecksAuthenticatedAccount(t *testing.T) {
+	for _, change := range []string{"revoke", "role round trip", "disable then restore", "expire", "no change"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := t.Context()
+			db := testdb.New(t)
+			users, tokens := store.NewUserStore(db), store.NewAuthTokenStore(db)
+			if _, err := users.ResolveOAuthLogin(ctx, store.OAuthIdentity{Provider: "google", Subject: "admin", Email: "admin@example.org"}, ""); err != nil {
+				t.Fatal(err)
+			}
+			member, err := users.ResolveOAuthLogin(ctx, store.OAuthIdentity{Provider: "google", Subject: "member@example.org", Email: "member@example.org"}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			session, token, err := tokens.Mint(ctx, member.ID, store.TokenKindSession, "", time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			svc := authn.NewOAuth(authn.OAuthConfig{Users: users, Tokens: tokens})
+			s := server.New(slog.New(slog.DiscardHandler), func(ctx context.Context, bearer string) (protocol.UserInfo, error) {
+				u, err := svc.Authenticate(ctx, bearer)
+				if err != nil {
+					return u, err
+				}
+				switch change {
+				case "revoke":
+					err = tokens.Revoke(ctx, token.ID, u.ID)
+				case "expire":
+					_, err = db.NewUpdate().Model((*store.AuthToken)(nil)).Set("expires_at=?", time.Now().Add(-time.Hour)).Where("id=?", token.ID).Exec(ctx)
+				case "role round trip":
+					for _, role := range []string{store.RoleAdmin, store.RoleMember} {
+						if err = users.Patch(ctx, u.ID, store.UserPatch{Role: &role}); err != nil {
+							break
+						}
+					}
+				case "disable then restore":
+					for _, disabled := range []bool{true, false} {
+						if err = users.Patch(ctx, u.ID, store.UserPatch{Disabled: &disabled}); err != nil {
+							break
+						}
+					}
+				}
+				return u, err
+			}, nil)
+			s.RegisterAPI(Handlers{Auth: NewAuthHandler(svc, tokens, users, nil)}.Register)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/tokens", strings.NewReader(`{"name":"new"}`))
+			req.Header.Set("Authorization", "Bearer "+session)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			s.Engine.ServeHTTP(rec, req)
+			want, count := http.StatusForbidden, 0
+			if change == "no change" {
+				want, count = http.StatusCreated, 1
+			}
+			list, err := tokens.ListByUser(ctx, member.ID, store.TokenKindPAT)
+			if err != nil || rec.Code != want || len(list) != count {
+				t.Fatalf("status=%d, issued=%d, error=%v", rec.Code, len(list), err)
+			}
+		})
 	}
 }

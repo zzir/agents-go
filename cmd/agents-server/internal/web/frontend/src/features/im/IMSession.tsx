@@ -1,3 +1,4 @@
+import type { HandlerImAccount, HandlerImScheduleView } from '@/lib/api/types';
 import { useEffect, useMemo, useState } from 'react';
 import { ActionList, Dialog, IconButton, Link, Stack } from '@primer/react';
 import { CalendarIcon, ChevronRightIcon, ClockIcon, HistoryIcon, ImageIcon, InfoIcon } from '@primer/octicons-react';
@@ -5,7 +6,7 @@ import { InlineMeta } from '@/components/InlineMeta';
 import { Loading } from '@/components/Loading';
 import { LoadError } from '@/components/LoadError';
 import { StopButton } from '@/components/StopButton';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { subscribe } from '@/lib/apiCache';
 import { useMe } from '@/lib/me';
 import { viewHash } from '@/lib/route';
@@ -72,7 +73,7 @@ function route(r: IMRun) {
   return [source, targets[r.destination || ''] || r.destination].filter(Boolean).join(' → ');
 }
 
-type Account = ApiSchemas['handler.IMAccount'];
+type Account = HandlerImAccount;
 
 function HistoryView({ id, visible, account, review }: { id?: string; visible: IMHistory; account?: Account; review: boolean }) {
   const full = useIMHistory(id || null);
@@ -177,7 +178,7 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
   detached: boolean; scheduled?: boolean; task?: boolean; derived?: boolean; derivedFrom?: string; onStop?: () => void; pending?: boolean; approvalExpires?: string;
 }) {
   const [dialog, setDialog] = useState<'history' | 'review'>();
-  const [followup, setFollowup] = useState<ApiSchemas['handler.IMScheduleView']>();
+  const [followup, setFollowup] = useState<Partial<HandlerImScheduleView>>();
   if (detached) return <div className="im-banner im-banner-attention">Read-only history. This Slack connection has been deleted.</div>;
   const account = accounts?.find(a => a.owned && a.id && a.id === history?.place?.account_id);
   const thread = history?.conversation;

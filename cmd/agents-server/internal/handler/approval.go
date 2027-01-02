@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/server"
@@ -29,8 +30,9 @@ func NewApprovalHandler(s *store.PendingApprovalStore, runner *bridge.Runner) *A
 // belongs to; empty for the session's own foreground run.
 type SessionApproval struct {
 	store.PendingApproval
-	TaskID    string `json:"task_id,omitempty"`
-	TaskLabel string `json:"task_label,omitempty"`
+	ToolCalls []store.PendingToolCall `json:"tool_calls,omitempty"`
+	TaskID    string                  `json:"task_id,omitempty"`
+	TaskLabel string                  `json:"task_label,omitempty"`
 }
 
 // ListBySession responds with the pending approvals for the session
@@ -44,6 +46,7 @@ type SessionApproval struct {
 //	@Success		200	{array}		SessionApproval
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listSessionApprovals
 //	@Router			/sessions/{id}/approvals [get]
 func (h *ApprovalHandler) ListBySession(c *gin.Context) error {
 	ctx := c.Request.Context()
@@ -53,7 +56,7 @@ func (h *ApprovalHandler) ListBySession(c *gin.Context) error {
 	}
 	out := make([]SessionApproval, 0, len(items))
 	for _, it := range items {
-		out = append(out, SessionApproval{PendingApproval: it})
+		out = append(out, SessionApproval{PendingApproval: it, ToolCalls: it.ParsedToolCalls()})
 	}
 	// Approvals paused inside the session's background tasks surface here too,
 	// tagged with their task.
@@ -62,7 +65,7 @@ func (h *ApprovalHandler) ListBySession(c *gin.Context) error {
 		return err
 	}
 	for _, it := range taskItems {
-		out = append(out, SessionApproval{PendingApproval: it.PendingApproval, TaskID: it.TaskID, TaskLabel: it.TaskLabel})
+		out = append(out, SessionApproval{PendingApproval: it.PendingApproval, ToolCalls: it.ParsedToolCalls(), TaskID: it.TaskID, TaskLabel: it.TaskLabel})
 	}
 	c.JSON(http.StatusOK, out)
 	return nil
@@ -77,6 +80,7 @@ func (h *ApprovalHandler) ListBySession(c *gin.Context) error {
 //	@Success		200	{array}		bridge.PendingCall
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listApprovals
 //	@Router			/approvals [get]
 func (h *ApprovalHandler) List(c *gin.Context) error {
 	u, _ := server.CurrentUser(c)
@@ -116,6 +120,7 @@ type approvalResultResp struct {
 //	@Failure		409				{object}	ErrorResponse	"session already has an active run or the saved approval no longer matches the agents"
 //	@Failure		500				{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				approveCall
 //	@Router			/approvals/{tool_call_id}/approve [post]
 func (h *ApprovalHandler) Approve(c *gin.Context) error {
 	var req approveReq
@@ -147,6 +152,7 @@ func (h *ApprovalHandler) Approve(c *gin.Context) error {
 //	@Failure		409				{object}	ErrorResponse	"session already has an active run or the saved approval no longer matches the agents"
 //	@Failure		500				{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				rejectCall
 //	@Router			/approvals/{tool_call_id}/reject [post]
 func (h *ApprovalHandler) Reject(c *gin.Context) error {
 	var req rejectReq
@@ -186,11 +192,12 @@ type approveAllResp struct {
 //	@Failure		409		{object}	ErrorResponse	"pause, agents or call set changed, run active, or batch unavailable"
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				approveBatch
 //	@Router			/sessions/{id}/approvals/approve-all [post]
 func (h *ApprovalHandler) ApproveAll(c *gin.Context) error {
 	server.SetAuditDetail(c, "approve-all")
 	var req ApproveAllRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, "run_id", "approval_id", "tool_call_ids"); err != nil || binding.Validator.ValidateStruct(req) != nil {
 		return badRequest("run_id, approval_id and a non-empty list of unique tool_call_ids are required")
 	}
 	runID, n, err := h.runner.ApproveAll(c.Request.Context(), c.Param("id"), bridge.ApprovalBatch(req), nil)

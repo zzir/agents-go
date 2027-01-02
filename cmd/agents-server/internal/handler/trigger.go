@@ -118,8 +118,16 @@ func (r *triggerReq) toModel() *store.Trigger {
 // session it names. The target is checked by the store, in the writing transaction.
 func (h *TriggerHandler) bind(c *gin.Context) (*store.Trigger, error) {
 	var req triggerReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	keys := make(map[string]bool)
+	if err := readFields(c, &req, false, keys, "target", "kind", "session_id", "enabled"); err != nil {
 		return nil, badRequest(err.Error())
+	}
+	if req.Target != store.TriggerTargetAgent && req.Target != store.TriggerTargetWorkflow ||
+		req.Kind != store.TriggerKindCron && req.Kind != store.TriggerKindWebhook ||
+		keys["workflow_id"] != (req.Target == store.TriggerTargetWorkflow) ||
+		keys["agent_config_id"] != (req.Target == store.TriggerTargetAgent) ||
+		keys["schedule"] != (req.Kind == store.TriggerKindCron) {
+		return nil, badRequest("Choose a target and a schedule only for cron triggers.")
 	}
 	t := req.toModel()
 	if err := store.NormalizeTrigger(t); err != nil {
@@ -171,6 +179,7 @@ func (h *TriggerHandler) bind(c *gin.Context) (*store.Trigger, error) {
 //	@Success	200			{array}		TriggerView
 //	@Failure	500			{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listTriggers
 //	@Router		/triggers [get]
 func (h *TriggerHandler) List(c *gin.Context) error {
 	u, _ := server.CurrentUser(c)
@@ -196,6 +205,7 @@ func (h *TriggerHandler) List(c *gin.Context) error {
 //	@Success	200	{object}	TriggerView
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getTrigger
 //	@Router		/triggers/{id} [get]
 func (h *TriggerHandler) Get(c *gin.Context) error {
 	c.JSON(http.StatusOK, h.view(gatedTrigger(c), ""))
@@ -214,8 +224,14 @@ func (h *TriggerHandler) Get(c *gin.Context) error {
 //	@Success		201		{object}	TriggerView
 //	@Failure		400		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				createTrigger
 //	@Router			/triggers [post]
 func (h *TriggerHandler) Create(c *gin.Context) error {
+	if err := rejectCreateReview(c); err != nil {
+		return err
+	}
+	caller, _ := server.CurrentUser(c)
+	c.Request = c.Request.WithContext(store.ForTriggerOwner(c.Request.Context(), caller.ID))
 	t, err := h.bind(c)
 	if err != nil {
 		return err
@@ -262,8 +278,18 @@ func (h *TriggerHandler) saveError(err error) error {
 //	@Failure	400		{object}	ErrorResponse
 //	@Failure	404		{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			replaceTrigger
 //	@Router		/triggers/{id} [put]
 func (h *TriggerHandler) Update(c *gin.Context) error {
+	current := gatedTrigger(c)
+	if err := requireReview(c, current.ID, current.EditVersion, ""); err != nil {
+		return err
+	}
+	caller, _ := server.CurrentUser(c)
+	c.Request = c.Request.WithContext(store.ForTriggerOwner(c.Request.Context(), caller.ID))
 	ctx, id := c.Request.Context(), c.Param("id")
 	t, err := h.bind(c)
 	if err != nil {
@@ -277,12 +303,8 @@ func (h *TriggerHandler) Update(c *gin.Context) error {
 	if err := h.store.UpdateSettings(ctx, id, t); err != nil {
 		return h.saveError(err)
 	}
-	updated, err := h.store.Get(ctx, id)
-	if err != nil {
-		return err
-	}
 	h.firer.Sync(ctx, id)
-	c.JSON(http.StatusOK, h.view(updated, ""))
+	c.JSON(http.StatusOK, h.view(t, ""))
 	return nil
 }
 
@@ -294,8 +316,18 @@ func (h *TriggerHandler) Update(c *gin.Context) error {
 //	@Success	204
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			deleteTrigger
 //	@Router		/triggers/{id} [delete]
 func (h *TriggerHandler) Delete(c *gin.Context) error {
+	current := gatedTrigger(c)
+	if err := requireReview(c, current.ID, current.EditVersion, ""); err != nil {
+		return err
+	}
+	caller, _ := server.CurrentUser(c)
+	c.Request = c.Request.WithContext(store.ForTriggerOwner(c.Request.Context(), caller.ID))
 	ctx, id := c.Request.Context(), c.Param("id")
 	if err := h.store.Delete(ctx, id); err != nil {
 		return err
@@ -325,8 +357,18 @@ type fireReq struct {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		409		{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				fireTrigger
 //	@Router			/triggers/{id}/fire [post]
 func (h *TriggerHandler) Fire(c *gin.Context) error {
+	current := gatedTrigger(c)
+	if err := requireReview(c, current.ID, current.EditVersion, ""); err != nil {
+		return err
+	}
+	caller, _ := server.CurrentUser(c)
+	c.Request = c.Request.WithContext(store.ForTriggerOwner(c.Request.Context(), caller.ID))
 	var req fireReq
 	if err := bindOptional(c, &req); err != nil {
 		return err
@@ -368,8 +410,18 @@ type HookQueued struct {
 //	@Failure		400	{object}	ErrorResponse	"not a webhook trigger"
 //	@Failure		404	{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				rotateTriggerSecret
 //	@Router			/triggers/{id}/rotate-secret [post]
 func (h *TriggerHandler) RotateSecret(c *gin.Context) error {
+	current := gatedTrigger(c)
+	if err := requireReview(c, current.ID, current.EditVersion, ""); err != nil {
+		return err
+	}
+	caller, _ := server.CurrentUser(c)
+	c.Request = c.Request.WithContext(store.ForTriggerOwner(c.Request.Context(), caller.ID))
 	ctx, id := c.Request.Context(), c.Param("id")
 	t := gatedTrigger(c)
 	if t.Kind != store.TriggerKindWebhook {
@@ -379,6 +431,8 @@ func (h *TriggerHandler) RotateSecret(c *gin.Context) error {
 	if err := h.store.SetSecret(ctx, id, t.Secret); err != nil {
 		return err
 	}
+	t.EditVersion++
+	t.Revision = store.Revision{ID: t.ID, Counter: t.EditVersion}.String()
 	c.JSON(http.StatusOK, h.view(t, t.Secret))
 	return nil
 }

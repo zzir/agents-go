@@ -1,13 +1,10 @@
 package store
 
 import (
-	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"strings"
 
-	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
@@ -76,19 +73,6 @@ func identifierPrefix(s string) string {
 		}
 	}
 	return s
-}
-
-// updateColumn sets a single column on the row identified by id, ErrNotFound
-// when the row did not exist. label names the entity for error messages.
-func updateColumn(ctx context.Context, db bun.IDB, model any, label, id, column string, value any) error {
-	res, err := db.NewUpdate().Model(model).Set(column+" = ?", value).Where("id = ?", id).Exec(ctx)
-	if err == nil {
-		err = requireRows(res)
-	}
-	if err != nil {
-		return fmt.Errorf("updating %s %s: %w", label, id, err)
-	}
-	return nil
 }
 
 // IsMalformedID reports whether err is PostgreSQL refusing a non-UUID for a

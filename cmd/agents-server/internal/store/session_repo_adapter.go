@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/uptrace/bun"
+
 	"github.com/zzir/agents-go/agents/session"
 )
 
@@ -37,6 +39,12 @@ func (a *SessionRepoAdapter) Create(ctx context.Context, opts session.CreateOpti
 		}
 		if err != nil {
 			return nil, fmt.Errorf("creating a served session: parent: %w", err)
+		}
+		if start, ok := ctx.Value(automationKey{}).(automation); ok && start.childGen != "" {
+			if !opts.Hidden || parent.ID != start.session || parent.Gen != start.gen || parent.OwnerID != start.owner {
+				return nil, ErrNotFound
+			}
+			row.Gen = start.childGen
 		}
 		row.OwnerID = parent.OwnerID
 		if parent.IsIM() {
@@ -95,10 +103,38 @@ func (a *SessionRepoAdapter) List(ctx context.Context, opts session.ListOptions)
 // Delete implements session.Repo, for which deleting an absent session is
 // not an error (the store's own Delete keeps reporting ErrNotFound).
 func (a *SessionRepoAdapter) Delete(ctx context.Context, id string) error {
+	if start, ok := ctx.Value(automationKey{}).(automation); ok && start.childGen != "" {
+		return a.discardWorkflowChild(ctx, id, start)
+	}
 	if err := a.sessions.Delete(ctx, id); err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
 	return nil
+}
+
+// Rollback belongs to the task manager. The request's review names the
+// workflow or trigger, and its writer credential may already have expired.
+func (a *SessionRepoAdapter) discardWorkflowChild(ctx context.Context, id string, start automation) error {
+	return a.sessions.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		var child Session
+		if err := lockRow(ctx, tx, &child, "id=?", id); err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return nil
+			}
+			return err
+		}
+		if !child.Hidden || child.Gen != start.childGen || child.OwnerID != start.owner || child.IsIM() {
+			return ErrRevisionConflict
+		}
+		attached, err := tx.NewSelect().Model((*Task)(nil)).Where("child_session_id=? OR parent_session_id=?", id, id).Exists(ctx)
+		if err != nil {
+			return err
+		}
+		if attached {
+			return ErrRevisionConflict
+		}
+		return deleteSessionRows(ctx, tx, id, true)
+	})
 }
 
 var _ session.Repo = (*SessionRepoAdapter)(nil)

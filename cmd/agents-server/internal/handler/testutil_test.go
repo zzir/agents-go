@@ -46,13 +46,19 @@ func testAuthFunc(tok string) server.AuthFunc {
 
 // doJSON performs an in-process HTTP request with an optional JSON body
 // against engine and returns the recorded response.
-func doJSON(t *testing.T, engine *gin.Engine, method, path, body string) *httptest.ResponseRecorder {
+func doJSON(t *testing.T, engine *gin.Engine, method, path, body string, versions ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	var rdr io.Reader
 	if body != "" {
 		rdr = strings.NewReader(body)
 	}
 	req := httptest.NewRequest(method, path, rdr)
+	if len(versions) > 0 {
+		req.Header.Set("Expected-Revision", versions[0])
+	}
+	if len(versions) > 1 {
+		req.Header.Set("Expected-Set-Revision", versions[1])
+	}
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}

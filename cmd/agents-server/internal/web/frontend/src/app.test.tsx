@@ -25,11 +25,11 @@ it.each([
   setToken('stored', { persist });
   try {
     await act(async () => root.render(<Root />));
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/auth/me']);
+    expect(fetch.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual(['/api/v1/auth/me']);
     expect(getToken()).toBe('stored');
     expect(host.textContent).toContain('Retry');
     await act(async () => Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Retry')!.click());
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/auth/me', '/api/v1/auth/me']);
+    expect(fetch.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual(['/api/v1/auth/me', '/api/v1/auth/me']);
     expect(getToken()).toBe('');
     expect(host.textContent).toBe('Sign in');
   } finally {

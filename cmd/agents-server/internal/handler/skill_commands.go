@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 
@@ -35,6 +36,7 @@ func (h *PlaygroundHandler) runnableAgent(c *gin.Context) (*store.AgentConfig, e
 //	@Failure	403	{object}	ErrorResponse
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listAgentSkills
 //	@Router		/agents/{id}/skills [get]
 func (h *PlaygroundHandler) AgentSkills(c *gin.Context) error {
 	ac, err := h.runnableAgent(c)
@@ -79,6 +81,7 @@ type skillDraft struct {
 //	@Failure	409		{object}	ErrorResponse
 //	@Failure	503		{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			draftSkill
 //	@Router		/agents/{id}/skills/draft [post]
 func (h *PlaygroundHandler) DraftSkill(c *gin.Context) error {
 	ac, err := h.runnableAgent(c)
@@ -86,7 +89,7 @@ func (h *PlaygroundHandler) DraftSkill(c *gin.Context) error {
 		return err
 	}
 	var req skillDraftRequest
-	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Request) == "" || (req.SessionID != "" && !store.IsID(req.SessionID)) {
+	if err := decodeObject(c, &req, "request"); err != nil || strings.TrimSpace(req.Request) == "" || utf8.RuneCountInString(req.Request) > 16000 || (req.SessionID != "" && !store.IsID(req.SessionID)) {
 		return badRequest("Provide a skill request of up to 16000 characters and a valid session ID if using chat history.")
 	}
 	u, _ := server.CurrentUser(c)

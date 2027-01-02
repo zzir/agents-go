@@ -31,6 +31,7 @@ func newSettingEngineAs(t *testing.T, user protocol.UserInfo) (*gin.Engine, *sto
 	e.Use(func(c *gin.Context) { server.SetCurrentUser(c, user); c.Next() })
 	e.GET("/settings", wrap(h.List))
 	e.GET("/settings/:key", wrap(h.Get))
+	e.POST("/settings", wrap(h.Create))
 	e.PUT("/settings/:key", wrap(h.Set))
 	e.DELETE("/settings/:key", wrap(h.Delete))
 	e.GET("/setting-defs", wrap(SettingDefList))
@@ -60,7 +61,7 @@ func TestSetRejectsMalformedValues(t *testing.T) {
 		{"bool gets maybe", settings.KeyTraceIncludeSensitiveData, `{"value":"maybe"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if w := doJSON(t, e, http.MethodPut, "/settings/"+tc.key, tc.body); w.Code != http.StatusBadRequest {
+			if w := doJSON(t, e, http.MethodPost, "/settings", `{"key":"`+tc.key+`",`+tc.body[1:]); w.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400: %s", w.Code, w.Body)
 			}
 		})
@@ -77,9 +78,9 @@ func TestSetAcceptsValidValues(t *testing.T) {
 		// Empty is how a setting is returned to its default; never a 400.
 		{settings.KeyTraceRetentionDays, ""},
 	} {
-		w := doJSON(t, e, http.MethodPut, "/settings/"+tc.key, `{"value":`+mustQuote(tc.value)+`}`)
-		if w.Code != http.StatusOK {
-			t.Fatalf("%s = %d, want 200: %s", tc.key, w.Code, w.Body)
+		w := doJSON(t, e, http.MethodPost, "/settings", `{"key":"`+tc.key+`","value":`+mustQuote(tc.value)+`}`)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("%s = %d, want 201: %s", tc.key, w.Code, w.Body)
 		}
 		got, err := st.Get(t.Context(), tc.key)
 		if err != nil {
@@ -119,7 +120,7 @@ func TestListFlagsUnknownKeysAndDeleteClearsThem(t *testing.T) {
 	if byKey[settings.KeySystemPrompt].Unknown {
 		t.Error("a defined key must not be flagged unknown")
 	}
-	if w := doJSON(t, e, http.MethodDelete, "/settings/retired_key", ""); w.Code != http.StatusNoContent {
+	if w := reviewedJSON(t, e, http.MethodDelete, "/settings/retired_key", ""); w.Code != http.StatusNoContent {
 		t.Fatalf("delete = %d, want 204: %s", w.Code, w.Body)
 	}
 }
@@ -184,13 +185,43 @@ func TestSystemAgentSettings(t *testing.T) {
 		key, value string
 		status     int
 	}{
-		{settings.KeyTitleAgent, "current", 200}, {settings.KeySummaryAgent, "current", 200},
+		{settings.KeyTitleAgent, "current", 201}, {settings.KeySummaryAgent, "current", 201},
 		{settings.KeyMemoryAgent, "current", 400}, {settings.KeyGuardrailAgent, "current", 400},
-		{settings.KeyCommandAgent, store.NewID(), 400}, {settings.KeyMemoryAgent, "off", 200},
+		{settings.KeyCommandAgent, store.NewID(), 400}, {settings.KeyMemoryAgent, "off", 201},
 	} {
-		w := doJSON(t, e, http.MethodPut, "/settings/"+tc.key, `{"value":"`+tc.value+`"}`)
+		w := doJSON(t, e, http.MethodPost, "/settings", `{"key":"`+tc.key+`","value":"`+tc.value+`"}`)
 		if w.Code != tc.status {
 			t.Fatalf("%s status %d, want %d", tc.key, w.Code, tc.status)
 		}
+	}
+}
+
+func TestSettingInstanceReview(t *testing.T) {
+	e, _ := newSettingEngine(t)
+	create := func() string {
+		w := doJSON(t, e, "POST", "/settings", `{"key":"system_prompt","value":"a"}`)
+		var saved SettingView
+		if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &saved) != nil || saved.Revision == "" {
+			t.Fatal(w.Code, w.Body)
+		}
+		return saved.Revision
+	}
+	const path = "/settings/system_prompt"
+	first := create()
+	if w := doJSON(t, e, "POST", "/settings", `{"key":"system_prompt","value":"b"}`); w.Code != 409 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := doJSON(t, e, "DELETE", path, "", first); w.Code != 204 {
+		t.Fatal(w.Code, w.Body)
+	}
+	next := create()
+	if first == next {
+		t.Fatal("reused a setting instance")
+	}
+	if w := doJSON(t, e, "PUT", path, `{"value":"c"}`, first); w.Code != 409 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := doJSON(t, e, "PUT", path, `{"value":"c"}`, next); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
 	}
 }

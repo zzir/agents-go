@@ -21,7 +21,8 @@ type IMDefinition struct {
 	ID           string `bun:"id,pk,type:uuid" json:"id"`
 	OwnerID      string `bun:"owner_id,type:uuid,notnull" json:"owner_id"`
 	Scope        string `bun:"scope,notnull" json:"scope" enums:"private,global"`
-	Version      int    `bun:"version,notnull" json:"version"`
+	Version      int    `bun:"version,notnull" json:"-"`
+	Revision     string `bun:"-" json:"revision"`
 	Name         string `bun:"name,notnull" json:"name" minLength:"1" maxLength:"35"`
 	Description  string `bun:"description,notnull" json:"description" maxLength:"300"`
 	ResponseMode string `bun:"response_mode,notnull" json:"response_mode" enums:"passive,active"`
@@ -33,6 +34,7 @@ type IMDefinition struct {
 
 // AfterScanRow keeps a read consistent with the original UTC response.
 func (d *IMDefinition) AfterScanRow(context.Context) error {
+	d.Revision = Revision{d.ID, int64(d.Version)}.String()
 	d.CreatedAt, d.UpdatedAt = d.CreatedAt.UTC(), d.UpdatedAt.UTC()
 	return nil
 }
@@ -85,6 +87,7 @@ func (s *IMStore) CreateDefinition(ctx context.Context, d *IMDefinition) error {
 		return ErrIMAccess
 	}
 	d.ID, d.Scope, d.Version = NewID(), ScopePrivate, 1
+	d.Revision = Revision{d.ID, int64(d.Version)}.String()
 	return s.writeDefinition(ctx, d, true)
 }
 
@@ -102,7 +105,7 @@ func (s *IMStore) writeDefinition(ctx context.Context, d *IMDefinition, create b
 	if err := validateIMBehavior(d.Name, d.Description, d.ResponseMode); err != nil {
 		return err
 	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := d.checkAgent(ctx, tx); err != nil {
 			return err
 		}
@@ -128,7 +131,7 @@ func (s *IMStore) SetDefinitionScope(ctx context.Context, d *IMDefinition, scope
 	}
 	next := *d
 	next.Scope = scope
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := next.checkAgent(ctx, tx); err != nil {
 			return err
 		}
@@ -150,22 +153,25 @@ func (d *IMDefinition) advance(ctx context.Context, q *bun.UpdateQuery) error {
 		return err
 	}
 	if err := requireRows(res); err != nil {
-		return ErrIMConflict
+		return errIMRevision
 	}
 	d.Version++
+	d.Revision = Revision{d.ID, int64(d.Version)}.String()
 	return nil
 }
 
 // DeleteDefinition removes the source only if it is still the reviewed revision.
 func (s *IMStore) DeleteDefinition(ctx context.Context, d *IMDefinition) error {
-	res, err := s.db.NewDelete().Model(d).Where("id=? AND version=? AND owner_id=? AND scope=?", d.ID, d.Version, d.OwnerID, d.Scope).Exec(ctx)
-	if err != nil {
-		return err
-	}
-	if err := requireRows(res); err != nil {
-		return ErrIMConflict
-	}
-	return nil
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		res, err := tx.NewDelete().Model(d).Where("id=? AND version=? AND owner_id=? AND scope=?", d.ID, d.Version, d.OwnerID, d.Scope).Exec(ctx)
+		if err != nil {
+			return err
+		}
+		if err := requireRows(res); err != nil {
+			return errIMRevision
+		}
+		return nil
+	})
 }
 
 // Agent writes may retire the reference, so lock the agent before the definition.
@@ -179,7 +185,7 @@ func lockIMDefinition(ctx context.Context, tx bun.Tx, id string, version int, ow
 		return nil, ErrNotFound
 	}
 	if d.Version != version {
-		return nil, ErrIMConflict
+		return nil, errIMRevision
 	}
 	if err := d.checkAgent(ctx, tx); err != nil {
 		return nil, err
@@ -188,8 +194,11 @@ func lockIMDefinition(ctx context.Context, tx bun.Tx, id string, version int, ow
 	if err := shareRow(ctx, tx, &current, "id=?", id); err != nil {
 		return nil, err
 	}
+	if !Visible(current.Scope, current.OwnerID, owner, false) {
+		return nil, ErrNotFound
+	}
 	if current.Version != version {
-		return nil, ErrIMConflict
+		return nil, errIMRevision
 	}
 	return &current, nil
 }

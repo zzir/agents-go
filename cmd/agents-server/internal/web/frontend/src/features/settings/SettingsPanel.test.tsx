@@ -30,7 +30,7 @@ vi.mock('@primer/react', async () => {
 });
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const defs = [
+const defs: Awaited<ReturnType<typeof api.settings.defs>> = [
   { group: 'prompt', key: 'system_prompt', kind: 'text', label: 'System prompt' },
   { group: 'tracing', key: 'trace_retention_days', kind: 'int', label: 'Retention', default: '30' },
   { group: 'tracing', key: 'trace_payload_retention_days', kind: 'int', label: 'Payload retention' },
@@ -59,7 +59,8 @@ beforeEach(() => {
   vi.spyOn(api.settings, 'defs').mockResolvedValue(defs);
   vi.spyOn(api.settings, 'list').mockResolvedValue([]);
   vi.spyOn(api, 'server').mockResolvedValue({ version: 'v1', credentials_sealed: false, timezone: 'UTC' });
-  vi.spyOn(api.attachments, 'config').mockResolvedValue({ enabled: true });
+  vi.spyOn(api.attachments, 'config').mockResolvedValue({ downscale_px: 128, max_bytes: 1024, max_count: 2, enabled: true });
+  vi.spyOn(api.attachments, 'storage').mockResolvedValue({ revision: 's.1', endpoint: '', region: 'auto', bucket: '', public_base_url: '', access_key_id: '', secret_access_key: '', path_style: false });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -97,7 +98,7 @@ describe('Server settings', () => {
   });
 
   it('separates trace retention from payload cleanup and keeps short limits in one wrapping group', async () => {
-    vi.mocked(api.settings.list).mockResolvedValue([{ key: 'trace_payload_retention_days', value: '1' }]);
+    vi.mocked(api.settings.list).mockResolvedValue([{ revision: 'key.1', key: 'trace_payload_retention_days', value: '1' }]);
     await mount(false);
     const [, privacy, limits] = sections();
     expect(Array.from(privacy.querySelectorAll('summary .inline-meta-stack > *'), el => el.textContent)).toEqual([
@@ -110,13 +111,13 @@ describe('Server settings', () => {
 
   it('shows members the policies in force and the upload capability without storage keys or disabled forms', async () => {
     vi.mocked(api.settings.list).mockResolvedValue([
-      { key: 'system_prompt', value: 'Shared prompt text' },
-      { key: 'trace_retention_days', value: '0' },
-      { key: 'log_sensitive_data', value: 'true' },
-      { key: 'sandbox_idle_minutes', value: '0' },
-      { key: 'im_pause_proactive', value: 'true' },
-      { key: 'im_relay_limit', value: '0' },
-      { key: 's3_bucket', value: 'private-bucket' },
+      { revision: 'key.1', key: 'system_prompt', value: 'Shared prompt text' },
+      { revision: 'key.1', key: 'trace_retention_days', value: '0' },
+      { revision: 'key.1', key: 'log_sensitive_data', value: 'true' },
+      { revision: 'key.1', key: 'sandbox_idle_minutes', value: '0' },
+      { revision: 'key.1', key: 'im_pause_proactive', value: 'true' },
+      { revision: 'key.1', key: 'im_relay_limit', value: '0' },
+      { revision: 'key.1', key: 's3_bucket', value: 'private-bucket' },
     ]);
     await mount(true);
     expect(sections()).toHaveLength(5);
@@ -138,7 +139,7 @@ describe('Server settings', () => {
   });
 
   it.each(['#/im', '#/im/scheduled'])('opens just IM from %s and keeps relay drafts when collapsed', async view => {
-    const save = vi.spyOn(api.settings, 'set').mockResolvedValue({});
+    const save = vi.spyOn(api.settings, 'create').mockImplementation(async (key, value) => ({ key, value, revision: 's.1' }));
     const original = location.href;
     try {
       history.replaceState(null, '', view + '?settings=general');
@@ -163,7 +164,7 @@ describe('Server settings', () => {
     await click(summary);
     expect(relay.value).toBe('0');
     expect(summary.textContent).toContain('6 relays');
-    vi.mocked(api.settings.list).mockResolvedValue([{ key: 'im_relay_limit', value: '0' }]);
+    vi.mocked(api.settings.list).mockResolvedValue([{ revision: 'key.1', key: 'im_relay_limit', value: '0' }]);
     await click(im.querySelector('[aria-label="Save Slack relay limit"]')!);
     expect(save).toHaveBeenCalledWith('im_relay_limit', '0');
     expect(summary.textContent).toContain('Relays off');
@@ -171,7 +172,7 @@ describe('Server settings', () => {
   });
 
   it('confirms a site-wide pause and reflects only the saved state in the switch and summary', async () => {
-    const save = vi.spyOn(api.settings, 'set').mockResolvedValue({});
+    const save = vi.spyOn(api.settings, 'create').mockImplementation(async (key, value) => ({ key, value, revision: 's.1' }));
     await mount(false);
     const im = sections()[3];
     const summary = im.querySelector('summary')!;
@@ -191,16 +192,16 @@ describe('Server settings', () => {
     await click(toggle);
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(summary.textContent).toContain('Active');
-    vi.mocked(api.settings.list).mockResolvedValue([{ key: 'im_pause_proactive', value: 'true' }]);
+    vi.mocked(api.settings.list).mockResolvedValue([{ revision: 'key.1', key: 'im_pause_proactive', value: 'true' }]);
     await click(toggle);
     expect(save).toHaveBeenLastCalledWith('im_pause_proactive', 'true');
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(im.querySelector('[role=switch]')?.getAttribute('aria-checked')).toBe('true');
     expect(summary.textContent).toContain('Paused');
     expect(im.open).toBe(true);
   });
 
   it('keeps a distinct Save action in the numeric row and applies switches immediately', async () => {
-    const save = vi.spyOn(api.settings, 'set').mockResolvedValue({});
+    const save = vi.spyOn(api.settings, 'create').mockImplementation(async (key, value) => ({ key, value, revision: 's.1' }));
     await mount(false);
     const privacy = sections()[1];
     await click(privacy.querySelector('summary')!);
@@ -217,17 +218,17 @@ describe('Server settings', () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(save).toHaveBeenCalledWith('trace_include_sensitive_data', 'false');
     expect(input.value).toBe('21');
-    vi.mocked(api.settings.list).mockResolvedValue([{ key: 'trace_retention_days', value: '21' }]);
+    vi.mocked(api.settings.list).mockResolvedValue([{ revision: 'key.1', key: 'trace_retention_days', value: '21' }]);
     await click(row.querySelector('[aria-label="Save Retention"]')!);
     expect(save).toHaveBeenLastCalledWith('trace_retention_days', '21');
-    expect(row.querySelector('button')).toBeNull();
+    expect(privacy.querySelector('.server-fields .server-setting-number button')).toBeNull();
     expect(registry.any()).toBe(false);
     expect(privacy.querySelector('summary')!.textContent).toContain('21 days');
   });
 
   it.each(['trace_include_sensitive_data', 'log_sensitive_data'])('confirms enabling %s and keeps the old value on cancellation or failure', async key => {
     const save = vi.spyOn(api.settings, 'set').mockRejectedValue(new Error('Unavailable'));
-    vi.mocked(api.settings.list).mockResolvedValue([{ key, value: 'false' }]);
+    vi.mocked(api.settings.list).mockResolvedValue([{ revision: 'key.1', key, value: 'false' }]);
     await mount(false);
     const privacy = sections()[1];
     await click(privacy.querySelector('summary')!);
@@ -238,15 +239,15 @@ describe('Server settings', () => {
     expect(save).not.toHaveBeenCalled();
     expect(control.getAttribute('aria-checked')).toBe('false');
     await click(control);
-    expect(save).toHaveBeenCalledWith(key, 'true');
+    expect(save).toHaveBeenCalledWith(key, 'true', expect.objectContaining({ revision: 'key.1' }));
     expect(control.getAttribute('aria-checked')).toBe('false');
     expect(control.disabled).toBe(false);
     expect(registry.any()).toBe(false);
   });
 
   it('keeps unrecognized keys visible but restricts deletion to admins', async () => {
-    vi.mocked(api.settings.list).mockResolvedValue([{ key: 'old_key', value: '********', unknown: true }]);
-    const remove = vi.spyOn(api.settings, 'delete').mockResolvedValue({});
+    vi.mocked(api.settings.list).mockResolvedValue([{ revision: 'key.1', key: 'old_key', value: '********', unknown: true }]);
+    const remove = vi.spyOn(api.settings, 'delete').mockResolvedValue(undefined);
     await mount(true);
     expect(host.textContent).toContain('old_key');
     expect([...host.querySelectorAll('h3')].map(el => el.textContent)).toEqual(['Server information', 'Unrecognized']);
@@ -254,11 +255,11 @@ describe('Server settings', () => {
     expect(deleteButton()).toBeUndefined();
     await mount(false);
     await click(deleteButton()!);
-    expect(remove).toHaveBeenCalledWith('old_key');
+    expect(remove).toHaveBeenCalledWith('old_key', expect.objectContaining({ revision: 'key.1' }));
   });
 
   it('keeps drafts registered when closed and updates the summary only on save', async () => {
-    const save = vi.spyOn(api.settings, 'set').mockResolvedValue({});
+    const save = vi.spyOn(api.settings, 'create').mockImplementation(async (key, value) => ({ key, value, revision: 's.1' }));
     await mount(false);
     const [instructions, privacy] = sections();
     const summary = instructions.querySelector('summary')!;
@@ -276,7 +277,7 @@ describe('Server settings', () => {
     expect(summary.textContent).toContain('No shared instructions');
     await click(summary);
     expect(instructions.querySelector('textarea')!.value).toBe('Draft');
-    vi.mocked(api.settings.list).mockResolvedValue([{ key: 'system_prompt', value: 'Draft' }]);
+    vi.mocked(api.settings.list).mockResolvedValue([{ revision: 'key.1', key: 'system_prompt', value: 'Draft' }]);
     await click(instructions.querySelector('button')!);
     expect(save).toHaveBeenCalledWith('system_prompt', 'Draft');
     expect(summary.textContent).toContain('Applied');
@@ -298,10 +299,11 @@ describe('Server settings', () => {
 
   it('tests and saves storage together and refreshes the upload status after clearing', async () => {
     vi.mocked(api.settings.list).mockResolvedValue([
-      { key: 's3_bucket', value: 'images' }, { key: 's3_secret_access_key', value: '********' },
+      { revision: 'key.1', key: 's3_bucket', value: 'images' }, { revision: 'key.1', key: 's3_secret_access_key', value: '********' },
     ]);
-    const test = vi.spyOn(api.attachments, 'storageTest').mockResolvedValue({});
-    const save = vi.spyOn(api.attachments, 'storageSave').mockResolvedValue({});
+    vi.mocked(api.attachments.storage).mockResolvedValue({ revision: 's.1', endpoint: '', region: 'auto', bucket: 'images', public_base_url: '', access_key_id: '', secret_access_key: '********', path_style: false });
+    const test = vi.spyOn(api.attachments, 'storageTest').mockResolvedValue(undefined);
+    const save = vi.spyOn(api.attachments, 'storageSave').mockResolvedValue({ downscale_px: 128, max_bytes: 1024, max_count: 2, enabled: true });
     await mount(false);
     const storage = sections()[4];
     await click(storage.querySelector('summary')!);
@@ -317,23 +319,23 @@ describe('Server settings', () => {
     await click(pathStyle);
     expect(registry.any()).toBe(false);
     await click(pathStyle);
-    const payload = { bucket: 'images', secret_access_key: '********', path_style: true };
+    const payload = { endpoint: '', region: 'auto', access_key_id: '', public_base_url: '', bucket: 'images', secret_access_key: '********', path_style: true };
     await click(button('Test'));
-    expect(test).toHaveBeenCalledWith(payload);
+    expect(test).toHaveBeenCalledWith(payload, { revision: 's.1' });
     expect(save).not.toHaveBeenCalled();
     await click(button('Save'));
-    expect(save).toHaveBeenCalledWith(payload);
-    vi.mocked(api.attachments.config).mockResolvedValue({ enabled: false });
+    expect(save).toHaveBeenCalledWith({ ...payload, action: 'replace' }, { revision: 's.1' });
+    vi.mocked(api.attachments.config).mockResolvedValue({ enabled: false, max_bytes: 0, max_count: 0, downscale_px: 0 });
     vi.mocked(api.settings.list).mockResolvedValue([]);
     await click(button('Clear'));
-    expect(save).toHaveBeenLastCalledWith({});
+    expect(save).toHaveBeenLastCalledWith({ action: 'clear' }, { revision: 's.1' });
     expect(storage.querySelector('summary')!.textContent).toContain('Not configured');
   });
 
   it('disables both halves of the upload button while testing the bucket', async () => {
     let finish!: () => void;
     vi.spyOn(api.attachments, 'storageTest').mockReturnValue(new Promise(resolve => {
-      finish = () => resolve({});
+      finish = () => resolve(undefined);
     }));
     await mount(false);
     const storage = sections()[4];
@@ -358,9 +360,9 @@ it('offers global decision agents only for review and allows the current agent f
     { group: 'system_agents', key: 'system_guardrail_agent', label: 'Guardrail reviewer', kind: 'string', default: 'off' },
   ]);
   vi.spyOn(api.agents, 'list').mockResolvedValue([
-    { id: 'shared', name: 'Shared', model: 'model', scope: 'global', provider_id: 'p' },
-    { id: 'mine', name: 'Private', model: 'model', scope: 'private', provider_id: 'p' },
-    { id: 'review', name: 'Reviewer', model: 'judge', scope: 'global', provider_id: 'p', behavior: { purpose: 'decision' } },
+    { revision: 'agent.1', set_revision: 'set', skills: [], id: 'shared', name: 'Shared', model: 'model', scope: 'global', provider_id: 'p' },
+    { revision: 'agent.1', set_revision: 'set', skills: [], id: 'mine', name: 'Private', model: 'model', scope: 'private', provider_id: 'p' },
+    { revision: 'agent.1', set_revision: 'set', skills: [], id: 'review', name: 'Reviewer', model: 'judge', scope: 'global', provider_id: 'p', behavior: { purpose: 'decision' } },
   ]);
   await mount(false);
   const [title, curator, commands, guardrails] = host.querySelectorAll('select');
@@ -379,7 +381,7 @@ it('groups system roles, counts effective saved settings and routes empty setup 
     { group: 'system_agents', key: 'system_title_agent', label: 'Title', kind: 'string', default: 'current' },
   ]);
   vi.spyOn(api.agents, 'list').mockResolvedValue([]);
-  const save = vi.spyOn(api.settings, 'set').mockResolvedValue({});
+  const save = vi.spyOn(api.settings, 'create').mockImplementation(async (key, value) => ({ key, value, revision: 's.1' }));
   await mount(false);
   const group = sections()[0];
   expect(group.open).toBe(false);
@@ -393,7 +395,7 @@ it('groups system roles, counts effective saved settings and routes empty setup 
     title.dispatchEvent(new Event('change', { bubbles: true }));
   });
   expect(group.querySelector('summary')!.textContent).toContain('1 of 2 enabled');
-  vi.mocked(api.settings.list).mockResolvedValue([{ key: 'system_title_agent', value: 'off' }]);
+  vi.mocked(api.settings.list).mockResolvedValue([{ revision: 'key.1', key: 'system_title_agent', value: 'off' }]);
   await click(group.querySelector('[aria-label="Save Title"]')!);
   expect(save).toHaveBeenCalledWith('system_title_agent', 'off');
   expect(group.querySelector('summary')!.textContent).toContain('0 of 2 enabled');

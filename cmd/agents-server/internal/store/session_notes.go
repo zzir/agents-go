@@ -141,7 +141,7 @@ func (s *MemoryStore) CheckNoteVersion(ctx context.Context, sess *Session, p *Se
 
 func noteFileVersion(ctx context.Context, db bun.IDB, sc MemoryScope, key string) (string, error) {
 	var file Memory
-	err := scopedMemories(db.NewSelect().Model(&file).Column("id", "updated_at"), sc).Where("mem.key=?", key).Scan(ctx)
+	err := scopedMemories(db.NewSelect().Model(&file).Column("id", "edit_version"), sc).Where("mem.key=?", key).Scan(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -263,7 +263,7 @@ func (s *MemoryStore) DecideNotes(ctx context.Context, sess *Session, id, scope 
 		return advanceNotes(ctx, tx, sess, scope, p.Preview.Through)
 	}
 	if !accept {
-		return s.db.RunInTx(ctx, nil, claim)
+		return writeTx(ctx, s.db, claim)
 	}
 	if p.Expected == nil {
 		return memory.ErrConflict

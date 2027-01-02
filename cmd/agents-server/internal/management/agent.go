@@ -130,14 +130,14 @@ func (c *change) agentReferences(a *store.AgentConfig) error {
 		if err != nil || !visible(p.Scope, p.OwnerID) || providers.Validate(p) != nil || p.Type == providers.TypeSystemOne {
 			return ErrInvalid
 		}
-		c.pin([]any{p.ID, p.Scope, p.OwnerID, p.UpdatedAt})
+		c.pin([]any{p.ID, p.Scope, p.OwnerID, p.Revision})
 	}
 	for _, id := range a.Tools {
 		m, err := store.NewMcpServerStore(c.tx).Get(c.ctx, id)
 		if err != nil || !visible(m.Scope, m.OwnerID) {
 			return ErrInvalid
 		}
-		c.pin([]any{m.ID, m.Scope, m.OwnerID, m.UpdatedAt})
+		c.pin([]any{m.ID, m.Scope, m.OwnerID, m.Revision})
 	}
 	for _, id := range a.Skills {
 		s := store.NewSkillStore(c.tx)

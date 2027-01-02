@@ -84,7 +84,7 @@ func TestSkillCrud(t *testing.T) {
 	}
 
 	renamed := strings.Replace(pdfSkillDoc, "pdf-processing", "pdf-tools", 1)
-	w = doJSON(t, engine, http.MethodPut, "/skills/"+sk.ID, skillBody(renamed))
+	w = reviewedJSON(t, engine, http.MethodPut, "/skills/"+sk.ID, skillBody(renamed))
 	if w.Code != http.StatusOK {
 		t.Fatalf("update: got %d (body %s)", w.Code, w.Body.String())
 	}
@@ -94,7 +94,7 @@ func TestSkillCrud(t *testing.T) {
 		t.Fatalf("update result wrong (a local skill never detaches): %+v", upd)
 	}
 
-	if w := doJSON(t, engine, http.MethodDelete, "/skills/"+sk.ID, ""); w.Code != http.StatusNoContent {
+	if w := reviewedJSON(t, engine, http.MethodDelete, "/skills/"+sk.ID, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("delete: got %d", w.Code)
 	}
 	if w := doJSON(t, engine, http.MethodGet, "/skills/"+sk.ID, ""); w.Code != http.StatusNotFound {
@@ -159,7 +159,7 @@ func fakeGitHub(t *testing.T, sha string, files map[string]string) *httptest.Ser
 
 func importGitHub(t *testing.T, engine *gin.Engine) skillImportResp {
 	t.Helper()
-	w := doJSON(t, engine, http.MethodPost, "/skill-imports", `{"url":"https://github.com/o/r"}`)
+	w := doJSON(t, engine, http.MethodPost, "/skill-imports", `{"expected":`+reviewRepo(t, engine, store.LocalUserID)+`,"url":"https://github.com/o/r"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("import: got %d (body %s)", w.Code, w.Body.String())
 	}
@@ -210,7 +210,7 @@ func TestSkillImportGitHubLifecycle(t *testing.T) {
 
 	// A local edit detaches; the next import must not overwrite it.
 	local := "---\nname: docx\ndescription: Word documents.\n---\nMY EDIT.\n"
-	if w := doJSON(t, engine, http.MethodPut, "/skills/"+sk.ID, skillBody(local)); w.Code != http.StatusOK {
+	if w := reviewedJSON(t, engine, http.MethodPut, "/skills/"+sk.ID, skillBody(local)); w.Code != http.StatusOK {
 		t.Fatalf("edit: %d %s", w.Code, w.Body.String())
 	}
 	files["nested/docx/SKILL.md"] = "---\nname: docx\ndescription: Word documents.\n---\nBody v3.\n"
@@ -272,7 +272,7 @@ func TestSkillImportRawURL(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	w := doJSON(t, engine, http.MethodPost, "/skill-imports", `{"url":"`+srv.URL+`/pdf/SKILL.md"}`)
+	w := doJSON(t, engine, http.MethodPost, "/skill-imports", `{"expected":[],"url":"`+srv.URL+`/pdf/SKILL.md"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("raw import: got %d (body %s)", w.Code, w.Body.String())
 	}
@@ -293,7 +293,7 @@ func TestSkillImportEmptyRepo(t *testing.T) {
 	engine, h, _ := skillTestEnv(t)
 	gh := fakeGitHub(t, "sha1", nil)
 	h.githubAPI, h.githubRaw = gh.URL, gh.URL
-	w := doJSON(t, engine, http.MethodPost, "/skill-imports", `{"url":"https://github.com/o/r"}`)
+	w := doJSON(t, engine, http.MethodPost, "/skill-imports", `{"expected":`+reviewRepo(t, engine, store.LocalUserID)+`,"url":"https://github.com/o/r"}`)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("empty repo: got %d (body %s)", w.Code, w.Body.String())
 	}
@@ -321,12 +321,12 @@ func TestSkillRepoScopeGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := doJSON(t, engine, http.MethodPost, "/skills/"+one.ID+"/scope", `{"scope":"global"}`); w.Code != http.StatusBadRequest {
+	if w := doJSON(t, engine, http.MethodPost, "/skills/"+one.ID+"/scope", `{"scope":"global"}`, one.Revision); w.Code != http.StatusBadRequest {
 		t.Fatalf("per-row flip of an imported skill = %d, want 400 (%s)", w.Code, w.Body.String())
 	}
 
 	// The group flips together, authors kept.
-	body := `{"repo":"https://github.com/o/r","scope":"global"}`
+	body := `{"expected":` + reviewRepo(t, engine, store.LocalUserID) + `,"repo":"https://github.com/o/r","scope":"global"}`
 	if w := doJSON(t, engine, http.MethodPost, "/skill-repos/scope", body); w.Code != http.StatusNoContent {
 		t.Fatalf("promote repo = %d (%s)", w.Code, w.Body.String())
 	}
@@ -339,6 +339,12 @@ func TestSkillRepoScopeGroup(t *testing.T) {
 			t.Fatalf("after promote %s = (%s, %s), want global and its author", sk.Name, sk.Scope, sk.OwnerID)
 		}
 	}
+	// A stale group cannot write a subset or overwrite an intervening edit.
+	stale := strings.Replace(body, "global", "private", 1)
+	if w := doJSON(t, engine, http.MethodPost, "/skill-repos/scope", stale); w.Code != 409 || !strings.Contains(w.Body.String(), "revision_conflict") {
+		t.Fatal(w.Code, w.Body)
+	}
+	body = `{"expected":` + reviewRepo(t, engine, store.LocalUserID) + `,"repo":"https://github.com/o/r","scope":"global"}`
 	// A second promote is a no-op the caller should hear about.
 	if w := doJSON(t, engine, http.MethodPost, "/skill-repos/scope", body); w.Code != http.StatusConflict {
 		t.Fatalf("re-promote = %d, want 409", w.Code)
@@ -360,7 +366,7 @@ func TestSkillRepoScopeGroup(t *testing.T) {
 	}
 
 	// Unpublishing returns the whole group to its author.
-	if w := doJSON(t, engine, http.MethodPost, "/skill-repos/scope", `{"repo":"https://github.com/o/r","scope":"private"}`); w.Code != http.StatusNoContent {
+	if w := doJSON(t, engine, http.MethodPost, "/skill-repos/scope", `{"expected":`+reviewRepo(t, engine, store.LocalUserID)+`,"repo":"https://github.com/o/r","scope":"private"}`); w.Code != http.StatusNoContent {
 		t.Fatalf("demote repo = %d (%s)", w.Code, w.Body.String())
 	}
 	rows, _ = st.ListMeta(t.Context(), store.LocalUserID, false)
@@ -403,7 +409,7 @@ func TestSkillSyncTargetsTheNamedGroup(t *testing.T) {
 	gh2 := fakeGitHub(t, "sha2", files)
 	h.githubAPI, h.githubRaw = gh2.URL, gh2.URL
 	w := doJSON(t, engine, http.MethodPost, "/skill-imports",
-		`{"url":"https://github.com/o/r","owner_id":"`+foreign+`"}`)
+		`{"expected":`+reviewRepo(t, engine, foreign)+`,"url":"https://github.com/o/r","owner_id":"`+foreign+`"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("sync of the foreign group = %d (%s)", w.Code, w.Body.String())
 	}
@@ -430,7 +436,7 @@ func TestSkillSyncTargetsTheNamedGroup(t *testing.T) {
 
 	// A group nobody holds is a 404, not a fresh group under their name.
 	w = doJSON(t, engine, http.MethodPost, "/skill-imports",
-		`{"url":"https://github.com/o/r","owner_id":"u-nobody"}`)
+		`{"expected":[],"url":"https://github.com/o/r","owner_id":"u-nobody"}`)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("sync of a group that does not exist = %d, want 404", w.Code)
 	}
@@ -446,7 +452,7 @@ func TestSkillSyncTargetsTheNamedGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	w = doJSON(t, engine, http.MethodPost, "/skill-imports",
-		`{"url":"https://github.com/o/r","owner_id":"`+shy+`"}`)
+		`{"expected":[],"url":"https://github.com/o/r","owner_id":"`+shy+`"}`)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("admin syncing a member's private group = %d, want 404", w.Code)
 	}
@@ -469,4 +475,21 @@ func listOwnSkills(t *testing.T, st *store.SkillStore, ownerID string) []store.S
 		}
 	}
 	return own
+}
+
+func reviewRepo(t *testing.T, e *gin.Engine, owner string) string {
+	t.Helper()
+	w := doJSON(t, e, "GET", "/skills", "")
+	var rows []store.Skill
+	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil {
+		t.Fatal(err)
+	}
+	out := []store.SkillReview{}
+	for _, row := range rows {
+		if row.OwnerID == owner && row.SourceRepo == "https://github.com/o/r" {
+			out = append(out, store.SkillReview{ID: row.ID, Revision: row.Revision})
+		}
+	}
+	b, _ := json.Marshal(out)
+	return string(b)
 }

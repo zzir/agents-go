@@ -3,7 +3,7 @@ import { api } from './api';
 import { fetchTimeline } from './sessionTimeline';
 import { mergeLiveTail } from './streamReducer';
 import { createTaskRouter, type TaskRouter, type TaskRouterDeps, type TaskViewState, type TaskWatch } from './taskEvents';
-import { refreshTraces, type TraceRow } from './traceRows';
+import { refreshTraces } from './traceRows';
 
 export function useTaskRouter(
   { updateSS, sessionOfRun, isDeleted, scheduleFrame }: Omit<TaskRouterDeps, 'refreshTranscript'>,
@@ -29,7 +29,7 @@ export function useTaskRouter(
       apply('transcript', view => ({ ...view, loaded: true, transcriptError: e?.message || 'request failed' }));
     });
     if (!includeTraces) return;
-    (api.sessions.traces(watch.childSessionId, { summary: true }) as Promise<TraceRow[] | null>).then(rows => {
+    (api.sessions.traces(watch.childSessionId, { summary: true })).then(rows => {
       apply('traces', view => ({ ...view, traceRuns: refreshTraces(view.traceRuns, rows), tracesError: undefined }));
     }).catch((e: Error) => {
       apply('traces', view => ({ ...view, tracesError: e?.message || 'request failed' }));

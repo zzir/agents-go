@@ -141,10 +141,10 @@ func TestMemoryWriteRuleByScope(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"content":"remember"`) {
 		t.Fatalf("session memory read = %d %s", w.Code, w.Body.String())
 	}
-	if w := doJSON(t, r.bob, http.MethodDelete, "/memories/"+infos[0].ID, ""); w.Code != 404 {
+	if w := reviewedJSON(t, r.bob, http.MethodDelete, "/memories/"+infos[0].ID, ""); w.Code != 404 {
 		t.Fatalf("bob deleting alice's session memory: %d", w.Code)
 	}
-	if w := doJSON(t, r.alice, http.MethodDelete, "/memories/"+infos[0].ID, ""); w.Code != 204 {
+	if w := reviewedJSON(t, r.alice, http.MethodDelete, "/memories/"+infos[0].ID, ""); w.Code != 204 {
 		t.Fatalf("alice deleting her session memory: %d %s", w.Code, w.Body.String())
 	}
 }
@@ -172,13 +172,13 @@ func TestMemoryValidationAndIdentity(t *testing.T) {
 	if w := doJSON(t, r.admin, http.MethodPut, "/memories/"+id, `{"scope_kind":"global","key":"other","content":"v2"}`); w.Code != 400 {
 		t.Fatalf("PUT with another key: %d", w.Code)
 	}
-	w := doJSON(t, r.admin, http.MethodPut, "/memories/"+id, `{"scope_kind":"global","key":"k","content":"v2"}`)
+	w := reviewedJSON(t, r.admin, http.MethodPut, "/memories/"+id, `{"scope_kind":"global","key":"k","content":"v2"}`)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"content":"v2"`) || !strings.Contains(w.Body.String(), `"id":"`+id+`"`) {
 		t.Fatalf("PUT: %d %s", w.Code, w.Body.String())
 	}
-	// An upsert by POST replaces too, keeping the row.
+	// Creation cannot overwrite the reviewed file.
 	code, out = r.post(r.admin, `{"scope_kind":"global","key":"k","content":"v3"}`)
-	if code != 201 || out["id"] != id || out["content"] != "v3" {
+	if code != 409 {
 		t.Fatalf("POST on an existing key: %d %v", code, out)
 	}
 }
@@ -195,6 +195,7 @@ func TestAgentDeleteCascadesItsMemoryOverHTTP(t *testing.T) {
 	aliceID := store.NewID()
 	mount := func(id, role string) *gin.Engine {
 		e := engineAs(id, role, mh)
+		e.GET("/agents/:id", wrap(ah.Get))
 		e.DELETE("/agents/:id", wrap(ah.Delete))
 		return e
 	}
@@ -220,7 +221,7 @@ func TestAgentDeleteCascadesItsMemoryOverHTTP(t *testing.T) {
 	}
 
 	ac, _ := remember("a")
-	if w := doJSON(t, alice, http.MethodDelete, "/agents/"+ac.ID, ""); w.Code != 204 {
+	if w := reviewedJSON(t, alice, http.MethodDelete, "/agents/"+ac.ID, ""); w.Code != 204 {
 		t.Fatalf("delete agent: %d %s", w.Code, w.Body.String())
 	}
 	if rows, _ := memories.ListScope(ctx, scopeOf(ac)); len(rows) != 0 {
@@ -233,7 +234,8 @@ func TestAgentDeleteCascadesItsMemoryOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	query := "agent&scope_id=" + ac.ID
-	if page := memoryPage(t, admin, query); len(page.Files) != 1 || page.Files[0].ID != id || !page.CanDelete || page.CanWrite {
+	page := memoryPage(t, admin, query)
+	if len(page.Files) != 1 || page.Files[0].ID != id || !page.CanDelete || page.CanWrite {
 		t.Fatalf("unexpected orphan permissions or files: %+v", page)
 	}
 	if w := doJSON(t, alice, http.MethodGet, "/memories/files?scope_kind="+query, ""); w.Code != 404 {
@@ -251,7 +253,7 @@ func TestAgentDeleteCascadesItsMemoryOverHTTP(t *testing.T) {
 		{"the admin cannot edit it either", admin, http.MethodPut, "/memories/" + id, edit, 404},
 		{"the admin deletes it", admin, http.MethodDelete, "/memories/" + id, "", 204},
 	} {
-		if w := doJSON(t, c.by, c.method, c.path, c.body); w.Code != c.want {
+		if w := doJSON(t, c.by, c.method, c.path, c.body, page.Files[0].Version); w.Code != c.want {
 			t.Fatalf("%s: %d %s", c.name, w.Code, w.Body.String())
 		}
 	}
@@ -282,7 +284,7 @@ func TestUserMemoryIsItsOwnersAlone(t *testing.T) {
 		if w := doJSON(t, e, http.MethodGet, "/memories/"+id, ""); w.Code != 404 {
 			t.Fatalf("%s reading alice's memory: %d", name, w.Code)
 		}
-		if w := doJSON(t, e, http.MethodDelete, "/memories/"+id, ""); w.Code != 404 {
+		if w := reviewedJSON(t, e, http.MethodDelete, "/memories/"+id, ""); w.Code != 404 {
 			t.Fatalf("%s deleting alice's memory: %d", name, w.Code)
 		}
 		if n := len(memoryPage(t, e, "user").Files); n != 0 {
@@ -293,11 +295,11 @@ func TestUserMemoryIsItsOwnersAlone(t *testing.T) {
 		t.Fatalf("alice lists %d of her own, want 2", n)
 	}
 	// An edit that leaves scope_id out is still hers.
-	w := doJSON(t, r.alice, http.MethodPut, "/memories/"+id, `{"scope_kind":"user","key":"language","content":"new"}`)
+	w := reviewedJSON(t, r.alice, http.MethodPut, "/memories/"+id, `{"scope_kind":"user","key":"language","content":"new"}`)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"content":"new"`) {
 		t.Fatalf("alice editing her own: %d %s", w.Code, w.Body.String())
 	}
-	if w := doJSON(t, r.alice, http.MethodDelete, "/memories/"+id, ""); w.Code != 204 {
+	if w := reviewedJSON(t, r.alice, http.MethodDelete, "/memories/"+id, ""); w.Code != 204 {
 		t.Fatalf("alice deleting her own: %d %s", w.Code, w.Body.String())
 	}
 }

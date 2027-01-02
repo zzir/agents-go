@@ -23,7 +23,8 @@ async function show(filter: Filter, query = '') {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   root = createRoot(document.createElement('div'));
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  vi.stubGlobal('fetch', vi.fn(async (request: string | Request) => {
+    const url = typeof request === 'string' ? request : new URL(request.url).pathname + new URL(request.url).search;
     requests.push(url.slice('/api/v1/'.length));
     return Response.json([]);
   }));

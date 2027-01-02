@@ -16,7 +16,7 @@ import { subscribe } from '@/lib/apiCache';
 import { PAGE_SIZE, useApi, useCopy, useNowTicker } from '@/lib/hooks';
 import { StatusLabel } from '@/lib/status';
 import { isLive } from '@/lib/streamReducer';
-import { TASK_KIND_WORKFLOW, type TaskRow } from '@/lib/protocol';
+import { TASK_KIND_WORKFLOW } from '@/lib/protocol';
 import { taskStateFromRow } from '@/lib/taskEvents';
 import { itemDuration, taskItem, type BackgroundItem } from '@/lib/background';
 import { viewHash } from '@/lib/route';
@@ -27,9 +27,6 @@ interface RunRow extends BackgroundItem {
   sessionId: string;
   sessionName: string;
 }
-
-interface TaskWithSession extends TaskRow { session_name?: string }
-interface TaskPage { items: TaskWithSession[]; total: number }
 
 type OpenRun = (sessionId: string, taskId: string) => void;
 
@@ -98,7 +95,7 @@ export function RunsView({ onOpenRun, onViewDefinitions, active }: {
   // useApi keeps the previous rows while loading or after a failure. Keep
   // their index with them so the pager always describes the visible rows.
   const { data, loading, error, reload } = useApi(async () => {
-    const result = await api.tasks.list({ kind: TASK_KIND_WORKFLOW, limit: PAGE_SIZE, offset: pageIndex * PAGE_SIZE }) as TaskPage;
+    const result = await api.tasks.list({ kind: TASK_KIND_WORKFLOW, limit: PAGE_SIZE, offset: pageIndex * PAGE_SIZE });
     return { ...result, index: pageIndex };
   }, [pageIndex]);
   const dirty = useRef(false);

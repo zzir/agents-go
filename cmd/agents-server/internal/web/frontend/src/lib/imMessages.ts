@@ -1,10 +1,10 @@
-import type { ApiSchemas } from './api';
+import type { HandlerImAccount, HandlerImReply, StoreImFollowupReceipt, StoreImOutbound } from '@/lib/api/types';
 import type { IMHistory, IMRun } from './im';
 import type { TimelineEntry } from './timeline';
 import { slackInput, slackText } from './imText';
 import { formatTime } from './time';
 
-type Account = ApiSchemas['handler.IMAccount'];
+type Account = Partial<HandlerImAccount>;
 
 interface EarlierMessage {
   sender: string;
@@ -160,9 +160,9 @@ function primary(run: IMRun, account?: Account, sender?: string): IMMessage | un
 export interface IMTraceLabel extends Pick<IMMessage, 'author' | 'source' | 'at'> { title: string }
 
 export interface IMTurnOutcome {
-  reply?: ApiSchemas['handler.IMReply'];
-  followup?: ApiSchemas['store.IMFollowupReceipt'];
-  deliveries: ApiSchemas['store.IMOutbound'][];
+  reply?: HandlerImReply;
+  followup?: StoreImFollowupReceipt;
+  deliveries: StoreImOutbound[];
 }
 
 function turnOutcomes(history: IMHistory | undefined, runs: Record<string, IMRun>) {

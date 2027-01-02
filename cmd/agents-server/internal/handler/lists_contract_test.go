@@ -73,7 +73,7 @@ func TestUpdateIsFullReplace(t *testing.T) {
 	engine.PUT("/agents/:id", wrap(ah.Update))
 	engine.GET("/agents/:id", wrap(ah.Get))
 
-	w := doJSON(t, engine, http.MethodPost, "/agents", `{"name":"a","model":"m","provider_id":"`+prov.ID+`"}`)
+	w := doJSON(t, engine, http.MethodPost, "/agents", `{"skills":[],"name":"a","model":"m","provider_id":"`+prov.ID+`"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create agent: %d (%s)", w.Code, w.Body.String())
 	}
@@ -87,7 +87,7 @@ func TestUpdateIsFullReplace(t *testing.T) {
 	}
 
 	// PUT without provider_id: a full replace clears it.
-	w = doJSON(t, engine, http.MethodPut, "/agents/"+created.ID, `{"name":"a","model":"m2"}`)
+	w = reviewedJSON(t, engine, http.MethodPut, "/agents/"+created.ID, `{"skills":[],"name":"a","model":"m2"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("update agent: %d (%s)", w.Code, w.Body.String())
 	}

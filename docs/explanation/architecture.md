@@ -207,11 +207,36 @@ cmd/agents-server/
 │   ├── attachments/            image attachments: the S3 client (SigV4, three operations) and the upload reaper
 │   ├── settings/               the settings registry and the typed reader
 │   ├── logging/                structured logging + context propagation
+│   ├── cmd/openapi/            finish media, security and schema constraints after swag
 │   ├── docs/                   generated OpenAPI 3.1 document, swagger.yaml (make openapi)
 │   ├── store/                  data layer (bun ORM; SQLite or PostgreSQL; the tables are listed under Database in docs/howto/workbench-deploy.md)
 │   ├── protocol/               wire types — WS messages, REST error envelope, the audit record
 │   └── web/                    embedded SPA static files
 ```
+
+### REST generation and trust boundaries
+
+The server builds one [OpenAPI document](../reference/protocol.md#openapi)
+from handler annotations, DTOs and `internal/cmd/openapi`. The embedded
+document is the input to Hey API. The browser's `src/lib/api.ts` maps
+domain inputs to named operations. `src/lib/api/transport.ts` binds each
+request to a login and checks the account again before publishing data.
+An obsolete response cannot supply credentials to another account or
+sign out a newer login. Lint confines generated operations and clients
+to the adapter. Mutation callers pass the original row for review.
+
+For multipart uploads, workspace archives and Playground streaming, the
+adapter handles the browser boundary, blob or stream itself. It uses the
+same authentication and error handling. The Playground reader checks
+each frame and requires a complete terminal response. Run events and interactive approvals
+use the separately maintained [WebSocket contract](../reference/protocol.md#websocket-protocol).
+Job state is opaque JSON until a workflow reader validates its step graph.
+Model input items, provider output and tool schemas also retain open JSON.
+
+Handlers check visibility before [reviewed writes](../reference/protocol.md#reviewed-configuration-writes).
+Stores compare the original resource and any set precondition while holding
+the write lock. Runtime synchronization follows commit. See
+[decision 5.211](decisions.md#5211-generate-the-browser-client-from-the-served-rest-contract).
 
 ### Request flow
 

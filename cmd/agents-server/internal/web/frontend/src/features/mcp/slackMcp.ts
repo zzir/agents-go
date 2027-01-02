@@ -1,10 +1,10 @@
-import type { ApiSchemas } from '@/lib/api';
+import type { StoreHttpMcpConfig } from '@/lib/api/types';
 
 // Keep the hint in sync with mcpservers.OAuthScopes. Blank stays blank on save.
 export const SLACK_DEFAULT_SCOPES = 'im:history search:read.im search:read.mpim search:read.private search:read.public';
 export const SLACK_EMPTY_CATALOG = 'Slack returned no tools. Check the Slack app’s MCP setting and OAuth user scopes.';
 
-export function isSlackOAuth(config?: ApiSchemas['store.HTTPMcpConfig']) {
+export function isSlackOAuth(config?: StoreHttpMcpConfig) {
   return config?.auth_mode === 'oauth' && slackMcpEndpoint(config.endpoint) === 'official';
 }
 

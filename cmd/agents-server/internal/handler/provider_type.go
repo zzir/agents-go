@@ -17,6 +17,7 @@ import (
 //	@Produce		json
 //	@Success		200	{array}	providers.TypeInfo
 //	@Security		BearerAuth
+//	@ID				listProviderTypes
 //	@Router			/provider-types [get]
 func ProviderTypeList(c *gin.Context) error {
 	c.JSON(http.StatusOK, providers.Types())

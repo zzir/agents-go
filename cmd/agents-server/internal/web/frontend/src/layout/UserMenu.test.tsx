@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 function mount(compact = false, hubs?: ComponentProps<typeof UserMenu>['hubs']) {
-  const account = { me: { id: 'me', name: 'Local', email: 'user@example.org' }, loading: false, error: false, reload: vi.fn() };
+  const account = { me: { role: 'member', id: 'me', name: 'Local', email: 'user@example.org' }, loading: false, error: false, reload: vi.fn() };
   act(() => root.render(
     <MeContext value={account}><UserMenu hubs={hubs} compact={compact} onSettingsOpen={settings} /></MeContext>,
   ));

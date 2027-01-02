@@ -66,7 +66,7 @@ func TestGuardrailConfigObjectRoundTrip(t *testing.T) {
 
 	// Editing from the list item round-trips without losing the config.
 	upd := `{"name":"g","stages":["input"],"mode":"regex","config":{"pattern":"updated"}}`
-	w = doJSON(t, engine, http.MethodPut, "/guardrails/"+stored.ID, upd)
+	w = doJSON(t, engine, http.MethodPut, "/guardrails/"+stored.ID, upd, stored.Revision)
 	if w.Code != http.StatusOK {
 		t.Fatalf("update: got %d (body %s)", w.Code, w.Body.String())
 	}

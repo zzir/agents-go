@@ -64,7 +64,7 @@ func (s *TaskStore) createIMTask(ctx context.Context, t *Task) error {
 			return err
 		}
 		var parent, child Session
-		if err := shareRow(ctx, tx, &parent, "id=?", t.ParentSessionID); err != nil {
+		if err := lockRow(ctx, tx, &parent, "id=?", t.ParentSessionID); err != nil {
 			return err
 		}
 		if err := shareRow(ctx, tx, &child, "id=?", t.ChildSessionID); err != nil {
@@ -85,6 +85,9 @@ func (s *TaskStore) createIMTask(ctx context.Context, t *Task) error {
 		if a.ID != root.AccountID || a.Version != root.Version || a.OwnerID != parent.OwnerID ||
 			(t.Kind == TaskKindCommand && !a.TaskCommands) || (t.Kind != TaskKindCommand && !slices.Contains(a.TaskAgents, t.AgentConfigID)) {
 			return ErrIMAccess
+		}
+		if err := rotateSessionAncestors(ctx, tx, parent.ID, true); err != nil {
+			return err
 		}
 		t.ParentSessionGen, t.ChildSessionGen = parent.Gen, child.Gen
 		_, err = tx.NewInsert().Model(t).Exec(ctx)

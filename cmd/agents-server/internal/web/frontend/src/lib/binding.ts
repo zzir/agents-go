@@ -33,7 +33,7 @@ export interface Workspace {
   storage_hint?: string;
   /* The row's write counter: an update sends back the one it was edited
      against, and a concurrent write answers 409. */
-  revision?: number;
+  revision?: string;
   /* How many sessions bind this workspace — the confirm step says how many an
      environment change reaches. */
   session_count?: number;

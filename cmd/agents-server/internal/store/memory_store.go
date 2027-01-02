@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
+
 	"strings"
 	"time"
 
@@ -112,20 +112,17 @@ func (s *MemoryStore) GetByKey(ctx context.Context, sc MemoryScope, key string) 
 }
 
 // Version names the file and the write, including after delete and recreate.
-func (m *Memory) Version() string { return memoryVersion(m.ID, m.UpdatedAt) }
-
-func memoryVersion(id string, at time.Time) string {
-	return id + "." + strconv.FormatInt(at.UnixMicro(), 10)
-}
+func (m *Memory) Version() string { return Revision{m.ID, m.EditVersion}.String() }
 
 // MemoryFile describes a file without loading its body or application metadata.
 type MemoryFile struct {
-	ID        string    `json:"id"`
-	Key       string    `json:"key"`
-	Bytes     int       `json:"bytes"`
-	WrittenBy string    `json:"written_by"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Version   string    `bun:"-" json:"version"`
+	EditVersion int64     `json:"-"`
+	ID          string    `json:"id"`
+	Key         string    `json:"key"`
+	Bytes       int       `json:"bytes"`
+	WrittenBy   string    `json:"written_by"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	Version     string    `bun:"-" json:"version"`
 }
 
 // ListFiles reads a page in key order. A zero limit selects the entire scope.
@@ -135,7 +132,7 @@ func (s *MemoryStore) ListFiles(ctx context.Context, sc MemoryScope, after strin
 
 func memoryFiles(ctx context.Context, db bun.IDB, sc MemoryScope, after string, limit int) ([]MemoryFile, error) {
 	q := scopedMemories(db.NewSelect().Model((*Memory)(nil)), sc).
-		Column("id", "key", "written_by", "updated_at")
+		Column("id", "key", "written_by", "updated_at", "edit_version")
 	if db.Dialect().Name() == dialect.PG {
 		q = q.ColumnExpr("octet_length(mem.content) AS bytes")
 	} else {
@@ -152,7 +149,7 @@ func memoryFiles(ctx context.Context, db bun.IDB, sc MemoryScope, after string, 
 		return nil, fmt.Errorf("listing %s memory files: %w", sc.Kind, err)
 	}
 	for i := range rows {
-		rows[i].Version = memoryVersion(rows[i].ID, rows[i].UpdatedAt)
+		rows[i].Version = Revision{rows[i].ID, rows[i].EditVersion}.String()
 	}
 	return rows, nil
 }
@@ -185,9 +182,6 @@ func (s *MemoryStore) AppendContent(ctx context.Context, sc MemoryScope, key, te
 	return s.apply(ctx, m, memory.Change{Op: "append", Key: key, Text: text}, guard)
 }
 
-// Delete removes one memory by id. User and model actions go through ApplyAs.
-func (s *MemoryStore) Delete(ctx context.Context, id string) error { return s.delete(ctx, id) }
-
 func clampMemoryLimit(request, policy int) int {
 	if request > 0 && (policy == 0 || request < policy) {
 		return request
@@ -205,7 +199,14 @@ func (s *MemoryStore) apply(ctx context.Context, m *Memory, c memory.Change, gua
 	c.MaxBytes = clampMemoryLimit(c.MaxBytes, policy.MaxBytes)
 	c.MaxKeys = clampMemoryLimit(c.MaxKeys, policy.MaxKeys)
 	c.MaxIndexBytes = clampMemoryLimit(c.MaxIndexBytes, policy.MaxIndexBytes)
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		// Take the parent write lock before the editor check and scope lock.
+		// Two editors cannot safely upgrade shared locks after serialization.
+		if sc.Kind == MemoryScopeAgent {
+			if _, err := tx.NewUpdate().Model((*AgentConfig)(nil)).Set("set_revision=?", NewID()).Where("id=?", sc.ID).Exec(ctx); err != nil {
+				return err
+			}
+		}
 		if guard != nil {
 			if err := guard(ctx, tx); err != nil {
 				return err
@@ -271,13 +272,14 @@ func applyMemory(ctx context.Context, tx bun.Tx, sc MemoryScope, m *Memory, c me
 	if m.WrittenBy == MemoryWrittenByModel && c.Op != "write" {
 		m.Metadata = prev.Metadata
 	}
+	m.EditVersion = prev.EditVersion + 1
 	m.ID, m.CreatedAt = prev.ID, prev.CreatedAt
 	m.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
 	if !m.UpdatedAt.After(prev.UpdatedAt) {
 		m.UpdatedAt = prev.UpdatedAt.Add(time.Microsecond)
 	}
 	res, err := tx.NewUpdate().Model((*Memory)(nil)).
-		Set("key = ?", m.Key).Set("content = ?", m.Content).Set("metadata = ?", m.Metadata).
+		Set("edit_version=?", m.EditVersion).Set("key = ?", m.Key).Set("content = ?", m.Content).Set("metadata = ?", m.Metadata).
 		Set("written_by = ?", m.WrittenBy).Set("owner_id = ?", uuidOrNull(m.OwnerID)).Set("updated_at = ?", m.UpdatedAt).
 		Where("id = ?", m.ID).Exec(ctx)
 	if err != nil {
@@ -312,6 +314,7 @@ func copySessionMemories(ctx context.Context, tx bun.IDB, src, dst session.Ref) 
 	}
 	for i := range rows {
 		rows[i].ID = ""
+		rows[i].EditVersion = 1
 		rows[i].ScopeID, rows[i].Gen = dst.ID, dst.Gen
 	}
 	if _, err := tx.NewInsert().Model(&rows).Exec(ctx); err != nil {

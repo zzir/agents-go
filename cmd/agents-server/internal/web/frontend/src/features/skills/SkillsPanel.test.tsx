@@ -95,7 +95,7 @@ describe('Skills add actions', () => {
     });
     expect(button('Import')!.disabled).toBe(false);
     await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
-    expect(importSkill).toHaveBeenCalledExactlyOnceWith(url, undefined);
+    expect(importSkill).toHaveBeenCalledExactlyOnceWith(url, [], undefined);
     expect(button('New skill')).toBeDefined();
   });
 });

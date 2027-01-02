@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -172,6 +171,7 @@ func (h *AgentConfigHandler) providerRef(c *gin.Context, ac *store.AgentConfig, 
 //	@Success	200	{array}		store.AgentConfig
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listAgents
 //	@Router		/agents [get]
 func (h *AgentConfigHandler) List(c *gin.Context) error {
 	configs, err := listVisible(c, h.store.CrudStore)
@@ -189,19 +189,24 @@ func (h *AgentConfigHandler) List(c *gin.Context) error {
 //	@Tags			agents
 //	@Accept			json
 //	@Produce		json
-//	@Param			agent	body		store.AgentConfig	true	"Agent configuration"
+//	@Param			agent	body		agentCreate	true	"Agent configuration"
 //	@Success		201		{object}	store.AgentConfig
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				createAgent
 //	@Router			/agents [post]
 func (h *AgentConfigHandler) Create(c *gin.Context) error {
-	var ac store.AgentConfig
-	if err := c.ShouldBindJSON(&ac); err != nil {
+	if err := rejectCreateReview(c); err != nil {
+		return err
+	}
+	var input agentCreate
+	if err := decodeObject(c, &input, "name", "model", "skills"); err != nil {
 		return badRequest(err.Error())
 	}
-	// id and timestamps are server-owned: BeforeAppendModel stamps the zero ones.
-	ac.ID, ac.CreatedAt = "", time.Time{}
+	ac := input.row()
+	ac.Scope = input.Scope
+
 	if err := stampCreateScope(c, &ac.Scope, &ac.OwnerID); err != nil {
 		return err
 	}
@@ -230,6 +235,7 @@ func (h *AgentConfigHandler) Create(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getAgent
 //	@Router		/agents/{id} [get]
 func (h *AgentConfigHandler) Get(c *gin.Context) error {
 	ac, err := gatedRow(c, h.store.CrudStore, agentScope, visibleRow)
@@ -247,25 +253,34 @@ func (h *AgentConfigHandler) Get(c *gin.Context) error {
 //	@Tags			agents
 //	@Accept			json
 //	@Produce		json
-//	@Param			id		path		string				true	"Agent ID"
-//	@Param			agent	body		store.AgentConfig	true	"Agent configuration"
+//	@Param			id		path		string		true	"Agent ID"
+//	@Param			agent	body		AgentInput	true	"Agent configuration"
 //	@Success		200		{object}	store.AgentConfig
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				replaceAgent
 //	@Router			/agents/{id} [put]
 func (h *AgentConfigHandler) Update(c *gin.Context) error {
-	var ac store.AgentConfig
-	if err := c.ShouldBindJSON(&ac); err != nil {
+	var input AgentInput
+	if err := decodeObject(c, &input, "name", "model", "skills"); err != nil {
 		return badRequest(err.Error())
 	}
-	ctx := c.Request.Context()
+	ac := input.row()
+
 	id := c.Param("id")
 	cur, err := gatedRow(c, h.store.CrudStore, agentScope, editableRow)
 	if err != nil {
 		return err
 	}
+	if err := reviewScoped(c, cur, false); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
 	// Scope and owner never move on an update (POST /:id/scope does); the
 	// validation runs with the row's real scope.
 	ac.Scope, ac.OwnerID = cur.Scope, cur.OwnerID
@@ -284,11 +299,7 @@ func (h *AgentConfigHandler) Update(c *gin.Context) error {
 	if err != nil {
 		return err // duplicate name -> 409, not-found -> 404
 	}
-	updated, err := h.store.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	c.JSON(http.StatusOK, updated)
+	c.JSON(http.StatusOK, ac)
 	return nil
 }
 
@@ -302,6 +313,11 @@ func (h *AgentConfigHandler) Update(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision		header	string	true	"Original configuration revision"
+//	@Param			Expected-Set-Revision	header	string	true	"Reviewed dependency set"
+//
+//	@ID				deleteAgent
 //	@Router			/agents/{id} [delete]
 func (h *AgentConfigHandler) Delete(c *gin.Context) error {
 	if err := deleteOwned(c, h.store.CrudStore, agentScope, h.store.DeleteOwnedBy); err != nil {
@@ -323,6 +339,10 @@ func (h *AgentConfigHandler) Delete(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"a promote holds non-global references"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target scope"
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			setAgentScope
 //	@Router		/agents/{id}/scope [post]
 func (h *AgentConfigHandler) SetScope(c *gin.Context) error {
 	// The store rechecks ownership and references after the handler's validation.
@@ -345,6 +365,10 @@ func (h *AgentConfigHandler) SetScope(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"malformed body, or no such user"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target owner's namespace"
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			setAgentOwner
 //	@Router		/agents/{id}/owner [put]
 func (h *AgentConfigHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, userID string) error {
@@ -353,6 +377,10 @@ func (h *AgentConfigHandler) SetOwner(c *gin.Context) error {
 			return err
 		}
 		// References are re-validated as the new owner — decisions §5.29.
+		if err := reviewScoped(c, ac, false); err != nil {
+			return err
+		}
+		ctx = c.Request.Context()
 		ac.OwnerID = userID
 		if err := h.validateAgentConfig(c, ac); err != nil {
 			return err
@@ -367,3 +395,57 @@ func (h *AgentConfigHandler) SetOwner(c *gin.Context) error {
 
 // agentScope reads an agent's (scope, owner) pair for the scoped-CRUD gates.
 func agentScope(a *store.AgentConfig) (string, string) { return a.Scope, a.OwnerID }
+
+// AgentInput accepts only editable fields.
+type AgentInput struct {
+	Name          string                `json:"name"`
+	Description   string                `json:"description,omitempty"`
+	Avatar        string                `json:"avatar,omitempty"`
+	Instructions  string                `json:"instructions"`
+	Model         string                `json:"model"`
+	ProviderID    string                `json:"provider_id,omitempty"`
+	ContextWindow int                   `json:"context_window,omitempty"`
+	Behavior      agentBehavior         `json:"behavior"`
+	Resilience    store.ResilienceGroup `json:"resilience"`
+	Guardrails    store.GuardrailGroup  `json:"guardrails"`
+	Session       store.SessionGroup    `json:"session"`
+	Approval      store.ApprovalGroup   `json:"approval"`
+	Compaction    store.CompactionGroup `json:"compaction"`
+	Memory        store.MemoryGroup     `json:"memory"`
+	ModelSettings string                `json:"model_settings,omitempty"`
+	Tools         store.StringList      `json:"tools,omitempty"`
+	Skills        store.StringList      `json:"skills"`
+	Handoffs      store.StringList      `json:"handoffs,omitempty"`
+	ErrorHandlers string                `json:"error_handlers,omitempty"`
+}
+type agentCreate struct {
+	AgentInput
+	Scope string `json:"scope,omitempty"`
+}
+
+func (in AgentInput) row() store.AgentConfig {
+	return store.AgentConfig{
+		Name:          in.Name,
+		Description:   in.Description,
+		Avatar:        in.Avatar,
+		Instructions:  in.Instructions,
+		Model:         in.Model,
+		ProviderID:    in.ProviderID,
+		ContextWindow: in.ContextWindow,
+		Behavior:      store.BehaviorGroup(in.Behavior),
+		Resilience:    in.Resilience,
+		Guardrails:    in.Guardrails,
+		Session:       in.Session,
+		Approval:      in.Approval,
+		Compaction:    in.Compaction,
+		Memory:        in.Memory,
+		ModelSettings: in.ModelSettings,
+		Tools:         in.Tools,
+		Skills:        in.Skills,
+		Handoffs:      in.Handoffs,
+		ErrorHandlers: in.ErrorHandlers,
+	}
+}
+
+// Keep persistence decoding independent of the closed HTTP request.
+type agentBehavior store.BehaviorGroup

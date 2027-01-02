@@ -556,7 +556,7 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 
 // Receipt records a transport result or a versioned operator resolution.
 func (s *IMStore) Receipt(ctx context.Context, p *IMOutbound, status, ts, code string, delay time.Duration) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		// Take the installation lock before any file or post lock. An upload
 		// with no share attempt can turn an unknown result into a retry.
 		var account IMAccount
@@ -598,7 +598,7 @@ func (s *IMStore) Receipt(ctx context.Context, p *IMOutbound, status, ts, code s
 			return err
 		}
 		if err := requireRows(res); err != nil {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		if status == "posted" && (p.Kind == "approval_dm" || p.Kind == "approval") {
 			if err := trackCard(ctx, tx, p.ID); err != nil {
@@ -646,7 +646,10 @@ func (s *IMStore) ResolvePost(ctx context.Context, a *IMAccount, id string, vers
 	if p.AccountID != a.ID {
 		return ErrNotFound
 	}
-	if p.Version != version || (p.Status != "unknown" && p.Status != "failed") {
+	if p.Version != version {
+		return errIMRevision
+	}
+	if p.Status != "unknown" && p.Status != "failed" {
 		return ErrIMConflict
 	}
 	switch action {
@@ -816,7 +819,7 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 }
 
 func (s *IMStore) removeConnection(ctx context.Context, id, actor string, version int, release bool) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if release {
 			if err := requireIMAdmin(ctx, tx, actor); err != nil {
 				return err
@@ -837,7 +840,10 @@ func (s *IMStore) removeConnection(ctx context.Context, id, actor string, versio
 		} else if a.OwnerID != actor {
 			return ErrNotFound
 		}
-		if a.Enabled || a.Version != version {
+		if a.Version != version {
+			return errIMRevision
+		}
+		if a.Enabled {
 			return ErrIMConflict
 		}
 		if err := checkIMIdle(ctx, tx, "account_id", id); err != nil {
@@ -862,7 +868,7 @@ func (s *IMStore) removeConnection(ctx context.Context, id, actor string, versio
 		if _, err := tx.NewDelete().Model((*IMConversation)(nil)).Where("session_id IN (?)", tx.NewSelect().Model((*Session)(nil)).Column("id").Where("im_account_id=?", id)).Exec(ctx); err != nil {
 			return err
 		}
-		if _, err := tx.NewUpdate().Model((*Session)(nil)).Set("im_kind='detached'").Set("im_account_id=NULL").Set("im_place_id=NULL").Where("im_account_id=?", id).Exec(ctx); err != nil {
+		if _, err := tx.NewUpdate().Model((*Session)(nil)).Set("edit_version=edit_version+1").Set("im_kind='detached'").Set("im_account_id=NULL").Set("im_place_id=NULL").Where("im_account_id=?", id).Exec(ctx); err != nil {
 			return err
 		}
 		schedules := tx.NewSelect().Model((*IMSchedule)(nil)).Column("id").Where("account_id=?", id)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect"
 )
 
 // repoLabelOf reduces an import source to the prefix its skills' names carry:
@@ -144,8 +145,11 @@ var ErrGroupExists = errors.New("the new owner already has this repository")
 // in one transaction (decisions §5.31): ErrGroupExists when newOwner already
 // holds one, ErrNoSuchUser when the account is gone, a taken name a UNIQUE error.
 func (s *SkillStore) SetRepoOwner(ctx context.Context, repo, ownerID, newOwner string) error {
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := requireUser(ctx, tx, newOwner); err != nil {
+			return err
+		}
+		if err := lockReviewedRepo(ctx, tx, repo, ownerID); err != nil {
 			return err
 		}
 		if _, held, err := lockedRepoGroup(ctx, tx, repo, ownerID); err != nil {
@@ -159,7 +163,7 @@ func (s *SkillStore) SetRepoOwner(ctx context.Context, repo, ownerID, newOwner s
 			return ErrGroupExists
 		}
 		res, err := tx.NewUpdate().Model((*Skill)(nil)).
-			Set("owner_id = ?", newOwner).
+			Set("edit_version=edit_version+1").Set("owner_id = ?", newOwner).
 			Set("updated_at = ?", time.Now().UTC()).
 			Where("source_repo = ?", repo).
 			Where("owner_id = ?", ownerID).
@@ -178,21 +182,28 @@ func (s *SkillStore) SetRepoOwner(ctx context.Context, repo, ownerID, newOwner s
 // SetRepoScope flips a repo group (detached rows included) in one statement,
 // all or nothing (decisions §5.31). Returns how many rows flipped.
 func (s *SkillStore) SetRepoScope(ctx context.Context, repo, ownerID, scope string) (int, error) {
-	res, err := s.db.NewUpdate().Model((*Skill)(nil)).
-		Set("scope = ?", scope).
-		Set("updated_at = ?", time.Now().UTC()).
-		Where("source_repo = ?", repo).
-		Where("owner_id = ?", ownerID).
-		Where("scope != ?", scope).
-		Exec(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("setting repo %s scope: %w", repo, err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("setting repo %s scope: %w", repo, err)
-	}
-	return int(n), nil
+	var count int64
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		if err := lockReviewedRepo(ctx, tx, repo, ownerID); err != nil {
+			return err
+		}
+		res, err := tx.NewUpdate().Model((*Skill)(nil)).
+			Set("edit_version=edit_version+1").Set("scope = ?", scope).
+			Set("updated_at = ?", time.Now().UTC()).
+			Where("source_repo = ?", repo).
+			Where("owner_id = ?", ownerID).
+			Where("scope != ?", scope).
+			Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("setting repo %s scope: %w", repo, err)
+		}
+		count, err = res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("setting repo %s scope: %w", repo, err)
+		}
+		return nil
+	})
+	return int(count), err
 }
 
 // ImportDoc is one fetched SKILL.md ready to land: its place in the source
@@ -212,7 +223,10 @@ type ImportOutcome struct {
 // the caller resolved wantScope/wantExisted is ErrOwnershipChanged.
 func (s *SkillStore) ApplyImport(ctx context.Context, repo, owner, wantScope string, wantExisted bool, docs []ImportDoc) ([]ImportOutcome, error) {
 	var out []ImportOutcome
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		if err := lockReviewedRepo(ctx, tx, repo, owner); err != nil {
+			return err
+		}
 		scope, existed, err := lockedRepoGroup(ctx, tx, repo, owner)
 		if err != nil {
 			return err
@@ -299,6 +313,7 @@ func importDoc(ctx context.Context, tx bun.Tx, repo, owner, scope string, d Impo
 		return "unchanged", "", nil
 	}
 	upd := *prev
+	upd.EditVersion++
 	upd.Name, upd.Description, upd.Content, upd.SourceSHA = d.Name, d.Description, d.Content, d.SHA
 	if _, err := tx.NewUpdate().Model(&upd).
 		ExcludeColumn("id", "created_at").
@@ -315,4 +330,55 @@ func importWriteReason(err error, name string) string {
 		return "name " + name + " already in use"
 	}
 	return err.Error()
+}
+
+// SkillReview identifies one member of a reviewed repository group.
+type SkillReview struct {
+	ID       string `json:"id"`
+	Revision string `json:"revision"`
+}
+type skillReviewKey struct{}
+
+// WithSkillReview pins the entire group. An empty slice requires a new group.
+func WithSkillReview(ctx context.Context, expected []SkillReview) (context.Context, error) {
+	seen := make(map[string]string, len(expected))
+	for _, item := range expected {
+		rev, err := ParseRevision([]string{item.Revision})
+		if err != nil || rev.ID != item.ID || seen[item.ID] != "" {
+			return nil, ErrInvalidRevision
+		}
+		seen[item.ID] = item.Revision
+	}
+	return context.WithValue(ctx, skillReviewKey{}, seen), nil
+}
+
+func lockReviewedRepo(ctx context.Context, tx bun.Tx, repo, owner string) error {
+	// Serialize even the first import and both sides of a transfer. All network
+	// work has already finished. Lock individual rows against local edits.
+	if tx.Dialect().Name() == dialect.PG {
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(7711,hashtext(?))", repo); err != nil {
+			return err
+		}
+	}
+	expected, ok := ctx.Value(skillReviewKey{}).(map[string]string)
+	if !ok {
+		return nil
+	}
+	var rows []Skill
+	q := tx.NewSelect().Model(&rows).Column("id", "edit_version").Where("source_repo = ? AND owner_id = ?", repo, owner).Order("id")
+	if err := rowLock(q, "UPDATE").Scan(ctx); err != nil {
+		return err
+	}
+	if len(rows) != len(expected) {
+		return ErrRevisionConflict
+	}
+	for _, r := range rows {
+		if expected[r.ID] != r.Revision {
+			return ErrRevisionConflict
+		}
+	}
+	if root, ok := ctx.Value(reviewKey{}).(Review); ok && expected[root.Target.ID] != root.Target.String() {
+		return ErrRevisionConflict
+	}
+	return nil
 }

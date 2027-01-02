@@ -26,6 +26,8 @@ import (
 const maxImportSkills = 200
 
 type skillImportReq struct {
+	Expected []store.SkillReview `json:"expected"`
+
 	URL string `json:"url" binding:"required"`
 	// OwnerID names WHICH group this import refreshes (an admin syncing a
 	// member's published repo); empty means the caller's own.
@@ -96,10 +98,11 @@ func (h *SkillHandler) resolveImportTarget(c *gin.Context, repo, wantOwner strin
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		502		{object}	ErrorResponse	"fetch failed"
 //	@Security		BearerAuth
+//	@ID				importSkills
 //	@Router			/skill-imports [post]
 func (h *SkillHandler) Import(c *gin.Context) error {
 	var req skillImportReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, "expected", "url"); err != nil {
 		return badRequest("url is required")
 	}
 	rawURL := strings.TrimSpace(req.URL)
@@ -111,6 +114,11 @@ func (h *SkillHandler) Import(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
+	ctx, err := store.WithSkillReview(c.Request.Context(), req.Expected)
+	if err != nil {
+		return badRequest("invalid expected skills")
+	}
+	c.Request = c.Request.WithContext(ctx)
 	// One deadline over the whole import: a GitHub walk is up to ~202 serial
 	// fetches — see protocol.md, Skills.
 	ctx, cancel := context.WithTimeout(c.Request.Context(), skillImportBudget)

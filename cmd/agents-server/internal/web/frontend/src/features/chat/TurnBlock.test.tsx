@@ -170,7 +170,7 @@ describe('TurnBlock controls', () => {
       runs: [{ id: 'r', destination: 'thread', source: 'slack', status: 'completed' }],
       replies: { r: { text } },
       followups: { r: { status: 'scheduled', fixed_message: true, run_at: '2026-12-27T17:49:12Z', time_zone: 'Asia/Shanghai', message: 'Stand up' } },
-      deliveries: [{ id: 'o', run_id: 'r', kind: 'reply', part: 1, parts: 1, status: posted ? 'posted' : 'pending', posted_ts: posted ? '2.000001' : '' }],
+      deliveries: [{ id: 'o', revision: 'o.1', run_id: 'r', kind: 'reply', part: 1, parts: 1, status: posted ? 'posted' : 'pending', posted_ts: posted ? '2.000001' : '' }],
     }).outcomes(rows).get(1);
     const { host, rerender, unmount } = turn(session, actions, { parts, runId: undefined });
     expect(host.textContent).not.toContain('raw reply');
@@ -208,7 +208,7 @@ describe('TurnBlock controls', () => {
     ['unknown', 'Slack delivery unconfirmed · 1/2 sent'], ['cancelled', 'Slack reply cancelled · 1/2 sent'],
     ['posted', 'Reply sent to Slack'], ['missing', 'Slack delivery unconfirmed · 1/2 sent'],
   ])('keeps the planned answer visible for a %s second part', (status, label) => {
-    const first = { id: 'a', part: 1, parts: 2, status: 'posted', posted_ts: '1.0' };
+    const first = { id: 'a', revision: 'a.1', part: 1, parts: 2, status: 'posted', posted_ts: '1.0' };
     const deliveries = status === 'missing' ? [first] : [first, { ...first, id: 'b', part: 2, status, posted_ts: status === 'posted' ? '2.0' : '' }];
     const imOutcome: IMTurnOutcome = { reply: { text: 'Full reply' }, deliveries };
     const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, im: true, agentAvatars: {} }, actions, { parts: [], imOutcome });
@@ -222,7 +222,7 @@ describe('TurnBlock controls', () => {
     ['fallback', '', 'Slack delivery unconfirmed'],
     ['fallback', '3.0', 'Truncated reply sent to Slack'],
   ])('distinguishes file shares from text fallback (%s, %s)', (stage, posted_ts, label) => {
-    const deliveries = [{ id: 'a', part: 1, parts: 1, status: 'posted', posted_ts, file: { stage } }];
+    const deliveries = [{ id: 'a', revision: 'a.1', part: 1, parts: 1, status: 'posted', posted_ts, file: { stage } }];
     const imOutcome = { reply: { text: 'Full answer', truncated: stage === 'fallback' }, deliveries };
     const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, im: true, agentAvatars: {} }, actions, { parts: [], imOutcome });
     expect(host.querySelector('.im-turn-receipts')?.textContent).toBe(label);

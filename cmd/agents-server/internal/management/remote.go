@@ -52,7 +52,7 @@ func (c *change) provider() error {
 			return err
 		}
 		p = old
-		c.pin([]any{p.Scope, p.OwnerID, p.UpdatedAt, p.AuthMode, p.APIKey != "", p.ChatGPTToken != ""})
+		c.pin([]any{p.Scope, p.OwnerID, p.Revision, p.AuthMode, p.APIKey != "", p.ChatGPTToken != ""})
 		if err := c.references("providers", p.ID, c.op == authz.Delete); err != nil {
 			return err
 		}
@@ -111,7 +111,7 @@ func (c *change) mcp() error {
 		if json.Unmarshal(m.Config, &h) != nil {
 			return ErrInvalid
 		}
-		c.pin([]any{m.Scope, m.OwnerID, m.UpdatedAt, m.OAuthToken != "", h.ReadOnlyTools})
+		c.pin([]any{m.Scope, m.OwnerID, m.Revision, m.OAuthToken != "", h.ReadOnlyTools})
 		if err := c.references("mcp", m.ID, c.op == authz.Delete); err != nil {
 			return err
 		}

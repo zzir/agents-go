@@ -18,19 +18,14 @@ export const SESSION_REMOVED = 'sessions:removed';
 // which the form holding the picker makes when it saves (invariant 69).
 export const NEW_SESSION = '__new_session__';
 
-// withPickedSession runs `work` against the picked session, making it first
-// when the pick is NEW_SESSION; a refusal takes the new session back.
-export async function withPickedSession<T>(picked: string, create: () => Promise<unknown>, work: (sessionId: string) => Promise<T>): Promise<T> {
+// The follow-up may already have committed when the response is lost.
+// Keep the session for reconciliation and never replay the command.
+export async function withPickedSession<T>(picked: string, create: () => Promise<{id?: string}>, work: (sessionId: string) => Promise<T>): Promise<T> {
   if (picked !== NEW_SESSION) return work(picked);
-  const made = ((await create()) as { id: string }).id;
-  try {
-    const out = await work(made);
-    invalidate(SESSION_LISTS);
-    return out;
-  } catch (e) {
-    void api.sessions.delete(made).catch(() => undefined);
-    throw e;
-  }
+  const made = await create();
+  invalidate(SESSION_LISTS);
+  if (!made.id) throw new Error('Check the session list before continuing.');
+  return work(made.id);
 }
 const NEW_SESSION_TEXT = 'New session';
 
@@ -39,7 +34,7 @@ const NEW_SESSION_TEXT = 'New session';
 // overlay fitting neither above nor below lands clamped at the screen's far left.
 export function SessionPicker({ value, onChange, anchorRef, placeholder = 'Select a session…' }:
   { value: string; onChange: (id: string) => void; placeholder?: string; anchorRef?: RefObject<HTMLButtonElement | null> }) {
-  const { data: sessions } = useApi<SessionRef[]>(() => api.sessions.list() as Promise<SessionRef[]>);
+  const { data: sessions } = useApi<SessionRef[]>(() => api.sessions.list());
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
 
@@ -88,7 +83,7 @@ export function SessionPicker({ value, onChange, anchorRef, placeholder = 'Selec
 export function UnboundHint({ sessionId, what }: { sessionId: string; what: string }) {
   const isNew = sessionId === NEW_SESSION;
   const { data } = useApi<SessionRef | null>(
-    () => (sessionId && !isNew ? api.sessions.get(sessionId) as Promise<SessionRef> : Promise.resolve(null)),
+    () => (sessionId && !isNew ? api.sessions.get(sessionId) : Promise.resolve(null)),
     [sessionId],
   );
   if (!sessionId || (!isNew && (!data || data.workspace_id))) return null;

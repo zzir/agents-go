@@ -12,6 +12,7 @@ export function useReadOnly(): boolean {
 // A row of the five scoped entities: scope decides who sees it, owner_id
 // names its creator — permanent, kept across scope flips.
 export interface ScopedRow {
+  revision?: string;
   scope?: string;
   owner_id?: string;
 }

@@ -34,7 +34,7 @@ func authority(ctx context.Context, db bun.IDB, kind, id string) (int64, error) 
 
 func demoteGrants(ctx context.Context, tx bun.Tx, owner string) error {
 	var list []AgentConfig
-	if err := rowLock(tx.NewSelect().Model(&list).Column("id", "behavior").Where("owner_id=? AND behavior LIKE ?", owner, "%management%"), "UPDATE").Scan(ctx); err != nil {
+	if err := rowLock(tx.NewSelect().Model(&list).Column("id", "behavior", "edit_version").Where("owner_id=? AND behavior LIKE ?", owner, "%management%"), "UPDATE").Scan(ctx); err != nil {
 		return err
 	}
 	for _, a := range list {
@@ -42,7 +42,8 @@ func demoteGrants(ctx context.Context, tx bun.Tx, owner string) error {
 			continue
 		}
 		a.Behavior.Management.Demote()
-		if _, err := tx.NewUpdate().Model(&a).Column("behavior", "updated_at").WherePK().Exec(ctx); err != nil {
+		a.EditVersion++
+		if _, err := tx.NewUpdate().Model(&a).Column("behavior", "updated_at", "edit_version").WherePK().Exec(ctx); err != nil {
 			return err
 		}
 		if err := bumpAuthority(ctx, tx, "agent", a.ID); err != nil {

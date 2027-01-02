@@ -1,9 +1,10 @@
-import type { ApiSchemas, ApproveAllRequest } from '@/lib/api';
+import type { BridgePendingCall } from '@/lib/api/types';
+import type { ApproveAllRequest } from '@/lib/api';
 import { type ApprovalIdentity, PER_CALL_APPROVALS } from '@/lib/protocol';
 import { findToolCall, patchToolCall, type TimelineEntry, type ToolCall } from '@/lib/timeline';
 
 // A pause shares a deadline across its calls. A later pause can reuse the run ID.
-export function approvalExpiry(pending?: ApiSchemas['bridge.PendingCall'][], decision?: ApprovalIdentity) {
+export function approvalExpiry(pending?: BridgePendingCall[], decision?: ApprovalIdentity) {
   if (!decision) return;
   return pending?.find(c => c.run_id === decision.run_id && c.approval_id === decision.approval_id)?.expires_at;
 }

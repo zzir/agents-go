@@ -80,7 +80,7 @@ func archiveRestrictedPlaces(ctx context.Context, tx bun.Tx, prev, next *IMAccou
 	if _, err := tx.NewDelete().Model((*IMConversation)(nil)).Where("place_id IN (?)", bun.List(ids)).Exec(ctx); err != nil {
 		return err
 	}
-	_, err := tx.NewUpdate().Model((*Session)(nil)).Set("im_kind='detached'").Set("im_account_id=NULL").Set("im_place_id=NULL").
+	_, err := tx.NewUpdate().Model((*Session)(nil)).Set("edit_version=edit_version+1").Set("im_kind='detached'").Set("im_account_id=NULL").Set("im_place_id=NULL").
 		Where("im_account_id=? AND im_place_id IN (?) AND NOT hidden", next.ID, bun.List(ids)).Exec(ctx)
 	return err
 }

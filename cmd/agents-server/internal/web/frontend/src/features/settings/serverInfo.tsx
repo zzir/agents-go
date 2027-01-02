@@ -14,7 +14,7 @@ export const SERVER_INFO_KEY = 'server';
 
 // useServerInfo is the one fetch of /server, shared by every reader.
 export function useServerInfo() {
-  return useApi<ServerInfo>(() => api.server() as Promise<ServerInfo>, [], SERVER_INFO_KEY);
+  return useApi<ServerInfo>(() => api.server(), [], SERVER_INFO_KEY);
 }
 
 export const UNSEALED_TEXT = 'Credentials at rest: unsealed — set AGENTS_SECRET_KEY or --secret-key-file';

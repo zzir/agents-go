@@ -64,6 +64,6 @@ for database compatibility and backup steps.
 - **REST.** After changing handler annotations or API models, run
   `make openapi` here, then `npm run gen:api` in `internal/web/frontend`.
   Commit both `internal/docs/swagger.yaml` and
-  `internal/web/frontend/src/lib/apiTypes.gen.ts`. CI checks both files.
+  `internal/web/frontend/src/generated/api/`. CI compares the entire generated directory, including extra files. Use Node.js 22.18 or later on the 22.x line.
 - **Settings.** After changing the registry, run `make settings-doc` here
   to update the [runtime settings table](../../docs/reference/configuration.md#runtime-settings).

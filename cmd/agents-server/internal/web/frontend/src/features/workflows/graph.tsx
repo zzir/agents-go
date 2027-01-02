@@ -37,6 +37,8 @@ export interface WorkflowBudget {
 }
 
 export interface Workflow {
+  revision: string;
+  set_revision: string;
   id: string;
   name: string;
   description?: string;

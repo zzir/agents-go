@@ -1,9 +1,10 @@
+import type { BridgePendingCall } from '@/lib/api/types';
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useConfirm } from '@primer/react';
 import type { ChatViewActions, InspectorPanel } from '@/features/chat/ChatView';
 import type { SessionListActions } from '@/features/sessions/SessionList';
 import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
-import { api, type ApiSchemas } from './api';
+import { api } from './api';
 import { invalidate } from './apiCache';
 import type { Drafts } from './drafts';
 import { IM_FORK, type IMSessionSource } from './im';
@@ -24,7 +25,7 @@ type SessionMeta = {
   imKind?: string;
   imSource?: IMSessionSource;
   derivedFrom?: string;
-  pending?: ApiSchemas['bridge.PendingCall'][];
+  pending?: BridgePendingCall[];
 };
 
 type SessionActions = Pick<ChatViewActions,

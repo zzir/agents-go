@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "gen:api": "openapi-typescript ../../docs/swagger.yaml -o src/lib/apiTypes.gen.ts",
+    "gen:api": "node scripts/generate-api.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "check": "tsc --noEmit && vitest run",
@@ -33,13 +33,13 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "4.7.0",
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "jsdom": "30.1.3",
-    "openapi-typescript": "7.13.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.76.0",
     "vite": "6.4.6",
@@ -48,9 +48,10 @@
   "overrides": {
     "vite": "$vite",
     "katex": "$katex",
-    "@redocly/openapi-core@1": "^1.34.25",
     "cross-spawn@7": "^7.1.1",
     "es-toolkit@1": "^1.53.1",
+    "js-yaml@4": "^4.3.3",
+    "semver@7": "^7.8.6",
     "minimatch@11": "^11.0.33",
     "parse5@8": "^8.1.1",
     "semver@6": "^6.3.2",

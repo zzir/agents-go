@@ -2,9 +2,7 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -43,39 +41,67 @@ func NewIMHandler(st *store.Stores, svc IMService, encrypted bool) *IMHandler {
 
 // IMAccount omits all owner settings for other administrators.
 type IMAccount struct {
-	ID      string `json:"id"`
-	Owned   bool   `json:"owned"`
-	Enabled bool   `json:"enabled"`
-	// Version is required when updating or deleting a saved account.
-	Version int    `json:"version"`
-	Status  string `json:"status" enums:"disabled,connecting,connected,error"`
+	ID       string `json:"id"`
+	Owned    bool   `json:"owned"`
+	Enabled  bool   `json:"enabled"`
+	Revision string `json:"revision"`
+	Status   string `json:"status" enums:"disabled,connecting,connected,error"`
 	*IMSettings
 }
 
 // NewIMConnection adopts an exact definition revision into an empty private connection.
 type NewIMConnection struct {
-	Name              string `json:"name" minLength:"1" maxLength:"35"`
-	DefinitionID      string `json:"definition_id"`
-	DefinitionVersion int    `json:"definition_version"`
+	Name               string `json:"name" minLength:"1" maxLength:"35"`
+	DefinitionID       string `json:"definition_id"`
+	DefinitionRevision string `json:"definition_revision"`
 }
 
 // IMDefinitionRevision identifies both sides of a reviewed update.
 type IMDefinitionRevision struct {
-	Version           int `json:"version"`
-	DefinitionVersion int `json:"definition_version"`
+	DefinitionRevision string `json:"definition_revision"`
+}
+
+type imConnectionInput struct {
+	Enabled             bool     `json:"enabled"`
+	Name                string   `json:"name" minLength:"1" maxLength:"35"`
+	WorkspaceID         string   `json:"workspace_id"`
+	Access              string   `json:"access" enums:"listed,members"`
+	Members             []string `json:"members"`
+	Channels            []string `json:"channels"`
+	Approvers           []string `json:"approvers"`
+	DMApprover          string   `json:"dm_approver"`
+	GuardrailContact    string   `json:"guardrail_contact"`
+	FollowupTools       bool     `json:"followup_tools"`
+	TieredApprovals     bool     `json:"tiered_approvals"`
+	UnifiedApprovals    bool     `json:"unified_approvals"`
+	AllowScheduledPeers bool     `json:"allow_scheduled_peers"`
+	FileReplies         bool     `json:"file_replies"`
+	ImageReading        bool     `json:"image_reading"`
+	VerifyImageModel    bool     `json:"verify_image_model,omitempty"`
+	ImageModel          string   `json:"image_model,omitempty"`
+	ImageProvider       string   `json:"image_provider,omitempty"`
+	Peers               []string `json:"peers"`
+	MCPServers          []string `json:"mcp_servers"`
+	TaskAgents          []string `json:"task_agents"`
+	TaskWorkflows       []string `json:"task_workflows"`
+	TaskCommands        bool     `json:"task_commands"`
+	Concurrency         int      `json:"concurrency"`
+	Instructions        string   `json:"instructions"`
+	BotToken            string   `json:"bot_token"`
+	AppToken            string   `json:"app_token"`
 }
 
 // IMSettings contains the owner's editable policy and server-reported identity.
 type IMSettings struct {
-	// DefinitionID identifies the source. Echo the applied fields unchanged when editing the connection.
-	DefinitionID      string `json:"definition_id"`
-	DefinitionName    string `json:"definition_name"`
-	DefinitionVersion int    `json:"definition_version"`
-	OwnerID           string `json:"owner_id"`
-	Name              string `json:"name" minLength:"1" maxLength:"35"`
-	Description       string `json:"description" maxLength:"300"`
-	AgentConfigID     string `json:"agent_config_id"`
-	WorkspaceID       string `json:"workspace_id"`
+	// DefinitionID identifies the source of the installed copy.
+	DefinitionID       string `json:"definition_id"`
+	DefinitionName     string `json:"definition_name"`
+	DefinitionRevision string `json:"definition_revision"`
+	OwnerID            string `json:"owner_id"`
+	Name               string `json:"name" minLength:"1" maxLength:"35"`
+	Description        string `json:"description" maxLength:"300"`
+	AgentConfigID      string `json:"agent_config_id"`
+	WorkspaceID        string `json:"workspace_id"`
 	// ResponseMode defaults to passive. Active can join new discussions without a mention.
 	ResponseMode string `json:"response_mode" enums:"passive,active"`
 	// Access defaults to listed. An empty member list then grants nobody access.
@@ -164,8 +190,6 @@ type IMResolution struct {
 	Action string `json:"action" enums:"retry,posted,abandon"`
 	// PostedTS is the verified Slack message timestamp, required for posted.
 	PostedTS string `json:"posted_ts,omitempty"`
-	// Version is the delivery version shown to the operator.
-	Version int `json:"version"`
 }
 
 type imManifestRequest struct {
@@ -190,7 +214,7 @@ func (h *IMHandler) owned(c *gin.Context) (*store.IMAccount, error) {
 func (h *IMHandler) view(c *gin.Context, a *store.IMAccount) (IMAccount, error) {
 	u, _ := server.CurrentUser(c)
 	status, reason := h.svc.Status(a.ID)
-	out := IMAccount{ID: a.ID, Enabled: a.Enabled, Owned: a.OwnerID == u.ID, Version: a.Version, Status: status}
+	out := IMAccount{ID: a.ID, Enabled: a.Enabled, Owned: a.OwnerID == u.ID, Revision: store.Revision{ID: a.ID, Counter: int64(a.Version)}.String(), Status: status}
 	if !out.Owned {
 		return out, nil
 	}
@@ -205,7 +229,7 @@ func (h *IMHandler) view(c *gin.Context, a *store.IMAccount) (IMAccount, error) 
 	out.IMSettings = &IMSettings{
 		MemoryPending: memoryPending, MemoryExpiresAt: expiresAt,
 		GuardrailContact: a.GuardrailContact, TieredApprovals: a.TieredApprovals, FollowupTools: a.FollowupTools,
-		DefinitionID: a.DefinitionID, DefinitionName: a.DefinitionName, DefinitionVersion: a.DefinitionVersion,
+		DefinitionID: a.DefinitionID, DefinitionName: a.DefinitionName, DefinitionRevision: store.Revision{ID: a.DefinitionID, Counter: int64(a.DefinitionVersion)}.String(),
 		ImageReading: a.ImageReading, CanReadFiles: h.svc.FileScope(a, "files:read"),
 		FileReplies: a.FileReplies, CanUpload: h.svc.FileScope(a, "files:write"),
 		OwnerID: a.OwnerID, Name: a.Name, Description: a.Description, AgentConfigID: a.AgentConfigID, WorkspaceID: a.WorkspaceID,
@@ -237,7 +261,7 @@ func (h *IMHandler) describeVision(ctx context.Context, a *store.IMAccount, out 
 
 // A browser cannot attest to a model or change a verified endpoint by
 // echoing its display fields. Only the explicit test sends a synthetic image.
-func (h *IMHandler) bindVision(ctx context.Context, a *store.IMAccount, req *IMSettings) error {
+func (h *IMHandler) bindVision(ctx context.Context, a *store.IMAccount, req *imConnectionInput) error {
 	if !store.IsID(a.AgentConfigID) {
 		return badRequest("choose an agent for image reading")
 	}
@@ -250,7 +274,7 @@ func (h *IMHandler) bindVision(ctx context.Context, a *store.IMAccount, req *IMS
 			return errNotFound
 		}
 		if prev.Version != a.Version {
-			return store.ErrIMConflict
+			return store.ErrRevisionConflict
 		}
 		if !req.VerifyImageModel && prev.ImageReading && prev.AgentConfigID == a.AgentConfigID {
 			a.ImageProviderID, a.ImageModel, a.ImageProviderUpdatedAt = prev.ImageProviderID, prev.ImageModel, prev.ImageProviderUpdatedAt
@@ -284,6 +308,7 @@ func (h *IMHandler) bindVision(ctx context.Context, a *store.IMAccount, req *IMS
 //	@Success	200	{object}	IMOverview
 //	@Failure	403	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listImConnections
 //	@Router		/im/accounts [get]
 func (h *IMHandler) List(c *gin.Context) error {
 	u, ok := server.CurrentUser(c)
@@ -343,6 +368,7 @@ func (h *IMHandler) List(c *gin.Context) error {
 //	@Success	200	{object}	IMAccount
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getImConnection
 //	@Router		/im/accounts/{id} [get]
 func (h *IMHandler) Get(c *gin.Context) error {
 	a, err := h.owned(c)
@@ -367,14 +393,22 @@ func (h *IMHandler) Get(c *gin.Context) error {
 //	@Success	201			{object}	IMAccount
 //	@Failure	400,403,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			createImConnection
 //	@Router		/im/accounts [post]
 func (h *IMHandler) Create(c *gin.Context) error {
+	if err := rejectCreateReview(c); err != nil {
+		return err
+	}
 	var req NewIMConnection
 	if !decodeIMSettings(c, &req) {
 		return badRequest("choose an IM definition and a connection name")
 	}
 	u, _ := server.CurrentUser(c)
-	a, err := h.st.IM.CreateConnection(c.Request.Context(), u.ID, req.Name, req.DefinitionID, req.DefinitionVersion)
+	v, err := definitionCounter(req.DefinitionID, req.DefinitionRevision)
+	if err != nil {
+		return err
+	}
+	a, err := h.st.IM.CreateConnection(c.Request.Context(), u.ID, req.Name, req.DefinitionID, v)
 	if err != nil {
 		return definitionError(err)
 	}
@@ -397,19 +431,33 @@ func (h *IMHandler) Create(c *gin.Context) error {
 //	@Success	200				{object}	IMAccount
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			applyImDefinition
 //	@Router		/im/accounts/{id}/apply-definition [post]
 func (h *IMHandler) ApplyDefinition(c *gin.Context) error {
 	var req IMDefinitionRevision
-	if !decodeIMSettings(c, &req) || req.Version < 1 || req.DefinitionVersion < 1 {
-		return badRequest("specify the connection and definition versions")
+	prev, err := h.owned(c)
+	if err != nil {
+		return err
 	}
-	u, _ := server.CurrentUser(c)
-	ctx, id := c.Request.Context(), c.Param("id")
-	if err := h.st.IM.ApplyDefinition(ctx, u.ID, id, req.Version, req.DefinitionVersion); err != nil {
+	if err := requireReview(c, prev.ID, int64(prev.Version), ""); err != nil {
+		return err
+	}
+	if !decodeIMSettings(c, &req) {
+		return badRequest("review a definition revision")
+	}
+	v, err := definitionCounter(prev.DefinitionID, req.DefinitionRevision)
+	if err != nil {
+		return err
+	}
+	ctx, id := c.Request.Context(), prev.ID
+	if err := h.st.IM.ApplyDefinition(ctx, prev.OwnerID, id, prev.Version, v); err != nil {
 		return definitionError(err)
 	}
 	if err := h.svc.Sync(context.WithoutCancel(ctx), id); err != nil {
-		return err
+		return syncPending()
 	}
 	return h.Get(c)
 }
@@ -420,45 +468,44 @@ func (h *IMHandler) ApplyDefinition(c *gin.Context) error {
 //	@Tags		im
 //	@Accept		json
 //	@Produce	json
-//	@Param		id				path		string		true	"Account ID"
-//	@Param		account			body		IMAccount	true	"Account settings"
+//	@Param		id				path		string				true	"Account ID"
+//	@Param		account			body		imConnectionInput	true	"Account settings"
 //	@Success	200				{object}	IMAccount
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			replaceImConnection
 //	@Router		/im/accounts/{id} [put]
 func (h *IMHandler) Update(c *gin.Context) error {
 	id := c.Param("id")
-	var req IMAccount
-	if !decodeIMSettings(c, &req) || req.IMSettings == nil {
+	var req imConnectionInput
+	if decodeObject(c, &req, "name", "enabled", "bot_token", "app_token") != nil {
 		return badRequest("invalid account settings")
 	}
 	prev, err := h.owned(c)
 	if err != nil {
 		return err
 	}
-	if prev.Version != req.Version {
-		return store.ErrIMConflict
-	}
-	if prev.DefinitionID != req.DefinitionID || prev.DefinitionVersion != req.DefinitionVersion ||
-		prev.DefinitionName != req.DefinitionName || prev.Description != req.Description ||
-		prev.AgentConfigID != req.AgentConfigID || prev.ResponseMode != req.ResponseMode {
-		return badRequest("review and apply definition changes separately")
+	if err := requireReview(c, id, int64(prev.Version), ""); err != nil {
+		return err
 	}
 	a := &store.IMAccount{
 		DefinitionID: prev.DefinitionID, DefinitionName: prev.DefinitionName, DefinitionVersion: prev.DefinitionVersion,
 		ImageReading:     req.ImageReading,
 		FileReplies:      req.FileReplies,
 		GuardrailContact: req.GuardrailContact, TieredApprovals: req.TieredApprovals, FollowupTools: req.FollowupTools,
-		ID: id, OwnerID: prev.OwnerID, Version: req.Version, Enabled: req.Enabled,
-		Name: req.Name, Description: req.Description, AgentConfigID: req.AgentConfigID, WorkspaceID: req.WorkspaceID,
-		ResponseMode: req.ResponseMode, Access: req.Access, Members: req.Members, Channels: req.Channels, Approvers: req.Approvers, DMApprover: req.DMApprover, UnifiedApprovals: req.UnifiedApprovals, AllowScheduledPeers: req.AllowScheduledPeers, Peers: req.Peers,
+		ID: id, OwnerID: prev.OwnerID, Version: prev.Version, Enabled: req.Enabled,
+		Name: req.Name, Description: prev.Description, AgentConfigID: prev.AgentConfigID, WorkspaceID: req.WorkspaceID,
+		ResponseMode: prev.ResponseMode, Access: req.Access, Members: req.Members, Channels: req.Channels, Approvers: req.Approvers, DMApprover: req.DMApprover, UnifiedApprovals: req.UnifiedApprovals, AllowScheduledPeers: req.AllowScheduledPeers, Peers: req.Peers,
 		MCPServers: req.MCPServers, Concurrency: req.Concurrency, Instructions: req.Instructions,
 		TaskAgents: req.TaskAgents, TaskWorkflows: req.TaskWorkflows, TaskCommands: req.TaskCommands,
 		BotToken: strings.TrimSpace(req.BotToken), AppToken: strings.TrimSpace(req.AppToken),
 	}
 	ctx := c.Request.Context()
 	if a.ImageReading {
-		if err := h.bindVision(ctx, a, req.IMSettings); err != nil {
+		if err := h.bindVision(ctx, a, &req); err != nil {
 			return err
 		}
 	}
@@ -469,7 +516,7 @@ func (h *IMHandler) Update(c *gin.Context) error {
 		return err
 	}
 	if err := h.svc.Sync(context.WithoutCancel(ctx), a.ID); err != nil {
-		return err
+		return syncPending()
 	}
 	out, err := h.view(c, a)
 	if err != nil {
@@ -481,9 +528,7 @@ func (h *IMHandler) Update(c *gin.Context) error {
 
 // Reject unknown policy fields instead of silently saving a different audience or schedule.
 func decodeIMSettings(c *gin.Context, dst any) bool {
-	decoder := json.NewDecoder(c.Request.Body)
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(dst) == nil && decoder.Decode(new(any)) == io.EOF
+	return decodeObject(c, dst) == nil
 }
 
 // Disable stops the owner's connection.
@@ -494,17 +539,25 @@ func decodeIMSettings(c *gin.Context, dst any) bool {
 //	@Success	204
 //	@Failure	403,404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			disableImConnection
 //	@Router		/im/accounts/{id}/disable [post]
 func (h *IMHandler) Disable(c *gin.Context) error {
-	ctx, id := c.Request.Context(), c.Param("id")
-	if _, err := h.owned(c); err != nil {
+	a, err := h.owned(c)
+	if err != nil {
 		return err
 	}
+	if err := requireReview(c, a.ID, int64(a.Version), ""); err != nil {
+		return err
+	}
+	ctx, id := c.Request.Context(), a.ID
 	if err := h.st.IM.Disable(ctx, id); err != nil {
 		return err
 	}
 	if err := h.svc.Sync(context.WithoutCancel(ctx), id); err != nil {
-		return err
+		return syncPending()
 	}
 	c.Status(http.StatusNoContent)
 	return nil
@@ -528,18 +581,30 @@ func (h *IMHandler) syncDisabled(ctx context.Context, owner string) error {
 //	@Summary	Set member Slack workspace and provider policy
 //	@Tags		im
 //	@Accept		json
-//	@Param		policy	body	store.IMSitePolicy	true	"Current version and new restrictions"
+//	@Param		policy	body	imPolicyInput	true	"New restrictions"
 //	@Success	204
 //	@Failure	400,403,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			replaceImPolicy
 //	@Router		/im/policy [put]
 func (h *IMHandler) Policy(c *gin.Context) error {
-	var p store.IMSitePolicy
-	if !decodeIMSettings(c, &p) {
+	var p imPolicyInput
+	if decodeObject(c, &p, "teams", "providers", "limit", "hours") != nil {
 		return badRequest("invalid site policy")
 	}
 	u, _ := server.CurrentUser(c)
-	ids, err := h.st.IM.SetPolicy(c.Request.Context(), u.ID, p)
+	current, _, err := h.st.IM.Policy(c.Request.Context(), u.ID)
+	if err != nil {
+		return err
+	}
+	if err := requireReview(c, current.Instance, int64(current.Version)+1, ""); err != nil {
+		return err
+	}
+	current.Teams, current.Providers, current.Limit, current.Hours = p.Teams, p.Providers, p.Limit, p.Hours
+	ids, err := h.st.IM.SetPolicy(c.Request.Context(), u.ID, current)
 	if err != nil {
 		return err
 	}
@@ -547,7 +612,7 @@ func (h *IMHandler) Policy(c *gin.Context) error {
 		err = errors.Join(err, h.svc.Sync(context.WithoutCancel(c.Request.Context()), id))
 	}
 	if err != nil {
-		return err
+		return syncPending()
 	}
 	c.Status(http.StatusNoContent)
 	return nil
@@ -555,10 +620,10 @@ func (h *IMHandler) Policy(c *gin.Context) error {
 
 // IMIntervention is an administrator's decision on one connection or suspension.
 type IMIntervention struct {
-	ID      string `json:"id"`
-	Version int    `json:"version"`
-	Action  string `json:"action" enums:"suspend,lift,release"`
-	Reason  string `json:"reason"`
+	ID string `json:"id"`
+
+	Action string `json:"action" enums:"suspend,lift,release"`
+	Reason string `json:"reason"`
 }
 
 // Intervene manages a restriction without accessing conversation data.
@@ -570,6 +635,10 @@ type IMIntervention struct {
 //	@Success	204
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			interveneImConnection
 //	@Router		/im/intervention [post]
 func (h *IMHandler) Intervene(c *gin.Context) error {
 	var d IMIntervention
@@ -578,15 +647,20 @@ func (h *IMHandler) Intervene(c *gin.Context) error {
 	}
 	ctx := c.Request.Context()
 	u, _ := server.CurrentUser(c)
-	if store.IsID(d.ID) && (d.Action == "suspend" || d.Action == "release" || d.Action == "lift") {
-		server.SetAuditDetail(c, d.Action+" "+d.ID+" "+strings.TrimSpace(d.Reason))
+	if !store.IsID(d.ID) || (d.Action != "suspend" && d.Action != "release" && d.Action != "lift") {
+		return badRequest("choose a connection and suspend, release or lift")
 	}
-	if err := h.st.IM.Intervene(ctx, u.ID, d.ID, d.Version, d.Action); err != nil {
+	server.SetAuditDetail(c, d.Action+" "+d.ID+" "+strings.TrimSpace(d.Reason))
+	v, err := commandVersion(c, d.ID)
+	if err != nil {
+		return err
+	}
+	if err := h.st.IM.Intervene(ctx, u.ID, d.ID, v, d.Action); err != nil {
 		return err
 	}
 	if d.Action != "lift" {
 		if err := h.svc.Sync(context.WithoutCancel(ctx), d.ID); err != nil {
-			return err
+			return syncPending()
 		}
 	}
 	c.Status(http.StatusNoContent)
@@ -597,17 +671,24 @@ func (h *IMHandler) Intervene(c *gin.Context) error {
 //
 //	@Summary	Delete an idle, disabled Slack account
 //	@Tags		im
-//	@Param		id		path	string	true	"Account ID"
-//	@Param		version	query	int		true	"Current account version"
+//	@Param		id	path	string	true	"Account ID"
 //	@Success	204
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			deleteImConnection
 //	@Router		/im/accounts/{id} [delete]
 func (h *IMHandler) Delete(c *gin.Context) error {
-	v, err := queryInt(c, "version")
-	if err != nil || v == 0 {
-		return badRequest("version is required")
+	a, err := h.owned(c)
+	if err != nil {
+		return err
 	}
+	if err := requireReview(c, a.ID, int64(a.Version), ""); err != nil {
+		return err
+	}
+	v := a.Version
 	u, _ := server.CurrentUser(c)
 	if err := h.st.IM.DeleteAccount(c.Request.Context(), c.Param("id"), u.ID, v); err != nil {
 		return err
@@ -626,6 +707,7 @@ func (h *IMHandler) Delete(c *gin.Context) error {
 //	@Success	200		{object}	object
 //	@Failure	400,403	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			previewImManifest
 //	@Router		/im/manifest [post]
 func (h *IMHandler) Preview(c *gin.Context) error {
 	var req imManifestRequest
@@ -644,6 +726,7 @@ func (h *IMHandler) Preview(c *gin.Context) error {
 //	@Success	200			{object}	object
 //	@Failure	400,403,404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getImManifest
 //	@Router		/im/accounts/{id}/manifest [get]
 func (h *IMHandler) Manifest(c *gin.Context) error {
 	a, err := h.owned(c)
@@ -672,6 +755,7 @@ func renderManifest(c *gin.Context, name, description string, options slack.Mani
 //	@Success	200		{array}		store.IMOutbound
 //	@Failure	403,404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listImDeliveries
 //	@Router		/im/accounts/{id}/deliveries [get]
 func (h *IMHandler) Deliveries(c *gin.Context) error {
 	a, err := h.owned(c)
@@ -695,10 +779,14 @@ var slackMessageTS = regexp.MustCompile(`^[0-9]{1,12}\.[0-9]{1,6}$`)
 //	@Accept		json
 //	@Param		id			path	string			true	"Account ID"
 //	@Param		message_id	path	string			true	"Delivery ID"
-//	@Param		decision	body	IMResolution	true	"Version and decision"
+//	@Param		decision	body	IMResolution	true	"Delivery decision"
 //	@Success	204
 //	@Failure	400,403,404,409	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			resolveImDelivery
 //	@Router		/im/accounts/{id}/deliveries/{message_id} [post]
 func (h *IMHandler) Resolve(c *gin.Context) error {
 	a, err := h.owned(c)
@@ -710,8 +798,12 @@ func (h *IMHandler) Resolve(c *gin.Context) error {
 		return errNotFound
 	}
 	var req IMResolution
-	if err := c.ShouldBindJSON(&req); err != nil || req.Version <= 0 {
+	if err := decodeObject(c, &req, "action"); err != nil {
 		return badRequest("a delivery decision and version are required")
+	}
+	v, err := commandVersion(c, msg)
+	if err != nil {
+		return err
 	}
 	switch req.Action {
 	case "posted":
@@ -725,7 +817,10 @@ func (h *IMHandler) Resolve(c *gin.Context) error {
 		if p.AccountID != a.ID {
 			return errNotFound
 		}
-		if p.Status != "unknown" || p.Version != req.Version {
+		if p.Version != v {
+			return store.ErrRevisionConflict
+		}
+		if p.Status != "unknown" {
 			return store.ErrIMConflict
 		}
 		if (p.Root || p.Kind == "approval_dm") && !h.svc.VerifyRootReceipt(c.Request.Context(), a, p, req.PostedTS) {
@@ -741,7 +836,7 @@ func (h *IMHandler) Resolve(c *gin.Context) error {
 	default:
 		return badRequest("unknown delivery decision")
 	}
-	if err := h.st.IM.ResolvePost(c.Request.Context(), a, msg, req.Version, req.Action, req.PostedTS); err != nil {
+	if err := h.st.IM.ResolvePost(c.Request.Context(), a, msg, v, req.Action, req.PostedTS); err != nil {
 		return err
 	}
 	server.SetAuditDetail(c, "delivery="+msg+" action="+req.Action)
@@ -759,6 +854,7 @@ func (h *IMHandler) Resolve(c *gin.Context) error {
 //	@Success	200	{object}	map[string]string
 //	@Failure	403	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listImEmoji
 //	@Router		/im/emoji [get]
 func (h *IMHandler) Emoji(c *gin.Context) error {
 	c.Header("Cache-Control", "private, max-age=86400")
@@ -777,6 +873,7 @@ func (h *IMHandler) Emoji(c *gin.Context) error {
 //	@Failure	400		{object}	ErrorResponse
 //	@Failure	404		{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getImHistory
 //	@Router		/im/sessions/{id} [get]
 func (h *IMHandler) History(c *gin.Context) error {
 	sess, err := gatedSession(c, h.st.Sessions)
@@ -849,4 +946,19 @@ func (h *IMHandler) History(c *gin.Context) error {
 		Replies: imReplyHistory(sess, runs, posts), Followups: followups,
 	})
 	return nil
+}
+
+type imPolicyInput struct {
+	Teams     []string `json:"teams"`
+	Providers []string `json:"providers"`
+	Limit     int      `json:"limit"`
+	Hours     int      `json:"hours"`
+}
+
+func definitionCounter(id, raw string) (int, error) {
+	r, err := store.ParseRevision([]string{raw})
+	if err != nil || r.ID != id {
+		return 0, badRequest("review the selected definition revision")
+	}
+	return imVersion(r.Counter)
 }

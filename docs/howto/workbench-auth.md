@@ -21,7 +21,9 @@ document. What a schema cannot say about them:
   The OAuth callback redirects into the SPA with a one-time
   `#auth_code=…`, or `#auth_error=<tag>` (`state_mismatch`, `cancelled`,
   `exchange_failed`, `not_allowed`, `disabled`, `login_failed`).
-- `PATCH /auth/users/:id` answers `204` with no body, refuses one's own
+- For `PATCH /auth/users/:id`, keep the user's `revision` from the
+  reviewed list and send it in `Expected-Revision`. Recheck role and
+  disabled state after a conflict. The change answers `204` with no body, refuses one's own
   account and the local one, and is `409` when the change would leave no
   enabled admin; disabling also revokes every token the account holds.
 - `GET /auth/user-labels` (id, name, email) is admin-only, like
@@ -126,6 +128,15 @@ per configured provider.
 credential for curl, scripts and CI: a PAT authenticates everywhere a session
 token does, REST and the WS auth frame alike, and `expires_in_days: 0` never
 expires.
+
+### Browser sign-in changes
+
+A change of credential invalidates shared reads and cached results.
+A write already in flight might still commit. Sign back in as the original
+owner and check the target before retrying. A denied operation (`403`)
+keeps the login unless the profile endpoint itself rejects it. Never put
+session tokens, personal access tokens or callback codes into cache keys,
+error reports, traces or screenshots.
 
 ### Browser drafts
 

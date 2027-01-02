@@ -1,3 +1,4 @@
+import type { StoreUser } from '@/lib/api/types';
 import { OverflowText } from '@/components/OverflowText';
 import { useCallback, useEffect, useMemo } from 'react';
 import { ActionList, Label, useConfirm } from '@primer/react';
@@ -5,7 +6,7 @@ import type { Column } from '@primer/react/experimental';
 import { PeopleIcon } from '@primer/octicons-react';
 import { UserAvatar, displayName } from '@/components/UserAvatar';
 import { RowMenu, actionsColumn } from '@/components/ListTable';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
 import { LOCAL_USER_ID, reloadDirectory } from '@/lib/owners';
@@ -14,7 +15,7 @@ import { toast } from '@/lib/toast';
 import { AdminListPage } from '@/features/admin/AdminListPage';
 import './admin.css';
 
-type UserRow = Omit<ApiSchemas['store.User'], 'id'> & { id: string };
+type UserRow = Omit<StoreUser, 'id'> & { id: string };
 
 function memberRole(user: UserRow) {
   return (
@@ -42,7 +43,7 @@ export function MembersPanel() {
 
   const patch = useCallback(async (u: UserRow, p: { role?: 'admin' | 'member'; disabled?: boolean }) => {
     try {
-      await api.auth.users.patch(u.id, p);
+      await api.auth.users.patch(u.id, p, u);
       reload();
       reloadDirectory();
     } catch (e) {

@@ -15,8 +15,11 @@ import (
 // chatgptEditable gates a login/logout: signing a private provider into
 // ChatGPT is its owner's act, a global one an admin's.
 func (h *ProviderHandler) chatgptEditable(c *gin.Context) error {
-	_, err := gatedRow(c, h.store.CrudStore, providerScope, editableRow)
-	return err
+	row, err := gatedRow(c, h.store.CrudStore, providerScope, editableRow)
+	if err != nil {
+		return err
+	}
+	return reviewScoped(c, row, false)
 }
 
 // ChatGPTLogin starts the ChatGPT OAuth flow for the provider identified by the id
@@ -32,6 +35,10 @@ func (h *ProviderHandler) chatgptEditable(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				startChatGPT
 //	@Router			/providers/{id}/chatgpt/login [post]
 func (h *ProviderHandler) ChatGPTLogin(c *gin.Context) error {
 	if err := h.chatgptEditable(c); err != nil {
@@ -67,13 +74,17 @@ type chatgptCompleteReq struct {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				completeChatGPT
 //	@Router			/providers/{id}/chatgpt/complete [post]
 func (h *ProviderHandler) ChatGPTComplete(c *gin.Context) error {
 	if err := h.chatgptEditable(c); err != nil {
 		return err
 	}
 	var req chatgptCompleteReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, "redirect_url"); err != nil || req.RedirectURL == "" {
 		return badRequest("redirect_url is required")
 	}
 	err := h.oauth.CompleteLogin(c.Request.Context(), c.Param("id"), req.RedirectURL)
@@ -99,6 +110,10 @@ func (h *ProviderHandler) ChatGPTComplete(c *gin.Context) error {
 //	@Success	204	"logged out"
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			logoutChatGPT
 //	@Router		/providers/{id}/chatgpt/logout [post]
 func (h *ProviderHandler) ChatGPTLogout(c *gin.Context) error {
 	if err := h.chatgptEditable(c); err != nil {

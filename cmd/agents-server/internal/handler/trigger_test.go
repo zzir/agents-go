@@ -126,7 +126,11 @@ func TestTriggerCreateValidatesAndMintsTheSecretOnce(t *testing.T) {
 	testdb.SkipOnPostgres(t)
 	engine, firer, wf, sess, sessions := triggerRigWithSessions(t)
 	body := func(kind, schedule, wfID, sessID string) string {
-		b, _ := json.Marshal(map[string]any{"workflow_id": wfID, "session_id": sessID, "kind": kind, "schedule": schedule, "brief": "go", "enabled": true})
+		fields := map[string]any{"target": "workflow", "workflow_id": wfID, "session_id": sessID, "kind": kind, "brief": "go", "enabled": true}
+		if kind == "cron" {
+			fields["schedule"] = schedule
+		}
+		b, _ := json.Marshal(fields)
 		return string(b)
 	}
 	hidden := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "task", Hidden: true}
@@ -134,11 +138,13 @@ func TestTriggerCreateValidatesAndMintsTheSecretOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, b := range map[string]string{
-		"unknown workflow": body("cron", "@hourly", "nope", sess.ID),
-		"unknown session":  body("cron", "@hourly", wf.ID, "nope"),
-		"hidden session":   body("cron", "@hourly", wf.ID, hidden.ID),
-		"bad schedule":     body("cron", "every morning", wf.ID, sess.ID),
-		"bad kind":         body("push", "", wf.ID, sess.ID),
+		"contradictory target": strings.Replace(body("webhook", "", wf.ID, sess.ID), "{", `{"agent_config_id":"",`, 1),
+		"schedule on webhook":  strings.Replace(body("webhook", "", wf.ID, sess.ID), "{", `{"schedule":"",`, 1),
+		"unknown workflow":     body("cron", "@hourly", "nope", sess.ID),
+		"unknown session":      body("cron", "@hourly", wf.ID, "nope"),
+		"hidden session":       body("cron", "@hourly", wf.ID, hidden.ID),
+		"bad schedule":         body("cron", "every morning", wf.ID, sess.ID),
+		"bad kind":             body("push", "", wf.ID, sess.ID),
 	} {
 		if w := doJSON(t, engine, "POST", server.APIPrefix+"/triggers", b); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400: %s", name, w.Code, w.Body.String())
@@ -165,7 +171,7 @@ func TestTriggerCreateValidatesAndMintsTheSecretOnce(t *testing.T) {
 		t.Fatal("the listing leaks the secret")
 	}
 	// Rotation mints another, once — and the old one is dead.
-	rotated := decodeView(t, doJSON(t, engine, "POST", server.APIPrefix+"/triggers/"+created.ID+"/rotate-secret", ""))
+	rotated := decodeView(t, doJSON(t, engine, "POST", server.APIPrefix+"/triggers/"+created.ID+"/rotate-secret", "", created.Revision))
 	if rotated.Secret == "" || rotated.Secret == created.Secret {
 		t.Fatalf("rotated = %+v, want a new secret", rotated)
 	}
@@ -186,7 +192,7 @@ func TestTriggerCreateValidatesAndMintsTheSecretOnce(t *testing.T) {
 func TestHookVerifiesTheSignature(t *testing.T) {
 	testdb.SkipOnPostgres(t)
 	engine, firer, wf, sess := triggerRig(t)
-	b, _ := json.Marshal(map[string]any{"workflow_id": wf.ID, "session_id": sess.ID, "kind": "webhook", "brief": "review the PR", "enabled": true})
+	b, _ := json.Marshal(map[string]any{"target": "workflow", "workflow_id": wf.ID, "session_id": sess.ID, "kind": "webhook", "brief": "review the PR", "enabled": true})
 	created := decodeView(t, doJSON(t, engine, "POST", server.APIPrefix+"/triggers", string(b)))
 	call := func(ts, sig, body string) int {
 		req := httptest.NewRequest(http.MethodPost, server.HooksPrefix+"/"+created.ID, strings.NewReader(body))
@@ -273,10 +279,10 @@ func TestTriggerViewsUseSchedulerDeadline(t *testing.T) {
 	next := time.Now().UTC().Truncate(time.Second).Add(17 * time.Minute)
 	firer.next = &next
 	path := server.APIPrefix + "/triggers"
-	body, _ := json.Marshal(map[string]any{"workflow_id": wf.ID, "session_id": sess.ID, "kind": "cron", "schedule": "@every 30m", "brief": "go", "enabled": true})
+	body, _ := json.Marshal(map[string]any{"target": "workflow", "workflow_id": wf.ID, "session_id": sess.ID, "kind": "cron", "schedule": "@every 30m", "brief": "go", "enabled": true})
 	created := decodeView(t, doJSON(t, engine, "POST", path, string(body)))
 	one := path + "/" + created.ID
-	updated := decodeView(t, doJSON(t, engine, "PUT", one, string(body)))
+	updated := decodeView(t, doJSON(t, engine, "PUT", one, string(body), created.Revision))
 	fetched := decodeView(t, doJSON(t, engine, "GET", one, ""))
 	decodeView(t, doJSON(t, engine, "POST", path, string(body)))
 	before := firer.snapshots
@@ -298,29 +304,29 @@ func TestTriggerViewsUseSchedulerDeadline(t *testing.T) {
 // disabled trigger is a 409 with the reason.
 func TestTriggerFireByHand(t *testing.T) {
 	engine, firer, wf, sess := triggerRig(t)
-	b, _ := json.Marshal(map[string]any{"workflow_id": wf.ID, "session_id": sess.ID, "kind": "cron", "schedule": "@daily", "brief": "go", "enabled": true})
+	b, _ := json.Marshal(map[string]any{"target": "workflow", "workflow_id": wf.ID, "session_id": sess.ID, "kind": "cron", "schedule": "@daily", "brief": "go", "enabled": true})
 	created := decodeView(t, doJSON(t, engine, "POST", server.APIPrefix+"/triggers", string(b)))
-	if w := doJSON(t, engine, "POST", server.APIPrefix+"/triggers/"+created.ID+"/fire", `{"payload":"now please"}`); w.Code != http.StatusCreated {
+	if w := doJSON(t, engine, "POST", server.APIPrefix+"/triggers/"+created.ID+"/fire", `{"payload":"now please"}`, created.Revision); w.Code != http.StatusCreated {
 		t.Fatalf("fire: %d %s", w.Code, w.Body.String())
 	}
 	if len(firer.fires) != 1 || firer.fires[0] != created.ID+"|now please" {
 		t.Fatalf("fires = %v", firer.fires)
 	}
 	firer.refuse = bridge.ErrTriggerDisabled
-	if w := doJSON(t, engine, "POST", server.APIPrefix+"/triggers/"+created.ID+"/fire", ""); w.Code != http.StatusConflict {
+	if w := doJSON(t, engine, "POST", server.APIPrefix+"/triggers/"+created.ID+"/fire", "", created.Revision); w.Code != http.StatusConflict {
 		t.Fatalf("fire of a disabled trigger: %d, want 409", w.Code)
 	}
 	// A session paused on an approval refuses the turn: a conflict, with the reason.
 	firer.refuse = bridge.ErrSessionAwaitingApproval
-	if w := doJSON(t, engine, "POST", server.APIPrefix+"/triggers/"+created.ID+"/fire", ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "approval") {
+	if w := doJSON(t, engine, "POST", server.APIPrefix+"/triggers/"+created.ID+"/fire", "", created.Revision); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "approval") {
 		t.Fatalf("fire on a paused session: %d %s, want 409 naming the approval", w.Code, w.Body.String())
 	}
 	// Update keeps the kind; delete takes it off the clock.
-	b, _ = json.Marshal(map[string]any{"workflow_id": wf.ID, "session_id": sess.ID, "kind": "webhook", "brief": "go", "enabled": false})
-	if w := doJSON(t, engine, "PUT", server.APIPrefix+"/triggers/"+created.ID, string(b)); w.Code != http.StatusBadRequest {
+	b, _ = json.Marshal(map[string]any{"target": "workflow", "workflow_id": wf.ID, "session_id": sess.ID, "kind": "webhook", "brief": "go", "enabled": false})
+	if w := doJSON(t, engine, "PUT", server.APIPrefix+"/triggers/"+created.ID, string(b), created.Revision); w.Code != http.StatusBadRequest {
 		t.Fatalf("kind change: %d, want 400", w.Code)
 	}
-	if w := doJSON(t, engine, "DELETE", server.APIPrefix+"/triggers/"+created.ID, ""); w.Code != http.StatusNoContent {
+	if w := doJSON(t, engine, "DELETE", server.APIPrefix+"/triggers/"+created.ID, "", created.Revision); w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d", w.Code)
 	}
 	if last := firer.synced[len(firer.synced)-1]; last != created.ID {

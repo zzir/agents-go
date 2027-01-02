@@ -14,7 +14,6 @@ import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { UnsavedForm } from '@/components/UnsavedForm';
 import { useReadOnly } from '@/lib/access';
 import { api } from '@/lib/api';
-import type { AttachmentConfig } from '@/lib/attachments';
 import { SECRET_MASK } from '@/lib/binding';
 import { useApi } from '@/lib/hooks';
 import { isIMTab, readHash } from '@/lib/route';
@@ -25,7 +24,7 @@ import './server-settings.css';
 
 // A stored row. `unknown` marks a key the server's registry no longer defines
 // — listed so it can be deleted, since nothing else would ever show it.
-interface Setting { key: string; value: string; unknown?: boolean }
+interface Setting { revision: string; key: string; value: string; unknown?: boolean }
 
 // One entry of the server's settings registry (GET /setting-defs). The panel
 // renders from this, so adding a global setting is a Go change alone.
@@ -134,8 +133,8 @@ export function SettingsPanel() {
   });
   const readOnly = useReadOnly();
   const confirm = useConfirm();
-  const { data: defs, error: defsError, reload: retryDefs } = useApi<SettingDef[]>(() => api.settings.defs() as Promise<SettingDef[]>, [], 'settings:defs');
-  const { data: settings, reload, error: settingsError } = useApi<Setting[]>(() => api.settings.list() as Promise<Setting[]>, [], 'settings');
+  const { data: defs, error: defsError, reload: retryDefs } = useApi<SettingDef[]>(() => api.settings.defs(), [], 'settings:defs');
+  const { data: settings, reload, error: settingsError } = useApi<Setting[]>(() => api.settings.list(), [], 'settings');
   const [saving, setSaving] = useState<Record<string, boolean>>({});
 
   const getValue = useCallback((key: string): string => {
@@ -159,7 +158,9 @@ export function SettingsPanel() {
     })) return;
     setSaving(prev => ({ ...prev, [key]: true }));
     try {
-      await api.settings.set(key, value);
+      const original = settings?.find(s => s.key === key);
+      if (original) await api.settings.set(key, value, original);
+      else await api.settings.create(key, value);
       await reload();
     } catch (e) {
       // A rejected value now carries the server's reason ("… must be at most 32").
@@ -171,6 +172,8 @@ export function SettingsPanel() {
 
   // Confirms like every other delete (invariant 41).
   const handleDelete = async (key: string) => {
+    const original = settings?.find(s => s.key === key);
+    if (!original) return;
     if (!(await confirm({
       title: `Delete “${key}”?`,
       content: 'The stored value is removed. Nothing reads it, so nothing else changes.',
@@ -178,7 +181,7 @@ export function SettingsPanel() {
       confirmButtonType: 'danger',
     }))) return;
     try {
-      await api.settings.delete(key);
+      await api.settings.delete(key, original);
       reload();
     } catch (e) {
       toast.error((e as Error).message);
@@ -190,7 +193,7 @@ export function SettingsPanel() {
     {settingsError && <LoadError what="server settings" error={settingsError} onRetry={reload} />}
   </>;
   const rows = (definitions: SettingDef[], agents?: SystemAgents) => definitions.map(def => (
-    <SettingRow key={def.key} def={def} value={getValue(def.key)} agents={agents}
+    <SettingRow key={def.key + ':' + (settings?.find(s => s.key === def.key)?.revision ?? 'new')} def={def} value={getValue(def.key)} agents={agents}
       saving={saving[def.key]} onSave={v => handleSave(def.key, v)} />
   ));
 
@@ -419,9 +422,11 @@ interface StorageProps {
 
 // The server withholds the storage keys from members. Ask for the capability
 // itself, including after a save, instead of inferring it from the fields.
-function StorageGroup({ defs, getValue, onSaved, disabled }: StorageProps) {
+function StorageGroup({ defs, onSaved, disabled }: StorageProps) {
   const readOnly = useReadOnly();
-  const { data, error, reload } = useApi(() => api.attachments.config() as Promise<AttachmentConfig>);
+  const { data, error, reload } = useApi(() => api.attachments.config());
+  const storage = useApi(() => readOnly ? Promise.resolve(null) : api.attachments.storage(), [readOnly]);
+  const snapshot = storage.data;
   const status = error ? 'Status unavailable' : !data ? 'Checking…' :
     data.enabled ? 'Available to agents that accept images' : 'Not configured';
   return (
@@ -434,8 +439,10 @@ function StorageGroup({ defs, getValue, onSaved, disabled }: StorageProps) {
             : 'Image uploads require storage configured by an admin and an agent that accepts images.'}
         </div>
       ) : (
-        <fieldset className="readonly-form" disabled={disabled}>
-          <StorageForm defs={defs} getValue={getValue} disabled={disabled} onSaved={() => { onSaved(); void reload(); }} />
+        storage.error ? <LoadError what="attachment storage" error={storage.error} onRetry={storage.reload} /> :
+        snapshot && <fieldset className="readonly-form" disabled={disabled}>
+          <StorageForm key={snapshot.revision} revision={snapshot.revision} defs={defs} getValue={key => String(Object.entries(snapshot).find(([field]) => field === STORAGE_FIELDS[key])?.[1] ?? '')}
+            disabled={disabled} onSaved={() => { onSaved(); void reload(); void storage.reload(); }} />
         </fieldset>
       )}
     </SettingsGroup>
@@ -444,7 +451,7 @@ function StorageGroup({ defs, getValue, onSaved, disabled }: StorageProps) {
 
 const storageProgress = { save: 'Saving…', test: 'Testing…', clear: 'Clearing…' };
 
-function StorageForm({ defs, getValue, onSaved, disabled }: StorageProps) {
+function StorageForm({ defs, getValue, onSaved, disabled, revision }: StorageProps & { revision: string }) {
   const confirm = useConfirm();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<keyof typeof storageProgress | null>(null);
@@ -465,24 +472,25 @@ function StorageForm({ defs, getValue, onSaved, disabled }: StorageProps) {
     return d.kind === 'bool' ? boolOf(d, next) !== boolOf(d, saved) : next !== saved;
   });
 
-  const body = (clear: boolean): Record<string, unknown> => {
-    if (clear) return {};
-    const out: Record<string, unknown> = {};
-    for (const d of defs) {
-      const field = STORAGE_FIELDS[d.key] ?? d.key;
-      out[field] = d.kind === 'bool' ? boolOf(d, draft[d.key] ?? '') : (draft[d.key] ?? '').trim();
-    }
-    return out;
+  const body = () => {
+    const value = (key: string) => (draft[key] ?? getValue(key)).trim();
+    const pathStyle = defs.find(d => d.key === 's3_path_style');
+    return {
+      endpoint: value('s3_endpoint'), region: value('s3_region'), bucket: value('s3_bucket'),
+      access_key_id: value('s3_access_key_id'), secret_access_key: value('s3_secret_access_key'),
+      public_base_url: value('s3_public_base_url'),
+      path_style: pathStyle ? boolOf(pathStyle, value(pathStyle.key)) : value('s3_path_style') === 'true',
+    };
   };
 
   const run = async (kind: keyof typeof storageProgress) => {
     setBusy(kind);
     try {
       if (kind === 'test') {
-        await api.attachments.storageTest(body(false));
+        await api.attachments.storageTest(body(), { revision });
         toast.success('Bucket verified — upload, anonymous read and delete all passed');
       } else {
-        await api.attachments.storageSave(body(kind === 'clear'));
+        await api.attachments.storageSave(kind === 'clear' ? { action: 'clear' } : { ...body(), action: 'replace' }, { revision });
         toast.success(kind === 'clear' ? 'Attachment storage cleared — image input is off' : 'Attachment storage saved');
         onSaved();
       }

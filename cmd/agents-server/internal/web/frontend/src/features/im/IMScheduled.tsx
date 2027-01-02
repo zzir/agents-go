@@ -1,3 +1,4 @@
+import type { HandlerImAccount, HandlerImScheduleView, StoreImScheduleRun } from '@/lib/api/types';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActionList, Button, Flash, IconButton, Link, PageHeader, RelativeTime, Select, Stack, useConfirm } from '@primer/react';
 import { DataTable, Table, type Column } from '@primer/react/experimental';
@@ -12,7 +13,7 @@ import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { ListPagination } from '@/components/ListPagination';
 import { useServerInfo } from '@/features/settings/serverInfo';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { invalidate, PAGE_SIZE, useApi } from '@/lib/hooks';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
@@ -29,9 +30,9 @@ import { useIMHistory } from './IMSession';
 import { requestId, scheduleSummary, zonePrefix } from './imTiming';
 import './imSchedules.css';
 
-type Schedule = ApiSchemas['handler.IMScheduleView'];
-type Run = ApiSchemas['store.IMScheduleRun'];
-type Account = ApiSchemas['handler.IMAccount'];
+type Schedule = HandlerImScheduleView;
+type Run = StoreImScheduleRun;
+type Account = HandlerImAccount;
 type OpenSession = (id: string) => void;
 
 // An unclaimed check can still be moved or cancelled.
@@ -206,7 +207,7 @@ function lastRun({ schedule: t }: ScheduleRow) {
 interface Operation {
   busy?: boolean;
   error?: string;
-  pending?: { id: string; version: number };
+  pending?: { id: string; revision: string };
 }
 
 function ScheduleRows({ rows, edit, showHistory, openSession }: {
@@ -225,10 +226,10 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
       content: account.name + ' may post to ' + destination(t) + ' now.' + (t.allow_relay ? ' Relays are enabled.' : ''),
       confirmButtonContent: 'Run now',
     })) return;
-    const request = pending || { id: requestId(), version: t.version! };
+    const request = pending || { id: requestId(), revision: t.revision! };
     update(id, { busy: true, pending });
     try {
-      const run = await api.im.schedules.fire(id, request.version, request.id);
+      const run = await api.im.schedules.fire(id, request.revision, request.id);
       update(id, {});
       showHistory(id);
       invalidate('im:schedule-runs:' + id);
@@ -254,7 +255,7 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
     })) return;
     update(id, { ...operations[id], busy: true });
     try {
-      await api.im.schedules.delete(id, t.version!);
+      await api.im.schedules.delete(id, t.revision!);
       update(id, {});
       invalidate('im:schedules');
       if (t.run_at) invalidate('im:schedule-runs:' + id);
@@ -371,7 +372,7 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
 }) {
   const { data: server } = useServerInfo();
   const { data, loading, error, reload } = scheduleQuery;
-  const [detail, setDetail] = useState<{ editing: Schedule } | { id: string; cursors: string[] }>();
+  const [detail, setDetail] = useState<{ editing: Partial<Schedule> } | { id: string; cursors: string[] }>();
   const editing = detail && 'editing' in detail ? detail.editing : undefined;
   useEffect(() => {
     if (hidden && editing?.run_at) setDetail(undefined);
@@ -407,7 +408,7 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
         onPage={cursors => setDetail({ id: history.id, cursors })} onBack={() => setDetail(undefined)} openSession={openSession} />
     )}>
       {!hidden && editing?.run_at && editingAccount && <IMFollowUp initial={editing} account={editingAccount}
-        stale={!current || current.version !== editing.version || state(current) !== 'enabled'} onClose={() => setDetail(undefined)} />}
+        stale={!current || current.revision !== editing.revision || state(current) !== 'enabled'} onClose={() => setDetail(undefined)} />}
       <PageHeader className="hub-page-header">
         <PageHeader.TitleArea variant="medium">
           <PageHeader.Title as="h2"><span id="im-schedules-title">Scheduled messages</span></PageHeader.Title>

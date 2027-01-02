@@ -45,6 +45,7 @@ type taskStopReq struct {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		409		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				stopTask
 //	@Router			/tasks/{id}/stop [post]
 func (h *TaskHandler) Stop(c *gin.Context) error {
 	var req taskStopReq
@@ -83,6 +84,7 @@ func (h *TaskHandler) stopError(err error) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		409	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				retryTask
 //	@Router			/tasks/{id}/retry [post]
 func (h *TaskHandler) Retry(c *gin.Context) error {
 	info, err := h.runner.RetryTask(c.Param("id"))
@@ -122,6 +124,7 @@ func (h *TaskHandler) retryError(err error) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		409	{object}	ErrorResponse	"still running"
 //	@Security		BearerAuth
+//	@ID				dismissTask
 //	@Router			/tasks/{id}/dismiss [post]
 func (h *TaskHandler) Dismiss(c *gin.Context) error {
 	ctx, id := c.Request.Context(), c.Param("id")
@@ -155,6 +158,7 @@ func (h *TaskHandler) Dismiss(c *gin.Context) error {
 //	@Success		200	{array}		store.Task
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listSessionTasks
 //	@Router			/sessions/{id}/tasks [get]
 func (h *TaskHandler) ListBySession(c *gin.Context) error {
 	tasks, err := h.tasks.ListByParent(c.Request.Context(), c.Param("id"))
@@ -190,6 +194,7 @@ type TaskPage struct {
 //	@Failure		400		{object}	ErrorResponse	"limit or offset is not a non-negative integer"
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listTasks
 //	@Router			/tasks [get]
 func (h *TaskHandler) List(c *gin.Context) error {
 	limit, err := queryInt(c, "limit")

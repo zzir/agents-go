@@ -113,6 +113,16 @@ func CreateSchema(ctx context.Context, db *bun.DB) error {
 	if err := verifyIndexes(ctx, db, indexes); err != nil {
 		return err
 	}
+	if _, err := db.NewInsert().Model(&IMSitePolicy{ID: 1, Instance: NewID(), Hours: 24}).On("CONFLICT (id) DO NOTHING").Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := db.NewInsert().Model(&Setting{Key: storageKey}).On("CONFLICT (key) DO NOTHING").Exec(ctx); err != nil {
+		return err
+	}
+	// The exclusive instance lock makes any surviving claim a stopped process.
+	if _, err := db.NewUpdate().Model((*Session)(nil)).Set("delete_claim=''").Where("delete_claim<>''").Exec(ctx); err != nil {
+		return err
+	}
 	return retireAuthoring(ctx, db)
 }
 

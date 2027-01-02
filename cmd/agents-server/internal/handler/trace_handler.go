@@ -30,13 +30,14 @@ func NewTraceHandler(traces *store.TraceStore, settings *settings.Reader) *Trace
 //	@Produce		json
 //	@Param			id			path		string	true	"Session ID"
 //	@Param			limit		query		int		false	"Max events to return (0 for all)"
-//	@Param			run_limit	query		int		false	"Max complete runs (summary=true only, omit limit)" minimum(1)
+//	@Param			run_limit	query		int		false	"Max complete runs (summary=true only, omit limit)"	minimum(1)
 //	@Param			before_id	query		string	false	"Exclusive upper bound on event id, or first event id per run with run_limit"
 //	@Param			summary		query		bool	false	"Leave the payload fields out of data (rows marked payload_omitted)"
 //	@Success		200			{array}		store.TraceEvent
 //	@Failure		400			{object}	ErrorResponse	"Invalid trace pagination parameters"
 //	@Failure		500			{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listSessionTraces
 //	@Router			/sessions/{id}/traces [get]
 func (h *TraceHandler) ListBySession(c *gin.Context) error {
 	limit, err := queryInt(c, "limit")
@@ -85,6 +86,7 @@ func (h *TraceHandler) ListBySession(c *gin.Context) error {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				getTraceSpan
 //	@Router			/sessions/{id}/traces/{span_id} [get]
 func (h *TraceHandler) GetBySpan(c *gin.Context) error {
 	ev, err := h.traces.GetBySpan(c.Request.Context(), c.Param("id"), c.Param("span_id"))

@@ -36,6 +36,7 @@ type mcpClientMetadata struct {
 //	@Produce		json
 //	@Success		200	{object}	mcpClientMetadata
 //	@Failure		404	{object}	ErrorResponse
+//	@ID				getMcpClientMetadata
 //	@Router			/mcp-servers/oauth/client-metadata.json [get]
 func (h *McpServerHandler) ClientMetadata(c *gin.Context) error {
 	id := MCPClientMetadataURL(h.baseURL)

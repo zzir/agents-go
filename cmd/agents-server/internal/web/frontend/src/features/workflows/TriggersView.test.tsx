@@ -43,7 +43,7 @@ vi.mock('@primer/react/experimental', () => ({
 
 const { list, update, fire, create, confirm, makeSession, removeSession } = vi.hoisted(() => ({
   list: vi.fn<() => Promise<Trigger[]>>(),
-  update: vi.fn(async () => ({})),
+  update: vi.fn(async (_id: string, _body: unknown) => ({})),
   fire: vi.fn(async () => ({ task_id: 'task' })),
   create: vi.fn<() => Promise<Trigger>>(),
   confirm: vi.fn(async () => false),
@@ -65,6 +65,7 @@ const button = (label: string) => [...host.querySelectorAll('button')].find(b =>
 const click = (label: string) => act(async () => button(label).click());
 const render = (hidden = false) => act(async () => { root.render(<TriggersView sessionId={null} hidden={hidden} />); });
 const trigger: Trigger = {
+  revision: 'v1',
   id: 't', target: 'workflow', workflow_id: 'w', session_id: 's', kind: 'cron',
   enabled: true, schedule: '0 9 * * 1-5', brief: 'Check the latest changes',
 };
@@ -109,7 +110,7 @@ describe('Triggers', () => {
     expect(summary.firstElementChild?.textContent).toBe('Weekdays at 09:00 Asia/Singapore →\u00a0Engineering');
     expect(summary.lastElementChild?.textContent).toBe('Never triggered');
     await act(async () => button('Run now').click());
-    expect(fire).toHaveBeenCalledWith('t');
+    expect(fire).toHaveBeenCalledWith('t', trigger);
     await act(async () => button('Disable').click());
     expect(update).toHaveBeenCalledWith('t', expect.objectContaining({ enabled: false }));
     expect(host.textContent).not.toContain(trigger.brief);
@@ -168,7 +169,7 @@ describe('Triggers', () => {
 
   it('searches displayed trigger fields across pages, excluding secrets and instructions', async () => {
     const hooks: Trigger[] = Array.from({ length: PAGE_SIZE }, (_, i) => ({
-      id: String(i), kind: 'webhook', target: 'agent', agent_config_id: 'a', session_id: 's',
+      revision: 'v1', id: String(i), kind: 'webhook', target: 'agent', agent_config_id: 'a', session_id: 's',
       brief: '', enabled: false, secret: 'secret-value', last_error: 'Internal detail',
     }));
     list.mockResolvedValue([...hooks, trigger]);
@@ -222,7 +223,7 @@ describe('Triggers', () => {
 
   it('reports disabled and failed webhooks without exposing the signing secret', async () => {
     list.mockResolvedValue([{
-      id: 'hook', target: 'agent', agent_config_id: 'a', session_id: 's', kind: 'webhook', enabled: false,
+      revision: 'v1', id: 'hook', target: 'agent', agent_config_id: 'a', session_id: 's', kind: 'webhook', enabled: false,
       brief: '', last_error: 'Quota exceeded', last_fired_at: '2026-10-07T03:12:44Z', secret: 'do-not-display',
     }]);
     await render();
@@ -273,13 +274,14 @@ describe('Triggers', () => {
     expect(button('Save changes').disabled).toBe(false);
     await click('Save changes');
     expect(update).toHaveBeenCalledWith('t', expect.objectContaining({
-      kind: 'cron', schedule: trigger.schedule, brief: trigger.brief, target: 'agent', agent_config_id: 'a', workflow_id: undefined,
+      kind: 'cron', schedule: trigger.schedule, brief: trigger.brief, target: 'agent', agent_config_id: 'a', revision: trigger.revision,
     }));
+    expect(update.mock.calls[0][1]).not.toHaveProperty('workflow_id');
     expect(host.querySelector('.hub-view:not([hidden])')).toBe(rows);
     expect(rows.scrollTop).toBe(200);
   });
 
-  it('creates a session only on save, rolls it back on failure and retains the draft', async () => {
+  it('creates a session only on save, keeps it on failure and retains the draft', async () => {
     create.mockRejectedValueOnce(new Error('Refused'));
     await render();
     await click('New trigger');
@@ -291,7 +293,7 @@ describe('Triggers', () => {
     await click('Create trigger');
     expect(makeSession).toHaveBeenCalledWith(expect.objectContaining({ agent_config_id: 'a' }));
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'webhook', session_id: 'new', enabled: true }));
-    expect(removeSession).toHaveBeenCalledWith('new');
+    expect(removeSession).not.toHaveBeenCalled();
     expect(button('Create trigger').disabled).toBe(false);
     expect(host.querySelector('.hub-view:not([hidden]) h2')?.textContent).toBe('New trigger');
     Element.prototype.scrollIntoView = vi.fn();
@@ -300,7 +302,7 @@ describe('Triggers', () => {
     expect(host.querySelector('.hub-view:not([hidden]) h2')?.textContent).toBe('Triggers');
     expect(host.querySelector('.wf-secret-row code')?.textContent).toBe('test-only');
     expect(Element.prototype.scrollIntoView).toHaveBeenCalledOnce();
-    expect(removeSession).toHaveBeenCalledOnce();
+    expect(removeSession).not.toHaveBeenCalled();
   });
 
   it('guards the only draft in a workflow dialog and reports it to the parent', async () => {

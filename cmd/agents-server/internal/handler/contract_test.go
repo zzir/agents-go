@@ -25,6 +25,7 @@ func TestRestContract(t *testing.T) {
 
 	engine := newTestEngine()
 	engine.POST("/sessions", wrap(sh.Create))
+	engine.GET("/sessions/:id", wrap(sh.Get))
 	engine.PATCH("/sessions/:id", wrap(sh.Patch))
 	engine.DELETE("/sessions/:id", wrap(sh.Delete))
 	engine.POST("/agents", wrap(ah.Create))
@@ -32,7 +33,7 @@ func TestRestContract(t *testing.T) {
 	engine.DELETE("/agents/:id", wrap(ah.Delete))
 
 	// Writes against a missing resource are 404 with the error envelope.
-	w := doJSON(t, engine, http.MethodPut, "/agents/nope", `{"name":"x","model":"gpt-4o"}`)
+	w := doJSON(t, engine, http.MethodPut, "/agents/nope", `{"skills":[],"name":"x","model":"gpt-4o"}`)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("PUT missing agent: got %d, want 404 (body %s)", w.Code, w.Body.String())
 	}
@@ -63,7 +64,7 @@ func TestRestContract(t *testing.T) {
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &sess)
 
-	w = doJSON(t, engine, http.MethodPatch, "/sessions/"+sess.ID, `{"pinned":true}`)
+	w = reviewedJSON(t, engine, http.MethodPatch, "/sessions/"+sess.ID, `{"pinned":true}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("patch session: %d %s", w.Code, w.Body.String())
 	}
@@ -77,25 +78,26 @@ func TestRestContract(t *testing.T) {
 	}
 
 	// PATCH with empty name is a validation error.
-	if w := doJSON(t, engine, http.MethodPatch, "/sessions/"+sess.ID, `{"name":""}`); w.Code != http.StatusBadRequest {
+	if w := reviewedJSON(t, engine, http.MethodPatch, "/sessions/"+sess.ID, `{"name":""}`); w.Code != http.StatusBadRequest {
 		t.Errorf("patch empty name: got %d, want 400", w.Code)
 	}
 
-	if w := doJSON(t, engine, http.MethodDelete, "/sessions/"+sess.ID, ""); w.Code != http.StatusNoContent {
+	if w := reviewedJSON(t, engine, http.MethodDelete, "/sessions/"+sess.ID, ""); w.Code != http.StatusNoContent {
 		t.Errorf("delete session: got %d, want 204", w.Code)
 	}
-	if w := doJSON(t, engine, http.MethodDelete, "/sessions/"+sess.ID, ""); w.Code != http.StatusNotFound {
+	if w := reviewedJSON(t, engine, http.MethodDelete, "/sessions/"+sess.ID, ""); w.Code != http.StatusNotFound {
 		t.Errorf("re-delete session: got %d, want 404", w.Code)
 	}
 
 	// Update validation parity: PUT with empty name is rejected before
 	// touching the store.
-	w = doJSON(t, engine, http.MethodPost, "/agents", `{"name":"a1","model":"gpt-4o"}`)
+	w = doJSON(t, engine, http.MethodPost, "/agents", `{"skills":[],"name":"a1","model":"gpt-4o"}`)
 	var agent struct {
-		ID string `json:"id"`
+		Revision string
+		ID       string `json:"id"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &agent)
-	if w := doJSON(t, engine, http.MethodPut, "/agents/"+agent.ID, `{"name":""}`); w.Code != http.StatusBadRequest {
+	if w := doJSON(t, engine, http.MethodPut, "/agents/"+agent.ID, `{"skills":[],"name":""}`, agent.Revision); w.Code != http.StatusBadRequest {
 		t.Errorf("PUT empty agent name: got %d, want 400", w.Code)
 	}
 }
@@ -156,6 +158,7 @@ func TestPatchCannotMoveBinding(t *testing.T) {
 
 	engine := newTestEngine()
 	engine.POST("/sessions", wrap(sh.Create))
+	engine.GET("/sessions/:id", wrap(sh.Get))
 	engine.PATCH("/sessions/:id", wrap(sh.Patch))
 
 	w := doJSON(t, engine, http.MethodPost, "/sessions", `{"name":"s"}`)
@@ -170,7 +173,11 @@ func TestPatchCannotMoveBinding(t *testing.T) {
 	if won, err := sessions.BindWorkspaceIfEmpty(t.Context(), sess.ID, "p-1"); err != nil || !won {
 		t.Fatalf("bind: won=%v err=%v", won, err)
 	}
-	w = doJSON(t, engine, http.MethodPatch, "/sessions/"+sess.ID, `{"name":"renamed","workspace_id":"elsewhere"}`)
+	w = reviewedJSON(t, engine, http.MethodPatch, "/sessions/"+sess.ID, `{"name":"renamed","workspace_id":"elsewhere"}`)
+	if w.Code != 400 {
+		t.Fatalf("accepted workspace echo: %d %s", w.Code, w.Body)
+	}
+	w = reviewedJSON(t, engine, http.MethodPatch, "/sessions/"+sess.ID, `{"name":"renamed"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("patch: %d %s", w.Code, w.Body.String())
 	}

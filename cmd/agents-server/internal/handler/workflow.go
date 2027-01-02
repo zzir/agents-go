@@ -41,7 +41,7 @@ type runWorkflowReq struct {
 // Run starts an execution of the workflow for a session, with the person's brief.
 //
 //	@Summary		Run a workflow (optionally binding the session's workspace first)
-//	@Description	Starts a background task in a child session using the supplied brief. The parent conversation receives a notification with the result and may already have a run in progress. Returns 400 for a Slack session, a workflow without steps or a missing step agent, 404 for an unknown workflow or session, 409 at the task limit or during session deletion, and 503 during shutdown.
+//	@Description	Starts a background task in a child session using the supplied brief. The parent conversation receives a notification with the result and may already have a run in progress. Returns 400 for a Slack session, a workflow without steps or an unavailable step agent, 403 for running another owner’s private workflow as an administrator, 404 for an unknown workflow or session, 409 at the task limit or during session deletion, and 503 during shutdown.
 //	@Tags			workflows
 //	@Accept			json
 //	@Produce		json
@@ -53,22 +53,39 @@ type runWorkflowReq struct {
 //	@Failure		409		{object}	ErrorResponse
 //	@Failure		503		{object}	ErrorResponse	"the server is shutting down"
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				runWorkflow
 //	@Router			/workflows/{id}/runs [post]
 func (h *WorkflowHandler) Run(c *gin.Context) error {
 	var req runWorkflowReq
-	if err := c.ShouldBindJSON(&req); err != nil {
-		return badRequest(err.Error())
+	if err := decodeObject(c, &req, "session_id"); err != nil || req.SessionID == "" {
+		return badRequest("session_id is required")
 	}
 	// Into a session the caller owns; a foreign one reads as absent — and a
 	// workflow the caller may not see reads the same way.
-	if sess, err := requireOwnedSession(c, h.sessions, req.SessionID); err != nil {
+	sess, err := requireOwnedSession(c, h.sessions, req.SessionID)
+	if err != nil {
 		return err
 	} else if err := sess.CheckAutomationTarget(); err != nil {
 		return badRequest(err.Error())
 	}
-	if _, err := gatedRow(c, h.store.CrudStore, workflowScope, visibleRow); err != nil {
+	wf, err := gatedRow(c, h.store.CrudStore, workflowScope, visibleRow)
+	if err != nil {
 		return err
 	}
+	if err := executionGate(c, wf.Scope, wf.OwnerID, "workflow"); err != nil {
+		return err
+	}
+	if err := requireReview(c, wf.ID, wf.EditVersion, ""); err != nil {
+		return err
+	}
+	ctx, err := store.WithWorkflowStart(c.Request.Context(), sess, wf)
+	if err != nil {
+		return err
+	}
+	c.Request = c.Request.WithContext(ctx)
 	// A still-unbound session takes the workspace the start carries; a bound
 	// one keeps its binding.
 	if req.WorkspaceID != "" {
@@ -87,12 +104,32 @@ func (h *WorkflowHandler) Run(c *gin.Context) error {
 	return nil
 }
 
-// bind decodes and validates an incoming definition, every step's agent
-// included, reporting the failure itself.
+// WorkflowInput contains only editable fields of a workflow.
+type WorkflowInput struct {
+	Name        string               `json:"name"`
+	Description string               `json:"description"`
+	Steps       store.WorkflowSteps  `json:"steps"`
+	Budget      store.WorkflowBudget `json:"budget"`
+}
+
+type workflowCreate struct {
+	WorkflowInput
+	Scope string `json:"scope,omitempty"`
+}
+
 func (h *WorkflowHandler) bind(c *gin.Context, wf *store.Workflow) error {
-	if err := c.ShouldBindJSON(wf); err != nil {
+	var input workflowCreate
+	var target any = &input.WorkflowInput
+	if c.Request.Method == http.MethodPost {
+		if err := rejectCreateReview(c); err != nil {
+			return err
+		}
+		target = &input
+	}
+	if err := decodeObject(c, target, "name", "description", "steps"); err != nil {
 		return badRequest(err.Error())
 	}
+	*wf = store.Workflow{Name: input.Name, Description: input.Description, Steps: input.Steps, Budget: input.Budget, Scope: input.Scope}
 	if err := store.NormalizeWorkflow(wf); err != nil {
 		return badRequest(err.Error())
 	}
@@ -129,6 +166,7 @@ func (h *WorkflowHandler) validateStepAgents(c *gin.Context, wf *store.Workflow)
 //	@Success	200	{array}		store.Workflow
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listWorkflows
 //	@Router		/workflows [get]
 func (h *WorkflowHandler) List(c *gin.Context) error {
 	list, err := listVisible(c, h.store.CrudStore)
@@ -148,6 +186,7 @@ func (h *WorkflowHandler) List(c *gin.Context) error {
 //	@Success	200	{object}	store.Workflow
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getWorkflow
 //	@Router		/workflows/{id} [get]
 func (h *WorkflowHandler) Get(c *gin.Context) error {
 	wf, err := gatedRow(c, h.store.CrudStore, workflowScope, visibleRow)
@@ -168,11 +207,12 @@ func workflowScope(w *store.Workflow) (string, string) { return w.Scope, w.Owner
 //	@Tags			workflows
 //	@Accept			json
 //	@Produce		json
-//	@Param			workflow	body		store.Workflow	true	"Workflow"
+//	@Param			workflow	body		workflowCreate	true	"Workflow"
 //	@Success		201			{object}	store.Workflow
 //	@Failure		400			{object}	ErrorResponse
 //	@Failure		409			{object}	ErrorResponse	"duplicate name"
 //	@Security		BearerAuth
+//	@ID				createWorkflow
 //	@Router			/workflows [post]
 func (h *WorkflowHandler) Create(c *gin.Context) error {
 	var wf store.Workflow
@@ -201,21 +241,29 @@ func (h *WorkflowHandler) Create(c *gin.Context) error {
 //	@Accept			json
 //	@Produce		json
 //	@Param			id			path		string			true	"Workflow ID"
-//	@Param			workflow	body		store.Workflow	true	"Workflow"
+//	@Param			workflow	body		WorkflowInput	true	"Workflow"
 //	@Success		200			{object}	store.Workflow
 //	@Failure		400			{object}	ErrorResponse
 //	@Failure		404			{object}	ErrorResponse
 //	@Failure		409			{object}	ErrorResponse	"duplicate name"
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				replaceWorkflow
 //	@Router			/workflows/{id} [put]
 func (h *WorkflowHandler) Update(c *gin.Context) error {
-	var wf store.Workflow
-	if err := h.bind(c, &wf); err != nil {
-		return err
-	}
-	ctx, id := c.Request.Context(), c.Param("id")
+	id := c.Param("id")
 	cur, err := gatedRow(c, h.store.CrudStore, workflowScope, editableRow)
 	if err != nil {
+		return err
+	}
+	if err := requireReview(c, cur.ID, cur.EditVersion, ""); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	var wf store.Workflow
+	if err := h.bind(c, &wf); err != nil {
 		return err
 	}
 	wf.Scope, wf.OwnerID = cur.Scope, cur.OwnerID
@@ -232,11 +280,7 @@ func (h *WorkflowHandler) Update(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	updated, err := h.store.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	c.JSON(http.StatusOK, updated)
+	c.JSON(http.StatusOK, wf)
 	return nil
 }
 
@@ -249,6 +293,11 @@ func (h *WorkflowHandler) Update(c *gin.Context) error {
 //	@Success		204
 //	@Failure		404	{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision		header	string	true	"Original configuration revision"
+//	@Param			Expected-Set-Revision	header	string	true	"Reviewed dependency set"
+//
+//	@ID				deleteWorkflow
 //	@Router			/workflows/{id} [delete]
 func (h *WorkflowHandler) Delete(c *gin.Context) error {
 	// The workflow store's own delete: its triggers go with it.
@@ -271,6 +320,10 @@ func (h *WorkflowHandler) Delete(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"a promote holds non-global step agents"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target scope"
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			setWorkflowScope
 //	@Router		/workflows/{id}/scope [post]
 func (h *WorkflowHandler) SetScope(c *gin.Context) error {
 	return setScope(c, h.store.CrudStore, "workflow", workflowScope,
@@ -292,6 +345,10 @@ func (h *WorkflowHandler) SetScope(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"malformed body, or no such user"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target owner's namespace"
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			setWorkflowOwner
 //	@Router		/workflows/{id}/owner [put]
 func (h *WorkflowHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, userID string) error {
@@ -300,6 +357,10 @@ func (h *WorkflowHandler) SetOwner(c *gin.Context) error {
 			return err
 		}
 		// Step agents are re-validated AS THE NEW OWNER — decisions §5.29.
+		if err := requireReview(c, wf.ID, wf.EditVersion, ""); err != nil {
+			return err
+		}
+		ctx = c.Request.Context()
 		wf.OwnerID = userID
 		if err := h.validateStepAgents(c, wf); err != nil {
 			return err

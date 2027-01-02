@@ -1,11 +1,12 @@
+import type { HandlerSessionMemoryInfo } from '@/lib/api/types';
 import { useRef, useState, type ReactNode } from 'react';
 import { IconButton, Label, TreeView, useConfirm } from '@primer/react';
 import { ChevronRightIcon, FileDirectoryIcon, FileIcon, TrashIcon } from '@primer/octicons-react';
-import { api, type ApiSchemas, type MemoryScopeRef } from '@/lib/api';
+import { api, type MemoryScopeRef } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import './memory.css';
 
-export type MemoryFile = Required<ApiSchemas['handler.SessionMemoryInfo']>;
+export type MemoryFile = Required<HandlerSessionMemoryInfo>;
 export const INDEX = 'MEMORY.md';
 
 export function formatBytes(bytes: number) {
@@ -36,9 +37,9 @@ export function useDeleteMemory(scope: MemoryScopeRef, files: MemoryFile[], onDe
         confirmButtonType: 'danger',
       })) return;
       if (directory) {
-        await api.memories.deleteDirectory(scope, path, targets.map(({ key, version }) => ({ key, version })));
+        await api.memories.deleteDirectory(scope, path, targets.map(({ key, revision }) => ({ key, revision })));
       } else {
-        await api.memories.delete(targets[0].id, targets[0].version);
+        await api.memories.delete(targets[0].id, targets[0].revision);
       }
       onDeleted(targets.map(t => t.key));
     } catch (e) {

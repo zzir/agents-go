@@ -1,3 +1,4 @@
+import type { HandlerMemoryFile, HandlerMemoryScope } from '@/lib/api/types';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActionList, Breadcrumbs, Button, Flash, Label, PageHeader, Stack, TextInput, Textarea, TreeView, useConfirm } from '@primer/react';
 import { ChevronLeftIcon, CodeIcon, EyeIcon, FileIcon, PencilIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
@@ -9,7 +10,7 @@ import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { SplitButton } from '@/components/SplitButton';
 import { UnsavedForm } from '@/components/UnsavedForm';
-import { api, type ApiSchemas, type MemoryScopeRef } from '@/lib/api';
+import { api, type MemoryScopeRef } from '@/lib/api';
 import { slackPlace } from '@/lib/im';
 import { useApi } from '@/lib/hooks';
 import { useAsyncMarkdown } from '@/lib/markdown';
@@ -17,12 +18,12 @@ import { fc } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
 import { formatBytes, INDEX, MemoryFileItems, useDeleteMemory, type MemoryFile } from './MemoryTree';
 
-type Scope = ApiSchemas['handler.MemoryScope'];
-type Document = ApiSchemas['handler.MemoryFile'];
+type Scope = HandlerMemoryScope;
+type Document = HandlerMemoryFile;
 
 function Editor({ scope, initial, onSaved, onCancel }: {
   scope: MemoryScopeRef;
-  initial: Document;
+  initial: Partial<Document>;
   onSaved: (id: string) => void;
   onCancel: () => void;
 }) {
@@ -45,7 +46,7 @@ function Editor({ scope, initial, onSaved, onCancel }: {
     try {
       const data = { ...scope, key, content, metadata };
       const result = initial.id
-        ? await api.memories.update(initial.id, { ...data, version: initial.version })
+        ? await api.memories.update(initial.id, data, initial)
         : await api.memories.create(data);
       onSaved(result.id!);
     } catch (e) {
@@ -86,7 +87,7 @@ function FileView({ file, scopeName, refreshing, onBack, onEdit, onDelete, onRef
   const ViewIcon = source ? EyeIcon : CodeIcon;
   const viewLabel = source ? 'Preview' : 'Source';
   const pending = refreshing || loading;
-  const current = !pending && !error && data?.id === file.id && data.version === file.version && data.key === file.key;
+  const current = !pending && !error && data?.id === file.id && data.revision === file.revision && data.key === file.key;
   const dir = file.key.lastIndexOf('/') + 1;
   return (
     <>
@@ -156,7 +157,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
   const { data, loading, error, reload } = useApi(() => api.memories.files(scope), [scope.scope_kind, scope.scope_id]);
   const [selected, setSelected] = useState('');
   const [collapsed, setCollapsed] = useState(false);
-  const [edit, setEdit] = useState<Document | null>(null);
+  const [edit, setEdit] = useState<Partial<Document> | null>(null);
   const tree = useRef<HTMLDivElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -303,7 +304,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
               void reload();
             }} />
           ) : file ? (
-            <FileView key={file.version} file={file} scopeName={scopeName} refreshing={loading} onBack={back}
+            <FileView key={file.revision} file={file} scopeName={scopeName} refreshing={loading} onBack={back}
               onEdit={writable ? setEdit : undefined} onDelete={onDelete} onRefresh={refresh} />
           ) : data && !error && (
             <Stack gap="normal">

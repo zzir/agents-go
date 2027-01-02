@@ -22,17 +22,7 @@ import { type Skill, type SkillGroup, groupSkills, NEW_SKILL_TEMPLATE } from '@/
 import { BADGE } from '@/lib/badges';
 import { useMe } from '@/lib/me';
 
-// What one import did, as the server reports it (skipped entries carry reasons).
-interface ImportResult {
-  repo: string;
-  created?: string[];
-  updated?: string[];
-  unchanged?: string[];
-  skipped?: string[];
-  truncated?: boolean;
-}
-
-function importSummary(r: ImportResult): string {
+function importSummary(r: Awaited<ReturnType<typeof api.skills.import>>): string {
   const parts = [
     r.created?.length && `${r.created.length} added`,
     r.updated?.length && `${r.updated.length} updated`,
@@ -91,8 +81,14 @@ export function SkillsPanel() {
   const [syncing, setSyncing] = useState<Set<string>>(new Set());
   const confirm = useConfirm();
 
+  const expected = (repo: string, owner?: string) => skills
+    .filter(sk => repo && sk.source_repo === repo && sk.owner_id === (owner || me?.id))
+    .map(({ id, revision }) => {
+      if (!revision) throw new Error('Reload skills before changing the repository');
+      return { id, revision };
+    });
   const runImport = async (url: string, ownerId?: string) => {
-    const result = (await api.skills.import(url, ownerId)) as ImportResult;
+    const result = (await api.skills.import(url, expected(url, ownerId), ownerId));
     // One toast, not one per file: a repo with many bad SKILL.md's would
     // otherwise flood the stack.
     const skipped = result.skipped || [];
@@ -141,7 +137,7 @@ export function SkillsPanel() {
     if (!(await confirm(scopeFlipPrompt(group.label, scope, { id: ownerId, label: ownerId && ownerId === me?.id ? 'you' : undefined })))) return;
     if (group.repo !== '') {
       try {
-        await api.skills.setRepoScope(group.repo, scope, group.ownerId || undefined);
+        await api.skills.setRepoScope(group.repo, scope, expected(group.repo, group.ownerId), group.ownerId || undefined);
       } catch (e) {
         toast.error((e as Error).message || 'Scope change failed');
       }
@@ -154,7 +150,7 @@ export function SkillsPanel() {
     const failed: string[] = [];
     for (const sk of targets) {
       try {
-        await api.skills.setScope(sk.id, scope);
+        await api.skills.setScope(sk.id, scope, sk);
       } catch (e) {
         failed.push(`${sk.name}: ${(e as Error).message}`);
       }
@@ -166,7 +162,7 @@ export function SkillsPanel() {
   // The list carries metadata only; the editor needs the document.
   const openEditor = async (sk: Skill) => {
     try {
-      startEdit((await api.skills.get(sk.id)) as Skill);
+      startEdit(await api.skills.get(sk.id));
     } catch (e) {
       toast.error((e as Error).message || 'Load failed');
     }
@@ -254,7 +250,7 @@ export function SkillsPanel() {
                       {canSync && <ActionList.Item disabled={syncing.has(group.key)} onSelect={() => void handleSync(group)}>Sync</ActionList.Item>}
                       {canPublish && <ActionList.Item onSelect={() => void setGroupScope(group, 'global')}>{isRepo ? 'Make global' : 'Make all global'}</ActionList.Item>}
                       {canUnpublish && <ActionList.Item onSelect={() => void setGroupScope(group, 'private')}>{isRepo ? 'Make private' : 'Make all private'}</ActionList.Item>}
-                      {canTransfer && <ActionList.Item onSelect={() => transfer.start({ id: group.skills[0].id, name: group.label, scope: group.scope, owner_id: group.ownerId })}>Transfer…</ActionList.Item>}
+                      {canTransfer && <ActionList.Item onSelect={() => transfer.start({ revision: group.skills[0].revision, expected: expected(group.repo, group.ownerId), id: group.skills[0].id, name: group.label, scope: group.scope, owner_id: group.ownerId })}>Transfer…</ActionList.Item>}
                     </RowMenu>
                   </div>
                 )}

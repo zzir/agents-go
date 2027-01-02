@@ -40,7 +40,8 @@ type IMSchedule struct {
 	AllowRelay bool       `json:"allow_relay"`
 	Enabled    bool       `json:"enabled"`
 	Deadline   *time.Time `json:"deadline,omitempty"`
-	Version    int        `json:"version"`
+	Version    int        `json:"-"`
+	Revision   string     `bun:"-" json:"revision"`
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
 	LastTickAt time.Time  `bun:"last_tick_at,nullzero" json:"last_tick_at"`
@@ -102,6 +103,7 @@ type IMScheduleRun struct {
 // AfterScanRow preserves the original response on idempotent replays even
 // when PostgreSQL uses a different time zone. TimeZone is the user's choice.
 func (t *IMSchedule) AfterScanRow(context.Context) error {
+	t.Revision = Revision{t.ID, int64(t.Version)}.String()
 	t.CreatedAt, t.UpdatedAt, t.LastTickAt = t.CreatedAt.UTC(), t.UpdatedAt.UTC(), t.LastTickAt.UTC()
 	for _, at := range []*time.Time{t.Deadline, t.RunAt, t.LastRunAt} {
 		if at != nil {
@@ -226,7 +228,7 @@ func (s *IMStore) saveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 	if (t.RunAt != nil) == (t.Schedule != "") || t.PostToChannel && (t.RunAt == nil || t.DM || t.ID == "" && origin == nil) {
 		return ErrIMAccess
 	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var a IMAccount
 		if err := lockRow(ctx, tx, &a, "id=?", t.AccountID); err != nil {
 			return err
@@ -235,7 +237,7 @@ func (s *IMStore) saveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 			return ErrNotFound
 		}
 		if a.Version != accountVersion {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		if !a.ValidAccess() {
 			return ErrIMAccess
@@ -357,7 +359,7 @@ func lockSchedule(ctx context.Context, tx bun.Tx, current, expected *IMSchedule)
 		return ErrNotFound
 	}
 	if current.Version != expected.Version {
-		return ErrIMConflict
+		return errIMRevision
 	}
 	return nil
 }
@@ -370,7 +372,7 @@ func retireQueuedTicks(ctx context.Context, tx bun.Tx, id string) error {
 // DeleteSchedule removes a rule and cancels queued ticks. A decision in
 // progress must stay accessible until resolved. Keep completed executions.
 func (s *IMStore) DeleteSchedule(ctx context.Context, t *IMSchedule) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var a IMAccount
 		if err := lockRow(ctx, tx, &a, "id=?", t.AccountID); err != nil {
 			return err
@@ -412,7 +414,7 @@ func (s *IMStore) EnqueueSchedule(ctx context.Context, expected *IMSchedule, due
 	}
 	var run IMScheduleRun
 	created := false
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var a IMAccount
 		if err := shareRow(ctx, tx, &a, "id=?", expected.AccountID); err != nil {
 			return err
@@ -442,12 +444,15 @@ func (s *IMStore) EnqueueSchedule(ctx context.Context, expected *IMSchedule, due
 		// A committed manual request can still be acknowledged after an
 		// edit. It must refer to the revision the caller originally saw.
 		if err == nil && requestID != "" && run.ScheduleVersion != expected.Version {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if state != nil || !t.Enabled {
+		if state != nil {
+			return state
+		}
+		if !t.Enabled {
 			return ErrIMConflict
 		}
 		now := time.Now().UTC().Truncate(time.Microsecond)

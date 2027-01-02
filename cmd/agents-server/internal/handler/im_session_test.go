@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zzir/agents-go/agents/memory"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
@@ -82,7 +81,11 @@ func TestIMSessionBoundaries(t *testing.T) {
 		{http.MethodPost, path + "/runs", `{"intent":"local","input":""}`, 409},
 		{http.MethodPost, "/api/v1/workflows/" + store.NewID() + "/runs", `{"input":"x","session_id":"` + s.ID + `"}`, 400},
 	} {
-		w := serve(r.engine, as(memberUser, tc.method, tc.path, tc.body))
+		req := as(memberUser, tc.method, tc.path, tc.body)
+		if tc.method == "PATCH" {
+			withSnapshot(r.engine, req)
+		}
+		w := serve(r.engine, req)
 		if w.Code != tc.want {
 			t.Errorf("owner %s %s = %d %s", tc.method, tc.path, w.Code, w.Body.String())
 		}
@@ -112,7 +115,7 @@ func TestIMSessionBoundaries(t *testing.T) {
 			t.Errorf("detached %s = %d", suffix, w.Code)
 		}
 	}
-	w = serve(r.engine, as(memberUser, http.MethodDelete, path, ""))
+	w = serve(r.engine, withSnapshot(r.engine, as(memberUser, http.MethodDelete, path, "")))
 	if w.Code != 204 {
 		t.Fatalf("delete %d %s", w.Code, w.Body.String())
 	}
@@ -141,7 +144,7 @@ func TestIMMemoryVisibilityAndClear(t *testing.T) {
 		if !strings.Contains(root.Body.String(), `"scope_kind":"`+sc.Kind+`"`) {
 			t.Fatalf("missing scope %s", sc.Kind)
 		}
-		var expected []memory.Version
+		var expected []memoryReview
 		for _, key := range []string{"a/b", "c"} {
 			payload := `{"scope_kind":"` + sc.Kind + `","scope_id":"` + sc.ID + `","key":"` + key + `","content":"secret"}`
 			w := doJSON(t, owner, http.MethodPost, "/memories", payload)
@@ -149,7 +152,7 @@ func TestIMMemoryVisibilityAndClear(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &file); err != nil || w.Code != 201 || file.Memory == nil {
 				t.Fatalf("new file %d %s", w.Code, w.Body.String())
 			}
-			expected = append(expected, memory.Version{Key: key, Version: file.Version})
+			expected = append(expected, memoryReview{Key: key, Revision: file.Version})
 			for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 				if rec := doJSON(t, other, method, "/memories/"+file.ID, payload); rec.Code != 404 {
 					t.Errorf("foreign %s: %d %s", method, rec.Code, rec.Body.String())

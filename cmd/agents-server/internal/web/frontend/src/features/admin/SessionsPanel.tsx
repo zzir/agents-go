@@ -1,3 +1,4 @@
+import type { StoreSession } from '@/lib/api/types';
 import { deletePrompt } from '@/lib/deletePrompt';
 import { OverflowText } from '@/components/OverflowText';
 import { useCallback, useMemo, useState } from 'react';
@@ -6,7 +7,7 @@ import type { Column } from '@primer/react/experimental';
 import { ChatIcon } from '@primer/octicons-react';
 import { RowMenu, actionsColumn } from '@/components/ListTable';
 import { OwnerDialog } from '@/components/TransferDialog';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
 import { LOCAL_USER_ID, useOwnerLabels } from '@/lib/owners';
@@ -17,7 +18,7 @@ import { OwnerCell, ownerLabel } from '@/features/admin/OwnerCell';
 import { AdminListPage } from '@/features/admin/AdminListPage';
 import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
 
-type SessionRow = Omit<ApiSchemas['store.Session'], 'id'> & { id: string };
+type SessionRow = Omit<StoreSession, 'id'> & { id: string };
 
 const listSessions = async (): Promise<SessionRow[]> =>
   ((await api.sessions.listAll()) ?? []).filter(row => row.origin !== 'im').map(row => ({ ...row, id: row.id || '' }));
@@ -42,7 +43,7 @@ export function SessionsPanel() {
     if (!(await confirm(deletePrompt('Delete session?', `${s.name} (${ownerLabel(labelFor, s.owner_id)})`,
       'This permanently deletes the session, messages, traces and tasks. This cannot be undone.')))) return;
     try {
-      await api.sessions.delete(s.id);
+      await api.sessions.delete(s.id, s);
       // The app drops its state for the conversation as the sidebar's delete
       // would — it may be the one open.
       window.dispatchEvent(new CustomEvent(SESSION_REMOVED, { detail: s.id }));
@@ -94,7 +95,7 @@ export function SessionsPanel() {
           failure="Failed to reassign the session."
           caption={<>&quot;{reassigning.name}&quot; ({ownerLabel(labelFor, reassigning.owner_id)}) and the task sessions serving it become theirs. A session with a run in progress is refused.</>}
           users={users.filter(u => u.id !== LOCAL_USER_ID && u.id !== reassigning.owner_id)}
-          move={userId => api.sessions.setOwner(reassigning.id, userId)}
+          move={userId => api.sessions.setOwner(reassigning.id, userId, reassigning)}
           onClose={() => setReassigning(null)}
           onDone={userId => {
             // Reassigned away from this browser's account: gone like a delete.

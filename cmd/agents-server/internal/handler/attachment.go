@@ -60,6 +60,7 @@ type attachmentConfigResp struct {
 //	@Produce		json
 //	@Success		200	{object}	attachmentConfigResp
 //	@Security		BearerAuth
+//	@ID				getAttachmentConfig
 //	@Router			/attachments/config [get]
 func (h *AttachmentHandler) Config(c *gin.Context) error {
 	c.JSON(http.StatusOK, attachmentConfigResp{
@@ -107,6 +108,7 @@ func (h *AttachmentHandler) resp(ctx context.Context, a *store.Attachment) attac
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		503		{object}	ErrorResponse	"attachment storage not configured"
 //	@Security		BearerAuth
+//	@ID				uploadAttachment
 //	@Router			/attachments [post]
 func (h *AttachmentHandler) Upload(c *gin.Context) error {
 	u, ok := server.CurrentUser(c)
@@ -184,6 +186,7 @@ func (h *AttachmentHandler) Upload(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		409	{object}	ErrorResponse	"already sent with a message"
 //	@Security		BearerAuth
+//	@ID				deleteAttachment
 //	@Router			/attachments/{id} [delete]
 func (h *AttachmentHandler) Delete(c *gin.Context) error {
 	u, ok := server.CurrentUser(c)
@@ -226,12 +229,54 @@ type storageReq struct {
 	PathStyle       bool   `json:"path_style"`
 }
 
-// resolve turns the request into the S3Config it describes: fields trimmed,
-// the masked secret replaced by the stored one, an empty region defaulted.
-func (h *AttachmentHandler) resolve(ctx context.Context, req storageReq) settings.S3Config {
+type storageWrite struct {
+	Action string `json:"action"`
+	storageReq
+}
+type storageView struct {
+	Revision string `json:"revision"`
+	storageReq
+}
+
+// Storage reads a complete masked configuration, including defaults.
+//
+//	@Summary	Read attachment storage
+//	@Tags		attachments
+//	@Produce	json
+//	@Success	200	{object}	storageView
+//	@Security	BearerAuth
+//	@ID			getStorage
+//	@Router		/attachments/storage [get]
+func (h *AttachmentHandler) Storage(c *gin.Context) error {
+	st, kv, err := h.settingStore.StorageSnapshot(c.Request.Context())
+	if err != nil {
+		return err
+	}
+	region := kv[settings.KeyS3Region]
+	if region == "" {
+		d, _ := settings.Lookup(settings.KeyS3Region)
+		region = d.Default
+	}
+	style, _ := strconv.ParseBool(kv[settings.KeyS3PathStyle])
+	c.JSON(http.StatusOK, storageView{Revision: st.Revision, storageReq: storageReq{
+		Endpoint: kv[settings.KeyS3Endpoint], Region: region, Bucket: kv[settings.KeyS3Bucket], AccessKeyID: kv[settings.KeyS3AccessKeyID], SecretAccessKey: maskSecret(kv[settings.KeyS3SecretAccessKey]), PublicBaseURL: kv[settings.KeyS3PublicBaseURL], PathStyle: style}})
+	return nil
+}
+
+func (h *AttachmentHandler) resolve(c *gin.Context, req storageReq) (settings.S3Config, error) {
+	st, kv, err := h.settingStore.StorageSnapshot(c.Request.Context())
+	if err != nil {
+		return settings.S3Config{}, err
+	}
+	if err := requireReview(c, st.Instance, st.EditVersion, ""); err != nil {
+		return settings.S3Config{}, err
+	}
 	secret := strings.TrimSpace(req.SecretAccessKey)
 	if secret == SecretMask {
-		secret = h.settings.S3Config(ctx).SecretKey
+		if kv[settings.KeyS3Endpoint] != strings.TrimSpace(req.Endpoint) || kv[settings.KeyS3AccessKeyID] != strings.TrimSpace(req.AccessKeyID) {
+			return settings.S3Config{}, badRequest("supply a new secret when changing the endpoint or access key")
+		}
+		secret = kv[settings.KeyS3SecretAccessKey]
 	}
 	region := strings.TrimSpace(req.Region)
 	if region == "" {
@@ -246,7 +291,7 @@ func (h *AttachmentHandler) resolve(ctx context.Context, req storageReq) setting
 		SecretKey:     secret,
 		PublicBaseURL: strings.TrimSpace(req.PublicBaseURL),
 		PathStyle:     req.PathStyle,
-	}
+	}, nil
 }
 
 // checkStorage validates a non-empty section and probes the bucket end to end
@@ -269,38 +314,55 @@ func (h *AttachmentHandler) checkStorage(ctx context.Context, cfg settings.S3Con
 	return nil
 }
 
-// isStorageClear reports an all-empty submission — the form's Clear.
-func (req storageReq) isStorageClear() bool {
-	return strings.TrimSpace(req.Endpoint) == "" && strings.TrimSpace(req.Bucket) == "" &&
-		strings.TrimSpace(req.AccessKeyID) == "" && strings.TrimSpace(req.SecretAccessKey) == "" &&
-		strings.TrimSpace(req.PublicBaseURL) == ""
-}
+var storageFields = []string{"endpoint", "bucket", "access_key_id", "secret_access_key", "public_base_url", "path_style"}
 
 // SaveStorage writes the attachment-storage section as one group — invariant 58.
 //
 //	@Summary		Save attachment storage
-//	@Description	Saves the whole attachment-storage section atomically. A non-empty section is probed end to end first (signed upload, anonymous public read, delete) and refused with 400 if any stage fails — so changing one field is validated against the section it will actually be stored with. An all-empty body clears the section and turns image input off. A masked secret_access_key ("********") keeps the stored secret.
+//	@Description	Saves the whole attachment-storage section atomically. A non-empty section is probed end to end first (signed upload, anonymous public read, delete) and refused with 400 if any stage fails — so changing one field is validated against the section it will actually be stored with. Send clear alone to remove the section and turn image input off. Replacement requires every field except region. A masked secret_access_key ("********") keeps the stored secret.
 //	@Tags			attachments
 //	@Accept			json
 //	@Produce		json
-//	@Param			storage	body		storageReq	true	"The whole section"
+//	@Param			storage	body		storageWrite	true	"The whole section"
 //	@Success		200		{object}	attachmentConfigResp
 //	@Failure		400		{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				saveStorage
 //	@Router			/attachments/storage [put]
 func (h *AttachmentHandler) SaveStorage(c *gin.Context) error {
-	var req storageReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req storageWrite
+	keys := make(map[string]bool)
+	if err := readFields(c, &req, false, keys, "action"); err != nil {
 		return badRequest(err.Error())
 	}
-	ctx := c.Request.Context()
 	kv := map[string]string{
 		settings.KeyS3Endpoint: "", settings.KeyS3Region: "", settings.KeyS3Bucket: "",
 		settings.KeyS3AccessKeyID: "", settings.KeyS3SecretAccessKey: "",
 		settings.KeyS3PublicBaseURL: "", settings.KeyS3PathStyle: "",
 	}
-	if !req.isStorageClear() {
-		cfg := h.resolve(ctx, req)
+	switch req.Action {
+	case "clear":
+		if len(keys) != 1 {
+			return badRequest("clear accepts only the action field")
+		}
+	case "replace":
+		for _, key := range storageFields {
+			if !keys[key] {
+				return badRequest(key + " is required")
+			}
+		}
+	default:
+		return badRequest("choose replace or clear")
+	}
+	cfg, err := h.resolve(c, req.storageReq)
+	if err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	if req.Action == "replace" {
 		if err := h.checkStorage(ctx, cfg); err != nil {
 			return err
 		}
@@ -331,14 +393,30 @@ func (h *AttachmentHandler) SaveStorage(c *gin.Context) error {
 //	@Success		204	"bucket verified"
 //	@Failure		400	{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				testStorage
+//	@Param			storage	body	storageReq	true	"Complete storage settings to test"
 //	@Router			/attachments/storage/test [post]
 func (h *AttachmentHandler) TestStorage(c *gin.Context) error {
 	var req storageReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, storageFields...); err != nil {
 		return badRequest(err.Error())
 	}
 	ctx := c.Request.Context()
-	if err := h.checkStorage(ctx, h.resolve(ctx, req)); err != nil {
+	cfg, err := h.resolve(c, req)
+	if err != nil {
+		return err
+	}
+	if err := h.checkStorage(ctx, cfg); err != nil {
+		return err
+	}
+	st, err := h.settingStore.StorageState(ctx)
+	if err != nil {
+		return err
+	}
+	if err := requireReview(c, st.Instance, st.EditVersion, ""); err != nil {
 		return err
 	}
 	c.Status(http.StatusNoContent)

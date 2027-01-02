@@ -65,11 +65,12 @@ vi.mock('@/lib/api', () => ({ api: {
 } }));
 
 const review: Workflow = {
+  revision: "v1", set_revision: "s1",
   id: 'review', name: 'Code review', description: 'Check a pull request', owner_id: 'me',
   steps: [{ agent_config_id: 'a', prompt: 'Inspect the patch' }, { name: 'Summarize', agent_config_id: 'a', prompt: '' }],
 };
 const rows = (count: number): Workflow[] => Array.from({ length: count }, (_, i) => ({
-  id: String(i), name: `Report ${i}`, steps: [],
+  revision: 'v1', set_revision: 's1', id: String(i), name: `Report ${i}`, steps: [],
 }));
 const host = document.createElement('div');
 let root: ReturnType<typeof createRoot>;
@@ -424,7 +425,7 @@ describe('Workflow editor', () => {
         expect.objectContaining({ id: 'c3', name: 'Report', on_success: '', on_failure: 'a1' }),
         expect.objectContaining({ id: 'a1', name: 'Check', on_success: 'end', on_failure: '' }),
       ],
-    }));
+    }), expect.objectContaining({ revision: 'v1' }));
   });
 
   it('reopens an invalid budget and keeps the raw draft for correction', async () => {

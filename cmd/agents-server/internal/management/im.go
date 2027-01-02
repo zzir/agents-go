@@ -184,7 +184,7 @@ func (c *change) connection() error {
 		if err != nil || !slices.Contains(agent.Tools, id) || !a.AllowsMCP(m) {
 			return ErrInvalid
 		}
-		c.pin([]any{m.ID, m.UpdatedAt})
+		c.pin([]any{m.ID, m.Revision})
 	}
 	a.AppToken, a.BotToken = "********", "********"
 	if err := s.SaveAccount(c.ctx, a, "********"); err != nil {

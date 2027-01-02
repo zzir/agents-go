@@ -35,6 +35,8 @@ REST errors use `{"error": {"code": …, "message": …}}`. Branch on the stable
 | `forbidden` | 403 | Insufficient permissions |
 | `not_found` | 404 | Missing or hidden resource |
 | `conflict` | 409 | Current state prevents the operation |
+| `sync_pending` | 503 | The change committed but runtime synchronization failed. Recheck saved state and runtime status. |
+| `revision_conflict` | 409 | The reviewed snapshot expired. Read again and review before submitting another change. |
 | `rate_limited` | 429 | IP rate limit exceeded for this endpoint |
 | `internal` | 500 | Unexpected error. Details stay in server logs. |
 | `upstream` | 502 | Provider, MCP server, sandbox host or Git failure |
@@ -51,12 +53,30 @@ REST errors use `{"error": {"code": …, "message": …}}`. Branch on the stable
 
 `PUT` replaces editable fields. Include every value to retain and echo the
 [mask](#secret-handling) for unchanged secrets. `PATCH` applies only supplied
-fields. Optional bodies may be omitted. Malformed bodies return `400`.
+fields. Optional bodies may be omitted. A supplied JSON request must be a
+single object. Use exact field names at every level of a typed request.
+Duplicate keys, case variants, trailing values and unexpected nulls return
+`400`. Agent `skills: null` explicitly selects all visible skills. Object
+keys in user-supplied maps and provider payloads retain their spelling.
 
 Missing resources and invalid UUIDs in `:id` return `404`, including on
 writes. Invalid UUIDs in body references count as missing resources.
 
 ### Authorization
+
+For `PATCH /auth/users/:id` send only `role` and/or `disabled` with the
+original `Expected-Revision` from the user list. Local and self changes are
+forbidden. The server rechecks admin access and preserves the last enabled
+administrator. Disabling revokes tokens atomically. Re-enabling never
+restores them. Revoking tokens directly is a command without a revision.
+
+A configuration or credential write authenticated by session or PAT locks
+the account and credential in its transaction. A change in account version,
+a disabled account or a missing or expired credential at that check causes
+`403 forbidden`, even if a previous role has since been restored. A later
+request with an invalid bearer fails authentication with `401`. Refreshing
+an OAuth profile preserves the current role and edit version unless the
+configured bootstrap policy promotes the user.
 
 Token mode uses the local admin. OAuth uses the signed-in `admin` or
 `member`. [Switching modes](../howto/workbench-auth.md#ownership-and-roles)
@@ -80,8 +100,10 @@ Hidden resources return `404`. Unauthorized changes to visible ones return
 | Transfer ownership | Forbidden | All |
 | Run, list agent tools or use Replay | Own and global | Own and global |
 
-- Another user's private agent returns `403` for an admin attempting to
-  run it. Members get `404` listing its tools or `400` binding or replaying it.
+- Administrators can inspect another owner's private agent or workflow.
+  Attempting to run it returns `403`. Other members get `404` for a private
+  workflow or tool list and `400` for an unavailable binding or replay input.
+  A workflow start also checks each step against the workflow's current scope.
 - `POST /<entity>/:id/scope` takes `{"scope":"global"}` or
   `{"scope":"private"}` and returns `204`. [Imported skills](#skills--apiv1skills)
   change scope as a group. `PUT /<entity>/:id/owner` takes `{"user_id":"…"}`.
@@ -179,7 +201,7 @@ provider also checks that the owner has not changed.
 | `providers` | `configure_provider` | Private routing metadata. Authenticate separately. |
 | `mcp` | `configure_mcp` | Private, disabled and disconnected HTTP servers. Review tools and trust separately. |
 | `im_definitions` | `configure_im_definition` | Private definitions. Installed copies retain their pinned revision. |
-| `im_connections` | `configure_im_connection` | Own disabled Slack installations. Supply `definition_id` and `definition_version` on creation. |
+| `im_connections` | `configure_im_connection` | Own disabled Slack installations. Supply `definition_id` and `definition_revision` on creation. |
 | `guardrails` | `configure_guardrail` | Admin only. Members may list names for references. Built-ins are immutable. |
 | `memory` | `configure_memory` | Admin only. Use `global/path` or `agent/<private-agent-id>/path` as `config.path` on create and as `id` thereafter. Include `content` explicitly on create and update. A directory deletion checks every descendant and version. |
 | `sandboxes` | `configure_sandbox` | Admin only. Docker or E2B. The review pins the sandbox revision and each workspace ID, owner, revision and runtime generation. Identity changes and removal require an unbound configuration. |
@@ -218,7 +240,20 @@ completed receipts. Synchronization is separate from the saved change.
 
 `POST /sessions` accepts an optional `agent_config_id` under the
 [agent access rules](#authorization). Use `PATCH /sessions/:id` to rename or
-pin. The first [run with a workspace](#runs--apiv1runs) binds the session
+pin. Supply the original `Expected-Revision` and send only changed fields
+(`name` or `pinned`, including `false`). To delete or transfer a tree, include
+`Expected-Set-Revision` from `set_revision` as well. Attaching or removing a
+task session or editing the attached triggers invalidates confirmation.
+A stale confirmation returns `409` before any work is stopped. Refresh the
+tree and confirm again.
+
+Transferring a session disables its triggers, invalidates their revisions,
+rotates webhook secrets and retires queued payloads. Replay receipts remain.
+The new owner must review the destination and target before enabling a
+trigger and obtain a fresh secret for each webhook. A run request admitted
+before transfer cannot start under the new owner or a recreated session.
+
+The first [run with a workspace](#runs--apiv1runs) binds the session
 permanently. Start a new session to change workspaces.
 
 **Listing and search.** `GET /sessions` sorts by `updated_at` newest first,
@@ -227,7 +262,7 @@ breaking ties by ID. Filters apply before pagination, including pinned rows.
 | Parameter | Behavior |
 |---|---|
 | `limit` | Counts unpinned sessions. The first page includes all pinned sessions. Omit for the full list. |
-| `before` | Continue after this session ID. An inaccessible or out-of-filter cursor returns `404`. Restart pagination. |
+| `before` | Use the last unpinned row's `cursor` with the same filters, account and page size. Changed or inaccessible cursors return `404`. Restart pagination. |
 | `origin` | `chat` includes private forks. `im` includes detached transcripts. `all` or omitted includes both. |
 | `attention` | `true` limits the list to `requires_action` and `failed` sessions. Only `requires_action` contributes to the approval count. |
 | `q` | Case-insensitive match on title or readable first user message. Treats `%` and `_` literally. Ignores JSON keys, attachment URLs and later messages. |
@@ -732,7 +767,7 @@ CIMD grant ineligible for reuse. [OAuth setup](../howto/mcp-oauth-troubleshootin
 explains deployment and existing grants.
 
 Enabled servers connect at startup and reconnect after writes, including
-tool selection changes. Send the last seen `updated_at` on `PUT` to
+tool selection changes. Send the original `Expected-Revision` on `PUT` to
 reject a stale edit with `409`. Poll for `status` after a write.
 
 | Status | Meaning |
@@ -789,7 +824,9 @@ with types, defaults and display metadata. `GET /settings` lists stored
 values. A key left by an older build appears with `"unknown": true` and a
 masked value. An admin can delete it.
 
-Admins use `PUT /settings/:key` with a string value, for example
+Admins use `POST /settings` with `{"key":"trace_retention_days","value":"30"}`
+for first use. The registry alone does not create a row. Replace an existing
+row with `PUT /settings/:key` and its original `Expected-Revision`, for example
 `{"value":"30"}`. Use `{"value":""}` to restore the default. Unknown keys
 and invalid values return `400`.
 
@@ -903,6 +940,49 @@ fallback `provider_id` references. Remove `behavior.thinking_mode`,
 `behavior.thinking_binding` and
 [unsupported settings](../howto/models.md#what-the-adapter-translates),
 including incompatible `extra_body` fields.
+
+### Reviewed configuration writes
+
+Use the opaque `revision` on the row originally opened for editing. Send
+it in one `Expected-Revision` header on replacement, scope change, transfer,
+deletion or a reviewed command. Creation rejects these headers. A missing
+or malformed value is `400 validation`. A stale snapshot is `409
+revision_conflict`. Do not submit again until the user reviews current
+data. Keep a new session if a later request fails or loses its response.
+Check the session and execution lists before another start.
+
+IM commands and connection requests reject revision counters outside the
+server's positive integer range with `400 validation`. This applies to both
+`Expected-Revision` on commands and `definition_revision` in the request body.
+
+Workflow runs and manual trigger fires use the reviewed definition.
+If admission expires before task insertion, the server removes only the
+unattached child session created for that attempt.
+Rotating a webhook secret invalidates any existing trigger draft.
+Deleting a workflow also requires `Expected-Set-Revision` from its
+`set_revision`. Adding, moving, changing or removing a trigger changes
+this token, including removal through session deletion. Execution history
+does not change either configuration version. A trigger specifies
+`target` and exactly one matching target ID. Cron requires `schedule`.
+Omit it for webhooks. An unused field is invalid even when empty.
+
+Provider and MCP updates, tests, login, logout and connect use the same
+header. The OAuth callback keeps the original authorization target.
+A later configuration edit or sign-out invalidates outstanding token
+writes. Routine refreshes leave configuration drafts valid.
+
+Agent creation and replacement require `skills`. Use `null` for the
+automatic selection and `[]` for no skills. Management requires an explicit
+selection. Omit server metadata and never copy grants to a new agent.
+Agent deletion also requires `Expected-Set-Revision` for triggers and
+agent memory. An authority change invalidates outstanding edits.
+
+Editable guardrails and skills use the same headers. For a repository
+import, scope change or transfer, send `expected` with every `{id, revision}`
+in the repository for that owner. Use `[]` for a first import or transfer
+of a local skill. A transfer also requires the selected row's revision.
+The server checks membership after fetching documents and before writing
+any of them. Individual invalid documents can still be skipped.
 
 ### Workflows — `/api/v1/workflows`
 
@@ -1055,11 +1135,11 @@ Each global, user, agent, IM agent or chat scope holds up to 200 files. The root
 - For personal memory omit `scope_id`. Another user's file returns `404`.
   Agent memory follows agent edit permissions. Only admins can delete
   orphaned agent files. Access is checked on each request.
-- Use `{"create_only":true}` on POST to prevent replacement. Include the file
-  version on PUT and DELETE to refuse stale changes. The version is
-  required for a rename, which must stay within one mount.
+- POST only creates a new key. PUT and DELETE require `Expected-Revision`
+  from the original file. Rename within the same mount using PUT.
+  A rename must leave a concurrently created destination untouched.
 - `POST /memories/delete-directory` requires a `key` ending in `/` and
-  `expected` with every reviewed path and version. The owner can use `/` to clear
+  `expected` containing every reviewed `{key, revision}`. The owner can use `/` to clear
   a `chat` or `im_agent` root. Conflicts return `409`. Reload before deciding.
 - WebSocket and REST approvals show the same preview. Versions are checked
   at execution. Reject proposals without a preview and request a new one
@@ -1106,8 +1186,9 @@ remain available to Go callers.
   identity returns `409` ([§5.36](../explanation/decisions.md#536-workspace-references-freeze-sandbox-identity)).
   Identity includes `type` and Docker `host` or E2B `api_url`, `domain`,
   `template_id`, `auto_pause` and `allow_internet`.
-- Include the current `revision` on sandbox and workspace `PUT` requests.
-  Stale revisions return `409`. Omitting it allows overwriting earlier edits.
+- Send `Expected-Revision` on sandbox and workspace edits, deletion, tests,
+  start, stop and rebuild. Missing revisions return `400` and stale ones
+  return `409`. A deletion report can include a storage cleanup warning.
 
 Image changes replace Docker containers on the next run. Changes to read
 limits or SSH credentials allow reuse. Renames and prompt edits preserve
@@ -1170,8 +1251,13 @@ Missing, foreign or excess uploads and agents without Vision return `400`.
 Unavailable attachment storage returns `503`.
 
 Admins [configure the bucket](../howto/attachments.md#configuring-the-bucket)
-with `PUT /attachments/storage`. Send `{}` to clear it. Saving requires a
-successful upload, anonymous read and delete probe.
+using a masked snapshot from `GET /attachments/storage`. Send its
+`Expected-Revision` for both test and save. Use `PUT /attachments/storage`
+with `"action":"replace"` and the complete test input. Include `path_style`
+even when false. Only `region` can be omitted. To clear, send exactly
+`{"action":"clear"}`. Changing the endpoint or access key requires entering
+a new secret. Replacement requires a successful upload, anonymous read and
+delete probe.
 `POST /attachments/storage/test` runs the probe without saving (`204`).
 
 ### Playground — `/api/v1/playground`
@@ -1185,7 +1271,9 @@ With `stream: true`, SSE delivers `delta` and `reasoning`, then `done` or
 `error`. Disconnecting cancels generation.
 
 Omit `model_settings` to inherit agent settings. A supplied object, even
-`{}`, replaces them. For Chat models requiring a completion limit, set
+`{}`, replaces them. Supplying transport overrides such as `extra_headers`,
+`extra_query` or `base_url` in `model_settings` returns `400` before a
+provider call. For Chat models requiring a completion limit, set
 `{"extra_body":{"max_completion_tokens":2048}}` and omit `max_tokens`.
 `extra_body.model` overrides the primary Chat model. A
 [pinned fallback](#providers--apiv1providers) keeps its own model.
@@ -1240,7 +1328,18 @@ Unauthenticated `GET /health` returns `status: "ok"` and `version`.
 ### OpenAPI
 
 Unauthenticated `GET /api/v1/openapi.yaml` serves OpenAPI 3.1 YAML.
-Import it into an API viewer.
+The server embeds the generated `internal/docs/swagger.yaml`. The workbench
+build uses this same document for its generated Fetch client. Operation IDs
+are stable. Use the declared request schemas and required headers. In
+particular, keep the difference between omitted, null and empty fields.
+Clients should keep revisions as opaque strings. See the
+[review rules](#reviewed-configuration-writes) for conflict recovery.
+
+With the exception of immutable resources and credential commands, edits
+are conditional. Multi-item edits carry the reviewed members in the body.
+Interactive approvals use their own pause identity. A cancelled request or
+a lost response does not prove rollback. Reconcile saved state and any
+execution or delivery receipt before submitting another action.
 
 ---
 
@@ -1403,6 +1502,12 @@ See the [Slack guide](../howto/workbench-im-slack.md).
 
 ### IM definitions
 
+Use the exact `revision` in `Expected-Revision` for changes to definitions,
+connections, the site policy, suspensions, schedules and delivery decisions.
+Do not send a counter in the body or query. On `409`, reload and review.
+For an uncertain create, inspect the private definitions and connections
+first. A definition, installation and its settings are separate commits.
+
 Signed-in users can read their own and global definitions. Admins can
 inspect all definitions. The author can edit or delete a definition
 even after publication. Admins can delete any definition and edit global
@@ -1411,10 +1516,10 @@ ones. Hidden rows return `404`. Disallowed edits on visible rows return `403`.
 | Request | Body and result |
 |---|---|
 | `GET /definitions` or `GET /definitions/{id}` | Array of visible definitions or one definition. No installation fields. |
-| `POST /definitions` | Send `name`, `description`, `response_mode` and `agent_config_id`. Returns `201` with a private definition owned by the caller at `version: 1`. A duplicate uses the same request with a new name. |
-| `PUT /definitions/{id}` | Replace the behavior fields with the current `version`. Returns the updated definition. |
-| `PATCH /definitions/{id}/scope` | Send `scope` and `version`. Only admins can publish (`global`). The author or an admin can withdraw (`private`). Returns the updated definition. |
-| `DELETE /definitions/{id}?version=N` | Removes the source and returns `204`. |
+| `POST /definitions` | Send `name`, `description`, `response_mode` and `agent_config_id`. Returns `201` with a private definition owned by the caller with its first `revision`. A duplicate uses the same request with a new name. |
+| `PUT /definitions/{id}` | Replace the behavior fields using the reviewed revision. Returns the updated definition. |
+| `PATCH /definitions/{id}/scope` | Send `scope`. Only admins can publish (`global`). The author or an admin can withdraw (`private`). Returns the updated definition. |
+| `DELETE /definitions/{id}` | Removes the source and returns `204`. |
 
 Trimmed names use 1–35 Unicode code points. Definition and connection
 names are unique per owner in their respective lists. Comparisons use
@@ -1423,7 +1528,7 @@ The trimmed description uses up to 300 code points. `response_mode`
 defaults to `passive`. `active` requires a description. Select an agent
 with memory tools available. Private definitions can reference the
 author's private agents or global agents. Global definitions require a
-global agent. Edits and scope changes increment `version`. Stale writes
+global agent. Edits and scope changes advance `revision`. Stale writes
 return `409`. Publishing, editing, withdrawing or deleting a definition
 leaves existing connections unchanged.
 
@@ -1439,14 +1544,14 @@ Slack workspace and app pair identifies one installation.
 
 | Request | Body and result |
 |---|---|
-| `POST /accounts` | Only `name`, `definition_id` and the current `definition_version`. Use a global definition or your own private one. Returns `201` with a disabled connection at `version: 1`, no tokens or grants, an empty member list and concurrency 4. |
-| `GET /accounts` | Members get their own rows and remaining shared-provider requests. Admins also get policy, suspensions and only `id`, `owned: false`, `enabled`, `version` and `status` for another owner's connection. |
+| `POST /accounts` | Only `name`, `definition_id` and the current `definition_revision`. Use a global definition or your own private one. Returns `201` with a disabled connection with its first `revision`, no tokens or grants, an empty member list and concurrency 4. |
+| `GET /accounts` | Members get their own rows and remaining shared-provider requests. Admins also get policy, suspensions and only `id`, `owned: false`, `enabled`, `revision` and `status` for another owner's connection. |
 | `GET /accounts/{id}` | Owner view with installed behavior and masked tokens. Another owner gets `404`. |
-| `PUT /accounts/{id}` | Replace settings with the current `version`. Echo `definition_id`, `definition_name`, `definition_version`, `description`, `response_mode` and `agent_config_id` unchanged. Send `********` to keep a configured token or an empty string to remove it. |
-| `POST /accounts/{id}/apply-definition` | Only `version` and `definition_version`. Apply the latest accessible, newer revision of the same definition. Returns the updated connection. |
+| `PUT /accounts/{id}` | Send editable settings only. Omit identity, installed behavior, revision and status fields. Include `name`, `enabled` and both token fields. Send `********` to keep a configured token or an empty string to remove it. |
+| `POST /accounts/{id}/apply-definition` | Send only `definition_revision` in the body and the connection revision in the header. Apply the latest accessible, newer revision of the same definition. Returns the updated connection. |
 | `POST /accounts/{id}/disable` | Only the owner can stop the connection. Returns `204`. |
-| `PUT /policy` | Admin only. Send `version`, `teams`, `providers`, `limit` and `hours`. Each member shares a request budget across all their bots and approved global providers. |
-| `POST /intervention` | Admin only. Send `id`, `version`, `reason` and `action`. Use `suspend` or `release` with the connection version. Use `lift` with the suspension version. Returns `204`. |
+| `PUT /policy` | Admin only. Send `teams`, `providers`, `limit` and `hours`. Each member shares a request budget across all their bots and approved global providers. |
+| `POST /intervention` | Admin only. Send `id`, `reason` and `action`. Use `suspend` or `release` with the connection version. Use `lift` with the suspension version. Returns `204`. |
 
 Editing or deleting a connection requires its current version. Applying an
 update also checks the source version. A stale version returns `409`.
@@ -1520,7 +1625,7 @@ The owner reads thread history, injections and delivery states at
 `GET /sessions/{id}`. Refresh on reconnect and `im.changed`. Without a
 session ID, refresh the installation and schedules. Deleting a session
 keeps location memory. Deleting an idle, disabled account requires
-`?version=N`, removes location memory and leaves detached histories
+`Expected-Revision`, removes location memory and leaves detached histories
 available for reading and deletion. For a detached session,
 `GET /api/v1/im/sessions/{id}` returns `404`. Read the transcript at
 `GET /api/v1/sessions/{id}/messages`.
@@ -1595,7 +1700,7 @@ the file.
 A run can finish before all fragments arrive. Inspect
 `GET /accounts/{id}/deliveries` for up to 500 parts, `unknown` and `failed`
 first. Thread history has no such cap. For a failed or unknown part, POST its
-`version` and `action` to `/accounts/{id}/deliveries/{message_id}`. A
+`action` and supply the delivery revision in `Expected-Revision` to `/accounts/{id}/deliveries/{message_id}`. A
 concurrent decision invalidates the version.
 
 | `action` | Effect |
@@ -1865,15 +1970,19 @@ mention.
 
 ### Scheduled messages
 
-The owning administrator uses `/api/v1/triggers/im`. List or create with
-`GET` or `POST`. Read or replace `/{id}` with `GET` or `PUT`. Send `version`
-on replacement and `?version=N` on `DELETE`. Account and schedule type
+The connection owner uses `/api/v1/triggers/im`. List or create with
+`GET` or `POST`. Read or replace `/{id}` with `GET` or `PUT`. Send `Expected-Revision`
+on replacement and deletion. Account and schedule type
 are fixed.
 
 **Recurring schedules.** Supply a cron `schedule` and `channel_id`. For a DM,
 use `dm: true` and `user_id` in place of `channel_id`.
-Optional `deadline` uses RFC 3339. `POST /{id}/fire` takes `version` and a
-fresh UUID `request_id` and returns the execution. Reuse the ID on retry.
+Optional `deadline` uses RFC 3339. `POST /{id}/fire` takes a
+fresh UUID `request_id` and the schedule's `Expected-Revision`. On deliberate
+retry send both original values, even after an edit. Matching retries
+return the existing execution. Reusing the ID with another revision or
+sending a new ID with a stale revision returns `409 revision_conflict`.
+A disabled schedule at the current revision returns `409 conflict`.
 Manual runs leave the cron baseline unchanged.
 
 A `schedule` run targets `root`. The first confirmed post exposes the

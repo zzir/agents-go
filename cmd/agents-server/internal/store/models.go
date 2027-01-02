@@ -11,6 +11,10 @@ import (
 
 // Session is a stored conversation, optionally bound to an agent config.
 type Session struct {
+	EditState
+	Instance      string `bun:"instance,notnull,type:uuid" json:"-"`
+	SetRevision   string `bun:"set_revision,notnull" json:"set_revision"`
+	DeleteClaim   string `bun:"delete_claim,notnull" json:"-"`
 	bun.BaseModel `bun:"table:sessions,alias:s"`
 
 	ID string `bun:"id,pk,type:uuid"     json:"id"`
@@ -101,6 +105,8 @@ const TaskKindCommand = "command"
 // AgentConfig is the persisted definition of an agent: model, instructions,
 // tools, handoffs, guardrails, and the various run-level behavior settings.
 type AgentConfig struct {
+	EditState
+	SetRevision   string `bun:"set_revision,notnull" json:"set_revision"`
 	bun.BaseModel `bun:"table:agent_configs,alias:ac"`
 
 	ID   string `bun:"id,pk,type:uuid" json:"id"`
@@ -155,6 +161,7 @@ type AgentConfig struct {
 // Provider is one configured backend endpoint and the credential that reaches
 // it; agents reference it by id — decisions §5.30.
 type Provider struct {
+	EditState
 	bun.BaseModel `bun:"table:providers,alias:pv"`
 
 	ID   string `bun:"id,pk,type:uuid" json:"id"`
@@ -187,6 +194,7 @@ type McpConfigJSON = json.RawMessage
 // McpServerConfig is the persisted connection definition for an MCP server
 // (streamable HTTP only — decisions §5.25); connection settings live in Config.
 type McpServerConfig struct {
+	EditState
 	bun.BaseModel `bun:"table:mcp_servers,alias:ms"`
 
 	ID   string `bun:"id,pk,type:uuid"        json:"id"`
@@ -256,6 +264,7 @@ type HTTPMcpConfig struct {
 // Skill is one stored SKILL.md document (decisions §5.26); Name and Description
 // are denormalized from its frontmatter at save time.
 type Skill struct {
+	EditState
 	bun.BaseModel `bun:"table:skills,alias:sk"`
 
 	ID          string `bun:"id,pk,type:uuid" json:"id"`
@@ -286,6 +295,7 @@ type Skill struct {
 
 // Memory is one remembered text, keyed within a scope governed by MemoryPolicies.
 type Memory struct {
+	EditVersion   int64 `bun:"edit_version,notnull,default:1" json:"-"`
 	bun.BaseModel `bun:"table:memories,alias:mem"`
 
 	ID string `bun:"id,pk,type:uuid" json:"id"`
@@ -382,6 +392,8 @@ const (
 
 // Setting is a single key/value server configuration entry.
 type Setting struct {
+	Instance string `bun:"instance,type:uuid,notnull" json:"-"`
+	EditState
 	bun.BaseModel `bun:"table:settings,alias:st"`
 
 	Key   string `bun:"key,pk"    json:"key"`
@@ -444,7 +456,7 @@ type Sandbox struct {
 
 	// Config holds the settings as JSON (DockerConfig or E2BConfig), exchanged
 	// with the API as a raw object.
-	Config json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty"`
+	Config json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty" swaggertype:"object"`
 
 	// Prompt is appended to the instructions of every agent in a session bound
 	// to a workspace here; an edit reaches the next run.
@@ -452,7 +464,8 @@ type Sandbox struct {
 
 	// Revision counts the row's writes, name-only included; every update
 	// carries the one it expects.
-	Revision int64 `bun:"revision,notnull,default:1" json:"revision,omitempty"`
+	Revision       int64  `bun:"revision,notnull,default:1" json:"-"`
+	PublicRevision string `bun:"-" json:"revision"`
 
 	CreatedAt time.Time `bun:"created_at,notnull" json:"created_at"`
 	UpdatedAt time.Time `bun:"updated_at,notnull" json:"updated_at"`
@@ -545,10 +558,11 @@ type Workspace struct {
 	// Revision is the expected-revision CAS every update lands against.
 	// RuntimeGen moves when the workspace's content or its sandbox changes; the
 	// instance cache and terminals fence on it.
-	Revision   int64     `bun:"revision,notnull,default:1"    json:"revision,omitempty"`
-	RuntimeGen int64     `bun:"runtime_gen,notnull,default:1" json:"-"`
-	CreatedAt  time.Time `bun:"created_at,notnull"            json:"created_at"`
-	UpdatedAt  time.Time `bun:"updated_at,notnull"            json:"updated_at"`
+	Revision       int64     `bun:"revision,notnull,default:1"    json:"-"`
+	PublicRevision string    `bun:"-" json:"revision"`
+	RuntimeGen     int64     `bun:"runtime_gen,notnull,default:1" json:"-"`
+	CreatedAt      time.Time `bun:"created_at,notnull"            json:"created_at"`
+	UpdatedAt      time.Time `bun:"updated_at,notnull"            json:"updated_at"`
 	// StorageHint names where the files live (the named volume), derived per
 	// response for admins only and never stored.
 	StorageHint string `bun:"-" json:"storage_hint,omitempty"`
@@ -559,6 +573,7 @@ type Workspace struct {
 // Guardrail is a stored guardrail definition. Mode selects the check logic:
 // "regex" uses Config.Pattern; "max_length" uses Config.MaxLength.
 type Guardrail struct {
+	EditState
 	bun.BaseModel `bun:"table:guardrails,alias:gr"`
 
 	ID          string `bun:"id,pk,type:uuid"    json:"id"`
@@ -568,7 +583,7 @@ type Guardrail struct {
 	// tool_input, tool_output.
 	Stages    []string        `bun:"stages,type:text"   json:"stages"`
 	Mode      string          `bun:"mode,notnull"       json:"mode"` // regex | max_length | model
-	Config    json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty"`
+	Config    json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty" swaggertype:"object"`
 	CreatedAt time.Time       `bun:"created_at,notnull" json:"created_at"`
 	UpdatedAt time.Time       `bun:"updated_at,notnull" json:"updated_at"`
 }
@@ -641,7 +656,12 @@ func (p *PendingApproval) ParsedToolCalls() []PendingToolCall {
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
 func (m *Guardrail) BeforeAppendModel(_ context.Context, q bun.Query) error {
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+
+	m.stamp(q, m.ID)
+	return nil
 }
 
 // BeforeAppendModel stamps the id, timestamps and scope; bun invokes it on
@@ -650,7 +670,14 @@ func (m *AgentConfig) BeforeAppendModel(_ context.Context, q bun.Query) error {
 	if err := stampScope(q, &m.Scope, m.OwnerID); err != nil {
 		return err
 	}
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	if _, ok := q.(*bun.InsertQuery); ok {
+		m.SetRevision = NewID()
+	}
+	m.stamp(q, m.ID)
+	return nil
 }
 
 // BeforeAppendModel stamps the id, timestamps and scope; bun invokes it on
@@ -659,7 +686,12 @@ func (m *McpServerConfig) BeforeAppendModel(_ context.Context, q bun.Query) erro
 	if err := stampScope(q, &m.Scope, m.OwnerID); err != nil {
 		return err
 	}
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+
+	m.stamp(q, m.ID)
+	return nil
 }
 
 // stampScope defaults an INSERT to private and records its creator — decisions §5.29.
@@ -683,12 +715,23 @@ func (m *Skill) BeforeAppendModel(_ context.Context, q bun.Query) error {
 	// The label is derived from SourceRepo on every write, never supplied
 	// (decisions §5.31).
 	m.RepoLabel = repoLabelOf(m.SourceRepo)
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+
+	m.stamp(q, m.ID)
+	return nil
 }
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
 func (m *Memory) BeforeAppendModel(_ context.Context, q bun.Query) error {
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	if _, ok := q.(*bun.InsertQuery); ok {
+		m.EditVersion = 1
+	}
+	return nil
 }
 
 // BeforeAppendModel stamps the id, timestamps and scope; bun invokes it on
@@ -697,7 +740,15 @@ func (m *Workflow) BeforeAppendModel(_ context.Context, q bun.Query) error {
 	if err := stampScope(q, &m.Scope, m.OwnerID); err != nil {
 		return err
 	}
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	if _, ok := q.(*bun.InsertQuery); ok {
+		m.SetRevision = NewID()
+		m.EditVersion = 1
+		m.Revision = Revision{m.ID, 1}.String()
+	}
+	return nil
 }
 
 // BeforeAppendModel stamps the id, timestamps and scope; bun invokes it on
@@ -706,22 +757,48 @@ func (m *Provider) BeforeAppendModel(_ context.Context, q bun.Query) error {
 	if err := stampScope(q, &m.Scope, m.OwnerID); err != nil {
 		return err
 	}
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+
+	m.stamp(q, m.ID)
+	return nil
 }
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
 func (m *Sandbox) BeforeAppendModel(_ context.Context, q bun.Query) error {
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	m.PublicRevision = Revision{m.ID, m.Revision}.String()
+	return nil
+}
+
+// AfterScanRow exposes the configuration revision independently of the runtime.
+func (m *Sandbox) AfterScanRow(context.Context) error {
+	m.PublicRevision = Revision{m.ID, m.Revision}.String()
+	return nil
 }
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
 func (m *Workspace) BeforeAppendModel(_ context.Context, q bun.Query) error {
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	m.PublicRevision = Revision{m.ID, m.Revision}.String()
+	return nil
+}
+
+// AfterScanRow exposes the configuration revision independently of the runtime.
+func (m *Workspace) AfterScanRow(context.Context) error {
+	m.PublicRevision = Revision{m.ID, m.Revision}.String()
+	return nil
 }
 
 // User is an account: the one implicit local user (LocalUserID) in --auth
 // token mode, a row per first login in --auth oauth mode.
 type User struct {
+	EditState
 	bun.BaseModel `bun:"table:users,alias:u"`
 
 	ID    string `bun:"id,pk,type:uuid" json:"id"`
@@ -773,7 +850,17 @@ type AuthToken struct {
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
 func (m *User) BeforeAppendModel(_ context.Context, q bun.Query) error {
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	m.stamp(q, m.ID)
+	return nil
+}
+
+// AfterScanRow exposes the role and access configuration revision.
+func (m *User) AfterScanRow(context.Context) error {
+	m.stamp(nil, m.ID)
+	return nil
 }
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
@@ -791,5 +878,67 @@ func (m *TraceEvent) BeforeAppendModel(_ context.Context, q bun.Query) error {
 	if _, ok := q.(*bun.InsertQuery); ok && m.ID == "" {
 		m.ID = NewTimeID() // append-heavy table: time-ordered ids (see NewTimeID)
 	}
+	return nil
+}
+
+// AfterScanRow derives the review token from the selected row.
+func (m *AgentConfig) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.ID, m.EditVersion}.String()
+	return nil
+}
+
+// AfterScanRow derives the review token from the selected row.
+func (m *Guardrail) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.ID, m.EditVersion}.String()
+	return nil
+}
+
+// AfterScanRow derives the review token from the selected row.
+func (m *Skill) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.ID, m.EditVersion}.String()
+	return nil
+}
+
+// AfterScanRow derives the review token from the selected row.
+func (m *Provider) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.ID, m.EditVersion}.String()
+	return nil
+}
+
+// AfterScanRow derives the review token from the selected row.
+func (m *McpServerConfig) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.ID, m.EditVersion}.String()
+	return nil
+}
+
+// BeforeAppendModel assigns a new instance when recreating a key.
+func (m *Setting) BeforeAppendModel(_ context.Context, q bun.Query) error {
+	if _, ok := q.(*bun.InsertQuery); ok && m.Instance == "" {
+		m.Instance = NewID()
+	}
+	m.stamp(q, m.Instance)
+	return nil
+}
+
+// AfterScanRow exposes the version from the same snapshot as the value.
+func (m *Setting) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.Instance, m.EditVersion}.String()
+	return nil
+}
+
+// BeforeAppendModel gives every session generation a fresh edit identity.
+func (m *Session) BeforeAppendModel(_ context.Context, q bun.Query) error {
+	if _, ok := q.(*bun.InsertQuery); ok {
+		m.Instance = NewID()
+		m.SetRevision = NewID()
+		m.DeleteClaim = ""
+		m.stamp(q, m.Instance)
+	}
+	return nil
+}
+
+// AfterScanRow formats the metadata revision.
+func (m *Session) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.Instance, m.EditVersion}.String()
 	return nil
 }

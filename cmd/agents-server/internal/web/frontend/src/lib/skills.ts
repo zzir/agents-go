@@ -9,6 +9,7 @@ Step-by-step instructions the model follows once activated.
 `;
 
 export interface Skill {
+  revision?: string;
   id: string;
   name: string;
   description: string;

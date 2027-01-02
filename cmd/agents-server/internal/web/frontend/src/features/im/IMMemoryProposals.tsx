@@ -1,3 +1,4 @@
+import type { HandlerImAccount, StoreImMemoryProposal } from '@/lib/api/types';
 import { useEffect, useState } from 'react';
 import { Button, CounterLabel, Dialog, Flash, Link, Stack } from '@primer/react';
 import { Disclosure } from '@/components/Disclosure';
@@ -5,14 +6,14 @@ import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { canReviewMemory, memoryActions, MemoryChange } from '@/features/chat/MemoryChange';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { invalidate, useApi } from '@/lib/hooks';
 import { slackPlace } from '@/lib/im';
 import { MEMORY_MUTATIONS, type IMMemoryScope } from '@/lib/protocol';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
 
-type Proposal = Required<ApiSchemas['store.IMMemoryProposal']>;
+type Proposal = Required<StoreImMemoryProposal>;
 const key = 'im:memory-proposals';
 
 function SourceChannel({ proposal }: { proposal: Proposal }) {
@@ -70,7 +71,7 @@ function Review({ proposal, name, onClose }: { proposal: Proposal; name: string;
 }
 
 export function IMMemoryProposals({ accounts, openSession }: {
-  accounts: ApiSchemas['handler.IMAccount'][]; openSession: (id: string) => void;
+  accounts: HandlerImAccount[]; openSession: (id: string) => void;
 }) {
   const { data, error, reload } = useApi(api.im.memoryProposals, [], key);
   const [selected, setSelected] = useState('');

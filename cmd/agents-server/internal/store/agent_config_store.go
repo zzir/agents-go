@@ -101,8 +101,12 @@ func (s *AgentConfigStore) Update(ctx context.Context, id string, m *AgentConfig
 // DeleteOwnedBy removes the agent, while it still belongs to expectOwner,
 // with its memory and the triggers that fire it, in one transaction.
 func (s *AgentConfigStore) DeleteOwnedBy(ctx context.Context, id, expectOwner string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := lockRow(ctx, tx, new(AgentConfig), "id=?", id); err != nil {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		var current AgentConfig
+		if err := lockRow(ctx, tx, &current, "id=?", id); err != nil {
+			return err
+		}
+		if err := checkEdited(ctx, id, &current); err != nil {
 			return err
 		}
 		if err := checkRemoval(ctx, tx, "agents", id); err != nil {
@@ -111,7 +115,7 @@ func (s *AgentConfigStore) DeleteOwnedBy(ctx context.Context, id, expectOwner st
 		if err := deleteOwnedBy[AgentConfig](ctx, tx, s.label, id, expectOwner); err != nil {
 			return err
 		}
-		if _, err := tx.NewDelete().Model((*Trigger)(nil)).Where("agent_config_id = ?", id).Exec(ctx); err != nil {
+		if err := deleteTargetTriggers(ctx, tx, "agent_config_id", id); err != nil {
 			return fmt.Errorf("deleting triggers of agent config %s: %w", id, err)
 		}
 		if err := revokeIM(ctx, tx, "agent_config_id", id); err != nil {
@@ -173,6 +177,9 @@ func (s *AgentConfigStore) rewriteScopeOrOwner(ctx context.Context, id, expectOw
 		if err := lockRow(ctx, tx, ac, "id = ?", id); err != nil {
 			return err
 		}
+		if err := checkEdited(ctx, id, ac); err != nil {
+			return err
+		}
 		if ac.ProviderID != probe.ProviderID || expectOwner != "" && ac.OwnerID != expectOwner {
 			// Re-pointed between the probe and the lock: the caller retries
 			// (lock order).
@@ -207,7 +214,7 @@ func (s *AgentConfigStore) rewriteScopeOrOwner(ctx context.Context, id, expectOw
 			return err
 		}
 		res, err := tx.NewUpdate().Model((*AgentConfig)(nil)).
-			Set("scope = ?", scope).
+			Set("edit_version=edit_version+1").Set("scope = ?", scope).
 			Set("owner_id = ?", owner).
 			Set("updated_at = ?", time.Now().UTC()).
 			Where("id = ?", id).

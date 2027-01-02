@@ -55,6 +55,7 @@ type ChatGPTOAuth struct {
 
 type chatgptPending struct {
 	providerID   string
+	revision     int64
 	codeVerifier string
 	// timer drops this entry after chatgptLoginTTL.
 	timer *time.Timer
@@ -120,7 +121,7 @@ func (o *ChatGPTOAuth) StartLogin(ctx context.Context, providerID string) (*Chat
 	}
 	authorizeURL := chatgptAuthURL + "?" + params.Encode()
 
-	p := &chatgptPending{providerID: providerID, codeVerifier: verifier}
+	p := &chatgptPending{providerID: providerID, revision: pv.EditVersion, codeVerifier: verifier}
 	o.mu.Lock()
 	o.pending[state] = p
 	p.timer = time.AfterFunc(chatgptLoginTTL, func() { o.cleanupPending(state) })
@@ -158,6 +159,14 @@ func (o *ChatGPTOAuth) CompleteLogin(ctx context.Context, providerID, callback s
 	if p.providerID != providerID {
 		return fmt.Errorf("%w: this callback belongs to a different sign-in", ErrChatGPTCallbackInvalid)
 	}
+	pv, err := o.providers.Get(ctx, providerID)
+	if err != nil {
+		return err
+	}
+	if p.revision <= 0 || pv.EditVersion != p.revision {
+		return store.ErrRevisionConflict
+	}
+	ctx = store.WithReview(ctx, store.Review{Target: store.Revision{ID: providerID, Counter: p.revision}})
 
 	tokens, err := exchangeCode(ctx, code, p.codeVerifier)
 	if err != nil {
@@ -261,21 +270,24 @@ func (o *ChatGPTOAuth) refreshCredentials(ctx context.Context, providerID string
 	defer o.refreshMu.Unlock()
 
 	// A racing refresh may have rotated the token while we waited.
-	if pv, err := o.providers.Get(ctx, providerID); err == nil {
-		var current chatgptTokens
-		if json.Unmarshal([]byte(pv.ChatGPTToken), &current) == nil && current.AccessToken != "" {
-			if !tokenExpiring(current) {
-				return current, nil
-			}
-			tok = current
-		}
+	pv, err := o.providers.Get(ctx, providerID)
+	if err != nil {
+		return chatgptTokens{}, err
 	}
-
+	var current chatgptTokens
+	if json.Unmarshal([]byte(pv.ChatGPTToken), &current) != nil || current.AccessToken == "" {
+		return chatgptTokens{}, store.ErrRevisionConflict
+	}
+	if !tokenExpiring(current) {
+		return current, nil
+	}
+	tok = current
 	refreshed, err := refreshToken(ctx, tok.RefreshToken)
 	if err != nil {
 		return chatgptTokens{}, fmt.Errorf("token refresh failed: %w", err)
 	}
-	if err := o.saveTokens(ctx, providerID, refreshed); err != nil {
+	data, _ := json.Marshal(refreshed)
+	if err := o.providers.RefreshChatGPTToken(ctx, providerID, pv.EditVersion, string(data)); err != nil {
 		return chatgptTokens{}, err
 	}
 	return *refreshed, nil

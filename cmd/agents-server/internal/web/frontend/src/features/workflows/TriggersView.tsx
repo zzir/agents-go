@@ -17,10 +17,10 @@ import { nameOf, type Named } from '@/lib/named';
 // workflow or an agent's turn, and how it last went — with the form to add
 // one of either kind.
 export function TriggersView({ sessionId, hidden }: { sessionId: string | null; hidden: boolean }) {
-  const { data: triggers, loading, error, reload } = useApi<Trigger[]>(() => api.triggers.list() as Promise<Trigger[]>, [], 'triggers');
-  const { data: workflows } = useApi<Named[]>(() => api.workflows.list() as Promise<Named[]>, [], 'workflows');
+  const { data: triggers, loading, error, reload } = useApi<Trigger[]>(() => api.triggers.list(), [], 'triggers');
+  const { data: workflows } = useApi<Named[]>(() => api.workflows.list(), [], 'workflows');
   const { data: agents } = useRunnableAgents<Named>();
-  const { data: sessions } = useApi<Named[]>(() => api.sessions.list() as Promise<Named[]>, [], 'sessions');
+  const { data: sessions } = useApi<Named[]>(() => api.sessions.list(), [], 'sessions');
   const { data: server } = useServerInfo();
 
   const sessionName = (id: string) => nameOf(sessions, id);

@@ -1,3 +1,4 @@
+import type { StoreProvider } from '@/lib/api/types';
 import { useState } from 'react';
 import { ActionList, Button, TextInput, Label, Link, Select, Stack } from '@primer/react';
 import { ChevronRightIcon } from '@primer/octicons-react';
@@ -13,7 +14,7 @@ import { filterRows } from '@/lib/listFilter';
 import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference } from '@/lib/access';
 import { useMe } from '@/lib/me';
 import { ResourceRow } from '@/components/ResourceRow';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { BADGE } from '@/lib/badges';
 import { SECRET_MASK } from '@/lib/binding';
 import { usePanelSearch } from '@/lib/panelSearch';
@@ -28,7 +29,7 @@ import { DEFAULT_BASE_URL, chatSetup, readyForChat, decisionModel, decisionURL, 
 
 // A configured endpoint and its credential. Agents and fallbacks point
 // here by id, so this panel is the one place a model-API key is entered.
-type Provider = ApiSchemas['store.Provider'] & { id: string; name: string };
+type Provider = StoreProvider & { id: string; name: string };
 
 const EMPTY = { name: '', type: '', auth_mode: '', api_key: '', base_url: '' };
 type ProviderFormData = typeof EMPTY;
@@ -38,6 +39,7 @@ interface ProviderFormProps {
   setup?: boolean;
   // The saved row being edited; Test runs against what is stored.
   providerId?: string;
+  revision?: string;
   onSave: (form: ProviderFormData) => void;
   onCancel?: (() => void) | null;
   onDelete?: (() => void) | null;
@@ -48,7 +50,7 @@ interface ProviderFormProps {
 // testOutcome is what one Test connection answered, in a line.
 type TestOutcome = { ok: boolean; text: string };
 
-function ProviderForm({ initial, providerId, setup, onSave, onCancel, onDelete, saving, providerTypes }: ProviderFormProps) {
+function ProviderForm({ initial, providerId, revision, setup, onSave, onCancel, onDelete, saving, providerTypes }: ProviderFormProps) {
   const { form, set, setForm } = useFormDraft(initial || (setup ? { ...EMPTY, name: 'My connection' } : EMPTY));
   const [expanded, setExpanded] = useState(false);
   const guided = setup && !expanded;
@@ -65,14 +67,14 @@ function ProviderForm({ initial, providerId, setup, onSave, onCancel, onDelete, 
     setTested(null);
     try {
       if (decision) {
-        const r = await api.providers.testDecision(providerId, model.trim());
+        const r = await api.providers.testDecision(providerId, model.trim(), { revision });
         const d = r.decision;
         const text = [r.ok ? 'Correct' : 'Unexpected choice', d?.choice, (r.elapsed_ms ?? 0) + ' ms',
           'Tokens in/out ' + (d?.input_tokens ?? '—') + '/' + (d?.output_tokens ?? '—')].join(' · ');
         setTested({ ok: !!r.ok, text });
         return;
       }
-      const r = await api.providers.test(providerId);
+      const r = await api.providers.test(providerId, { revision });
       const text = initial?.auth_mode === 'chatgpt_login'
         ? (r.ok ? 'Signed in to ChatGPT' : 'Sign in to ChatGPT from the provider list.')
         : (r.ok ? `Connected — ${r.model_count ?? 0} models listed` : (r.detail || 'Not connected'));
@@ -236,10 +238,11 @@ export function ProviderPanel() {
   const scopeFilter = useScopeFilter();
   const rows = filterRows(providers, { mine: !!scopeFilter?.mine, meId: me?.id, query }, p => `${p.name} ${p.base_url || ''} ${p.type || ''}`);
   const transfer = useTransfer({ kindLabel: 'Providers', setOwner: api.providers.setOwner, onDone: reload });
-  const { data: providerTypes, error: typesError, reload: retryTypes } = useApi<ProviderTypeInfo[]>(() => api.providerTypes.list() as Promise<ProviderTypeInfo[]>, [], 'provider-types');
+  const { data: providerTypes, error: typesError, reload: retryTypes } = useApi<ProviderTypeInfo[]>(() => api.providerTypes.list(), [], 'provider-types');
   // Sign-in is a two-step manual-paste flow (decisions §5.41): handleLogin
   // opens the authorize popup and reveals the paste field; handleComplete
   // redeems the pasted URL.
+  const [loginRows, setLoginRows] = useState<Record<string, Provider>>({});
   const [pasteURL, setPasteURL] = useState<Record<string, string>>({});
   const [awaiting, setAwaiting] = useState<Record<string, boolean>>({});
   const [completing, setCompleting] = useState<Record<string, boolean>>({});
@@ -251,9 +254,13 @@ export function ProviderPanel() {
     // not the click's any more and gets blocked.
     const popup = window.open('', 'chatgpt_oauth', 'width=500,height=700');
     try {
-      const d = await api.chatgpt.login(id) as { authorize_url: string };
-      if (popup) popup.location.href = d.authorize_url;
-      setAuthorizeURL(prev => ({ ...prev, [id]: d.authorize_url }));
+      const row = providers.find(p => p.id === id);
+      if (!row) return;
+      setLoginRows(prev => ({ ...prev, [id]: row }));
+      const { authorize_url: url } = await api.chatgpt.login(id, row);
+      if (!url) throw new Error('Missing authorization URL');
+      if (popup) popup.location.href = url;
+      setAuthorizeURL(prev => ({ ...prev, [id]: url }));
       setPasteURL(prev => ({ ...prev, [id]: '' }));
       setAwaiting(prev => ({ ...prev, [id]: true }));
     } catch (e) {
@@ -267,7 +274,7 @@ export function ProviderPanel() {
     if (!url) return;
     setCompleting(prev => ({ ...prev, [id]: true }));
     try {
-      await api.chatgpt.complete(id, url);
+      await api.chatgpt.complete(id, url, loginRows[id]);
       setAwaiting(prev => ({ ...prev, [id]: false }));
       await reload();
       onCreated?.(id);
@@ -280,7 +287,9 @@ export function ProviderPanel() {
 
   const handleLogout = async (id: string) => {
     try {
-      await api.chatgpt.logout(id);
+      const row = providers.find(p => p.id === id);
+      if (!row) return;
+      await api.chatgpt.logout(id, row);
       reload();
     } catch (e) {
       toast.error((e as Error).message);
@@ -313,7 +322,7 @@ export function ProviderPanel() {
     ? async () => { if (await remove(editing.id, editing.name)) cancel(); } : null;
   const form = readOnly && editing ? <ProviderDetails provider={editing} providerTypes={providerTypes} />
     : adding || editing ? (
-      <ProviderForm setup={guided} saving={saving} initial={editing && toForm(editing)} providerId={editing?.id}
+      <ProviderForm setup={guided} saving={saving} initial={editing && toForm(editing)} providerId={editing?.id} revision={editing?.revision}
         onSave={saveAndHint} onCancel={cancel} onDelete={onDelete} providerTypes={providerTypes} />
     ) : null;
 

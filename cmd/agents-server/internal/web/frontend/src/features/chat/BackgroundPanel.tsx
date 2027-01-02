@@ -226,6 +226,11 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
   const rerunnable = !im && item.kind === 'workflow' && !isLive(item.status) && !!item.state?.workflow_id && !!sessionId;
   const runAgain = async () => {
     if (!item.state?.workflow_id || !sessionId) return;
+    const reviewed = await api.workflows.get(item.state.workflow_id).catch(e => {
+      toast.error(e.message);
+      return null;
+    });
+    if (!reviewed) return;
     const confirmed = await confirm({
       title: 'Run again?',
       content: 'A new execution starts from the first step, with the same brief. Whatever the steps do — files, commands, sends — happens again.',
@@ -235,7 +240,7 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
     workflowMenu.current?.focus({ preventScroll: true });
     if (!confirmed) return;
     try {
-      await api.workflows.run(item.state.workflow_id, { session_id: sessionId, input: item.state.input || '' });
+      await api.workflows.run(item.state.workflow_id, { session_id: sessionId, input: item.state.input || '' }, reviewed);
       toast.success(`Started "${item.label}" again`);
     } catch (e) {
       toast.error((e as Error).message || 'Could not start the workflow');

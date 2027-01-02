@@ -3,6 +3,7 @@ package handler
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
@@ -98,6 +99,7 @@ func NewSessionHandler(d SessionDeps) *SessionHandler {
 
 // sessionView is a session with its derived status.
 type sessionView struct {
+	Cursor string `json:"cursor,omitempty"`
 	store.Session
 	IMSource *imSessionSource `json:"im_source,omitempty"`
 	// Status is idle, running, requires_action, awaiting_requester or failed.
@@ -130,14 +132,14 @@ func newSessionView(sess store.Session, st bridge.SessionState) sessionView {
 // `?all=true` is the admin's view of every owner's non-IM sessions.
 //
 //	@Summary		List sessions
-//	@Description	Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (a session id from the previous page) continues after it. q matches the name, first user message, IM agent or place, case-insensitively. Without limit the whole list is returned.
+//	@Description	Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (the last unpinned cursor for this query) continues after it. q matches the name, first user message, IM agent or place, case-insensitively. Without limit the whole list is returned.
 //	@Tags			sessions
 //	@Produce		json
 //	@Param			all			query		bool	false	"Every owner's ordinary chat sessions, excluding IM and protected management chats (admin only)"
 //	@Param			attention	query		bool	false	"Only sessions requiring action or reporting failure"
 //	@Param			origin		query		string	false	"Session origin, including pinned sessions (default all)"	Enums(all, chat, im)
 //	@Param			limit		query		int		false	"Unpinned sessions per page (0 = all)"
-//	@Param			before		query		string	false	"Continue after this session id (the last of the previous page)"
+//	@Param			before		query		string	false	"Continue with the cursor for this query"
 //	@Param			q			query		string	false	"Match the name, first user message, IM agent or place"
 //	@Success		200			{array}		sessionView
 //	@Failure		400			{object}	ErrorResponse	"Invalid limit or origin"
@@ -145,6 +147,7 @@ func newSessionView(sess store.Session, st bridge.SessionState) sessionView {
 //	@Failure		404			{object}	ErrorResponse	"before names no visible session in this origin"
 //	@Failure		500			{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listSessions
 //	@Router			/sessions [get]
 func (h *SessionHandler) List(c *gin.Context) error {
 	u, _ := server.CurrentUser(c)
@@ -178,6 +181,24 @@ func (h *SessionHandler) List(c *gin.Context) error {
 		}
 		page.IDs = states.AttentionIDs()
 	}
+	cursor := func(row store.Session) string {
+		digest := sha256.Sum256(fmt.Appendf(nil, "%q", []string{u.ID, owner, origin, page.Query, strconv.Itoa(limit), c.Query("attention"), row.Instance, row.UpdatedAt.UTC().Format(time.RFC3339Nano)}))
+		return fmt.Sprintf("%s.%x", row.ID, digest[:16])
+	}
+	if page.Before != "" {
+		id, _, ok := strings.Cut(page.Before, ".")
+		if !ok || !store.IsID(id) {
+			return errNotFound
+		}
+		row, err := h.Sessions.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if row.Pinned || cursor(*row) != page.Before {
+			return errNotFound
+		}
+		page.Before = id
+	}
 	sessions, err := h.Sessions.ListPage(ctx, owner, page)
 	if err != nil {
 		return err // an unknown cursor → 404
@@ -194,7 +215,11 @@ func (h *SessionHandler) List(c *gin.Context) error {
 	}
 	views := make([]sessionView, 0, len(sessions)) // an empty list, never JSON null
 	for _, sess := range sessions {
-		views = append(views, newSessionView(sess, states.Of(sess.ID)))
+		view := newSessionView(sess, states.Of(sess.ID))
+		if !sess.Pinned && limit > 0 {
+			view.Cursor = cursor(sess)
+		}
+		views = append(views, view)
 	}
 	if err := h.describeIM(ctx, owner, views); err != nil {
 		return err
@@ -222,8 +247,12 @@ type sessionCreateReq struct {
 //	@Failure	403		{object}	ErrorResponse	"an admin binding a member's private agent"
 //	@Failure	500		{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			createSession
 //	@Router		/sessions [post]
 func (h *SessionHandler) Create(c *gin.Context) error {
+	if err := rejectCreateReview(c); err != nil {
+		return err
+	}
 	var req sessionCreateReq
 	if err := bindOptional(c, &req); err != nil {
 		return err
@@ -274,6 +303,7 @@ func (h *SessionHandler) Create(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getSession
 //	@Router		/sessions/{id} [get]
 func (h *SessionHandler) Get(c *gin.Context) error {
 	sess, err := gatedSession(c, h.Sessions)
@@ -320,18 +350,34 @@ type sessionPatchReq struct {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				patchSession
 //	@Router			/sessions/{id} [patch]
 func (h *SessionHandler) Patch(c *gin.Context) error {
+	sess, err := gatedSession(c, h.Sessions)
+	if err != nil {
+		return err
+	}
+	if sess.Detached() || sess.IsIM() && sess.Hidden {
+		return conflict("a detached Slack transcript is read-only")
+	}
 	var req sessionPatchReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req); err != nil {
 		return badRequest(err.Error())
 	}
-	if sess, err := gatedSession(c, h.Sessions); err != nil {
+	if req.AgentConfigID != nil || req.WorkspaceID != nil || req.OwnerID != nil {
+		if sess.IsIM() {
+			return bridge.ErrIMBinding
+		}
+		return badRequest("session bindings are immutable")
+	}
+	if req.Name == nil && req.Pinned == nil {
+		return badRequest("name or pinned is required")
+	}
+	if err := requireReview(c, sess.Instance, sess.EditVersion, ""); err != nil {
 		return err
-	} else if sess.Detached() || (sess.IsIM() && sess.Hidden) {
-		return conflict("a detached Slack transcript is read-only")
-	} else if sess.IsIM() && (req.AgentConfigID != nil || req.WorkspaceID != nil || req.OwnerID != nil) {
-		return bridge.ErrIMBinding
 	}
 	if req.Name != nil && *req.Name == "" {
 		return badRequest("name cannot be empty")
@@ -343,12 +389,7 @@ func (h *SessionHandler) Patch(c *gin.Context) error {
 	}
 	ctx := c.Request.Context()
 	id := c.Param("id")
-	if req.Name != nil || req.Pinned != nil {
-		if err := h.Sessions.UpdateFields(ctx, id, req.Name, req.Pinned); err != nil {
-			return err
-		}
-	}
-	sess, err := h.Sessions.Get(ctx, id)
+	sess, err = h.Sessions.Patch(ctx, id, req.Name, req.Pinned)
 	if err != nil {
 		return err
 	}
@@ -378,6 +419,11 @@ func (h *SessionHandler) Patch(c *gin.Context) error {
 //	@Failure	404		{object}	ErrorResponse
 //	@Failure	409		{object}	ErrorResponse	"a run or a background task is live on the session, or it is bound to a workspace the new owner does not own"
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision		header	string	true	"Original configuration revision"
+//	@Param		Expected-Set-Revision	header	string	true	"Reviewed dependency set"
+//
+//	@ID			setSessionOwner
 //	@Router		/sessions/{id}/owner [put]
 func (h *SessionHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, userID string) error {
@@ -385,12 +431,19 @@ func (h *SessionHandler) SetOwner(c *gin.Context) error {
 		if err != nil {
 			return err
 		}
+		if !ownsSession(c, sess) && h.Sessions.Protected(ctx, id) {
+			return errNotFound
+		}
 		if sess.IsIM() {
 			if !ownsSession(c, sess) {
 				return errNotFound
 			}
 			return conflict("Slack sessions cannot change owner")
 		}
+		if err := requireReview(c, sess.Instance, sess.EditVersion, sess.SetRevision); err != nil {
+			return err
+		}
+		ctx = c.Request.Context()
 		if _, err := h.Users.ByID(ctx, userID); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return store.ErrNoSuchUser
@@ -438,6 +491,11 @@ type SetOwnerRequest struct {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision		header	string	true	"Original configuration revision"
+//	@Param		Expected-Set-Revision	header	string	true	"Reviewed dependency set"
+//
+//	@ID			deleteSession
 //	@Router		/sessions/{id} [delete]
 func (h *SessionHandler) Delete(c *gin.Context) error {
 	id := c.Param("id")
@@ -448,8 +506,11 @@ func (h *SessionHandler) Delete(c *gin.Context) error {
 		return err
 	}
 	// Management, not reading: the owner or an admin.
-	if u, _ := server.CurrentUser(c); !ownsSession(c, sess) && (sess.IsIM() || u.Role != store.RoleAdmin) {
+	if u, _ := server.CurrentUser(c); !ownsSession(c, sess) && (sess.IsIM() || u.Role != store.RoleAdmin || h.Sessions.Protected(c.Request.Context(), id)) {
 		return errNotFound
+	}
+	if err := requireReview(c, sess.Instance, sess.EditVersion, sess.SetRevision); err != nil {
+		return err
 	}
 	boundWorkspace = sess.WorkspaceID
 	// Stop the live run and every task before the cascade, or one keeps
@@ -460,8 +521,13 @@ func (h *SessionHandler) Delete(c *gin.Context) error {
 			return h.Sessions.Delete(c.Request.Context(), id)
 		}))
 	} else {
+		ctx, release, claimErr := h.Sessions.ClaimDeletion(c.Request.Context(), id, !ownsSession(c, sess))
+		if claimErr != nil {
+			return claimErr
+		}
+		defer release()
 		h.Stopper.StopSessionTree(id)
-		err = h.Sessions.Delete(c.Request.Context(), id)
+		err = h.Sessions.Delete(ctx, id)
 		h.Stopper.EndSessionDelete(id)
 	}
 	if err != nil {
@@ -479,6 +545,12 @@ func (h *SessionHandler) Delete(c *gin.Context) error {
 	return nil
 }
 
+type forkReq struct {
+	MessageID *string `json:"message_id"`
+	Exclusive bool    `json:"exclusive"`
+	Label     string  `json:"label"`
+}
+
 // Fork creates a new session by copying the source's entries up to message_id.
 //
 //	@Summary		Fork session
@@ -487,12 +559,13 @@ func (h *SessionHandler) Delete(c *gin.Context) error {
 //	@Accept			json
 //	@Produce		json
 //	@Param			id		path		string	true	"Source session ID"
-//	@Param			fork	body		object	false	"{message_id?: string, exclusive?: bool, label?: string}"
+//	@Param			fork	body		forkReq	false	"{message_id?: string, exclusive?: bool, label?: string}"
 //	@Success		201		{object}	store.Session
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				forkSession
 //	@Router			/sessions/{id}/fork [post]
 func (h *SessionHandler) Fork(c *gin.Context) error {
 	srcID := c.Param("id")
@@ -503,11 +576,11 @@ func (h *SessionHandler) Fork(c *gin.Context) error {
 		return err
 	}
 
-	var req struct {
-		MessageID *string `json:"message_id"`
-		Exclusive bool    `json:"exclusive"`
-		Label     string  `json:"label"`
+	if src.Detached() || (src.IsIM() && src.Hidden) {
+		return conflict("a detached Slack transcript is read-only")
 	}
+
+	var req forkReq
 	// An empty body means "fork everything".
 	if err := bindOptional(c, &req); err != nil {
 		return err
@@ -520,9 +593,6 @@ func (h *SessionHandler) Fork(c *gin.Context) error {
 		upTo = *req.MessageID
 	}
 
-	if src.Detached() || (src.IsIM() && src.Hidden) {
-		return conflict("a detached Slack transcript is read-only")
-	}
 	views := []sessionView{{Session: *src}}
 	if err := h.describeIM(ctx, src.OwnerID, views); err != nil {
 		return err
@@ -567,6 +637,7 @@ func (h *SessionHandler) Fork(c *gin.Context) error {
 //	@Success		200	{array}		store.EntryView
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listSessionMessages
 //	@Router			/sessions/{id}/messages [get]
 func (h *SessionHandler) Messages(c *gin.Context) error {
 	ctx := c.Request.Context()
@@ -598,6 +669,7 @@ func (h *SessionHandler) Messages(c *gin.Context) error {
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				getSessionMessagePage
 //	@Router			/sessions/{id}/messages/page [get]
 func (h *SessionHandler) MessagePage(c *gin.Context) error {
 	limit, err := strconv.Atoi(c.DefaultQuery("limit", "100"))
@@ -652,6 +724,7 @@ func (h *SessionHandler) messageURLs(ctx context.Context, entries []store.EntryV
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				getSessionContext
 //	@Router			/sessions/{id}/context [get]
 func (h *SessionHandler) Context(c *gin.Context) error {
 	ctx := c.Request.Context()
@@ -717,6 +790,7 @@ type CompactResponse struct {
 //	@Failure		409	{object}	ErrorResponse	"session already has an active run"
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				compactSession
 //	@Router			/sessions/{id}/compact [post]
 func (h *SessionHandler) Compact(c *gin.Context) error {
 	compacted, before, after, err := h.Actions.CompactSession(c.Request.Context(), c.Param("id"))
@@ -730,6 +804,10 @@ func (h *SessionHandler) Compact(c *gin.Context) error {
 	return nil
 }
 
+type branchResult struct {
+	Leaf         string `json:"leaf"`
+	PreviousLeaf string `json:"previous_leaf"`
+}
 type branchReq struct {
 	EntryID string `json:"entry_id"`
 }
@@ -743,11 +821,12 @@ type branchReq struct {
 //	@Produce		json
 //	@Param			id		path		string		true	"Session ID"
 //	@Param			branch	body		branchReq	true	"{entry_id}"
-//	@Success		200		{object}	map[string]string
+//	@Success		200		{object}	branchResult
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		409		{object}	ErrorResponse	"a run or a background task is live on the session"
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				branchSession
 //	@Router			/sessions/{id}/branch [post]
 func (h *SessionHandler) Branch(c *gin.Context) error {
 	if sess, err := gatedSession(c, h.Sessions); err != nil {
@@ -756,7 +835,7 @@ func (h *SessionHandler) Branch(c *gin.Context) error {
 		return conflict("fork a private conversation before changing a Slack thread's history")
 	}
 	var req branchReq
-	if err := c.ShouldBindJSON(&req); err != nil || req.EntryID == "" {
+	if err := decodeObject(c, &req); err != nil || req.EntryID == "" {
 		return badRequest("entry_id is required")
 	}
 	id := c.Param("id")
@@ -784,7 +863,7 @@ func (h *SessionHandler) Branch(c *gin.Context) error {
 		return fencedError(err)
 	}
 	h.Statuses.PublishBranchChange(ctx, id, leaf)
-	c.JSON(http.StatusOK, gin.H{"leaf": leaf, "previous_leaf": previousLeaf})
+	c.JSON(http.StatusOK, branchResult{Leaf: leaf, PreviousLeaf: previousLeaf})
 	return nil
 }
 
@@ -808,6 +887,20 @@ func branchName(name, label string) string {
 	return store.ClipRunes(base, maxNameLen-len([]rune(suffix))) + suffix
 }
 
+// RefreshSummary creates a fresh result for the caller.
+//
+//	@Summary	Generate session summary
+//	@Tags		sessions
+//	@Produce	json
+//	@Param		id	path		string	true	"Session ID"
+//	@Success	200	{object}	bridge.SummaryView
+//	@Security	BearerAuth
+//	@ID			refreshSessionSummary
+//	@Router		/sessions/{id}/summary [post]
+func (h *SessionHandler) RefreshSummary(c *gin.Context) error {
+	return h.Summary(c)
+}
+
 // Summary reads or refreshes the display summary for a personal session.
 //
 //	@Summary	Session summary
@@ -816,8 +909,8 @@ func branchName(name, label string) string {
 //	@Param		id	path		string	true	"Session ID"
 //	@Success	200	{object}	bridge.SummaryView
 //	@Security	BearerAuth
+//	@ID			getSessionSummary
 //	@Router		/sessions/{id}/summary [get]
-//	@Router		/sessions/{id}/summary [post]
 func (h *SessionHandler) Summary(c *gin.Context) error {
 	c.Header("Cache-Control", "no-store")
 	u, _ := server.CurrentUser(c)
@@ -856,17 +949,31 @@ func systemTaskError(err error) error {
 	}
 }
 
-// Notes reads or generates a single proposed session memory change.
+// GenerateNotes creates a fresh result for the caller.
 //
-//	@Summary	Session memory proposal
+//	@Summary	Generate session memory proposal
 //	@Tags		sessions
 //	@Produce	json
 //	@Param		id		path		string	true	"Session ID"
 //	@Param		scope	query		string	false	"POST destination (default session)"	Enums(session,user)
 //	@Success	200		{object}	bridge.NoteReview
 //	@Security	BearerAuth
-//	@Router		/sessions/{id}/memory-proposal [get]
+//	@ID			generateSessionMemoryProposal
 //	@Router		/sessions/{id}/memory-proposal [post]
+func (h *SessionHandler) GenerateNotes(c *gin.Context) error {
+	return h.Notes(c)
+}
+
+// Notes reads or generates a single proposed session memory change.
+//
+//	@Summary	Session memory proposal
+//	@Tags		sessions
+//	@Produce	json
+//	@Param		id	path		string	true	"Session ID"
+//	@Success	200	{object}	bridge.NoteReview
+//	@Security	BearerAuth
+//	@ID			getSessionMemoryProposal
+//	@Router		/sessions/{id}/memory-proposal [get]
 func (h *SessionHandler) Notes(c *gin.Context) error {
 	c.Header("Cache-Control", "no-store")
 	u, _ := server.CurrentUser(c)
@@ -901,10 +1008,11 @@ type noteDecision struct {
 //	@Param		decision	body	noteDecision	true	"Approve or discard the proposal"
 //	@Success	204
 //	@Security	BearerAuth
+//	@ID			decideSessionMemoryProposal
 //	@Router		/sessions/{id}/memory-proposal/{proposal}/decision [post]
 func (h *SessionHandler) DecideNotes(c *gin.Context) error {
 	var req noteDecision
-	if err := c.ShouldBindJSON(&req); err != nil || req.Approve == nil {
+	if err := decodeObject(c, &req); err != nil || req.Approve == nil {
 		return badRequest("set approve to true or false")
 	}
 	u, _ := server.CurrentUser(c)

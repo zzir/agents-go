@@ -1,3 +1,4 @@
+import type { HandlerImAccount } from '@/lib/api/types';
 import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { type ComponentProps, useEffect, useState } from 'react';
 import { Banner, Button, CounterLabel, Flash, Link, RelativeTime } from '@primer/react';
@@ -5,7 +6,7 @@ import { ClockIcon, DependabotIcon } from '@primer/octicons-react';
 import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
-import { api, type ApiSchemas, type IMDefinition } from '@/lib/api';
+import { api, type IMDefinition } from '@/lib/api';
 import { useApi, invalidate } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
 import { HubNav } from '@/components/HubNav';
@@ -19,7 +20,7 @@ import { settingsHash, viewHash, type IMTab } from '@/lib/route';
 import { IMScheduled, useIMSchedules } from './IMScheduled';
 import './im.css';
 
-type Account = ApiSchemas['handler.IMAccount'];
+type Account = HandlerImAccount;
 
 function ScheduledApprovals({ accounts, openSession }: { accounts: Account[]; openSession: (id: string) => void }) {
   const { data, error, reload } = useApi(api.approvals, [], 'im:approvals');
@@ -31,10 +32,10 @@ function ScheduledApprovals({ accounts, openSession }: { accounts: Account[]; op
     <section className="Box">
       <h3 className="Box-header im-title">Scheduled approvals <CounterLabel>{calls.length}</CounterLabel></h3>
       {calls.map(c => (
-        <div className="Box-row im-account im-line" role="group" aria-label={names.get(c.im_schedule_account_id)} key={c.run_id + ':' + c.tool_call_id}>
+        <div className="Box-row im-account im-line" role="group" aria-label={names.get(c.im_schedule_account_id || '')} key={c.run_id + ':' + c.tool_call_id}>
           <div className="im-main">
             <InlineMeta>
-              <strong><bdi>{names.get(c.im_schedule_account_id)}</bdi></strong>
+              <strong><bdi>{names.get(c.im_schedule_account_id || '')}</bdi></strong>
               <code>{c.tool_name}</code>
             </InlineMeta>
             <div className="im-caption">{c.created_at && <RelativeTime datetime={c.created_at} />}</div>
@@ -112,7 +113,7 @@ function Connections({ tab, onTabChange, openSession, userId, library }: HubProp
           approvals={tab === 'im' && <>
             {!!owned.length && !error && <IMMemoryProposals accounts={owned} openSession={openSession} />}
             {approvals}
-            {me?.role === 'admin' && data?.policy && <IMPolicy key={data.policy.version} policy={data.policy} accounts={accounts} holds={data.suspensions || []} />}
+            {me?.role === 'admin' && data?.policy && <IMPolicy key={data.policy.revision} policy={data.policy} accounts={accounts} holds={data.suspensions || []} />}
             {me?.role === 'member' && data?.remaining != null && <p className="im-caption">Shared provider requests remaining for your bots: {data.remaining}</p>}
           </>} ready={!!data && !error && !library.notice}
           onChanged={() => {

@@ -1,3 +1,4 @@
+import type { HandlerMcpServerListItem, StoreAgentConfig, StoreProvider } from '@/lib/api/types';
 import React, { useState } from 'react';
 import { ActionList, TextInput, Textarea, FormControl, Checkbox, Select, Stack, Link, Button, IconButton, Label } from '@primer/react';
 import { ChevronRightIcon, CpuIcon, PlusIcon, ServerIcon, XIcon } from '@primer/octicons-react';
@@ -18,7 +19,7 @@ import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference, 
 import { useMe } from '@/lib/me';
 import { CardValue, ResourceCard } from '@/components/ResourceCard';
 import { BADGE } from '@/lib/badges';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useApi, useCrud } from '@/lib/hooks';
 import { danglingRefs, fc, focusField, hasID, seg, toggleListEntry, useFormDraft } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
@@ -88,6 +89,7 @@ export function flattenConfig(c: Record<string, unknown> | undefined): Record<st
 
 export function nestConfig(flat: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...flat };
+  for (const key of ['id', 'revision', 'set_revision', 'created_at', 'updated_at', 'scope', 'owner_id']) delete out[key];
   for (const [group, keys] of Object.entries(CONFIG_GROUPS)) {
     const g: Record<string, unknown> = {};
     for (const k of keys) if (flat[k] !== undefined) { g[k] = flat[k]; delete out[k]; }
@@ -144,9 +146,9 @@ const NUMERIC_FIELDS = {
 } as const;
 type NumericField = keyof typeof NUMERIC_FIELDS;
 
-type AgentPayload = ApiSchemas['store.AgentConfig'];
+type AgentPayload = import('@/lib/api/types').HandlerAgentInput;
 // A fork has no ID. A legacy null skill selection means every visible skill.
-type AgentSeed = Omit<AgentPayload, 'skills'> & { skills?: string[] | null };
+type AgentSeed = Omit<StoreAgentConfig, 'id' | 'skills' | 'revision' | 'set_revision'> & Partial<Pick<StoreAgentConfig, 'id' | 'revision' | 'set_revision'>> & { skills?: string[] | null };
 type Agent = AgentSeed & { id: string; name: string };
 
 interface AgentFormProps {
@@ -156,11 +158,11 @@ interface AgentFormProps {
   onCancel?: () => void;
   onDelete?: () => void;
   saving?: boolean;
-  mcpServers?: ApiSchemas['handler.mcpServerListItem'][];
+  mcpServers?: HandlerMcpServerListItem[];
   skills?: Skill[];
   allAgents?: Agent[];
   providerTypes?: ProviderTypeInfo[];
-  providers?: ApiSchemas['store.Provider'][];
+  providers?: StoreProvider[];
 }
 
 // Keep summaries tied to the current draft, including when groups are closed.
@@ -322,7 +324,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
   // The saved agent's tool surface, for the list's suggestions; a new agent
   // has none yet, and the field takes any name.
   const { data: agentTools } = useApi<AgentToolInfo[]>(
-    () => initial?.id && !readOnly && !decision ? (api.agents.tools(initial.id) as Promise<AgentToolInfo[]>).catch(() => [] as AgentToolInfo[]) : Promise.resolve([] as AgentToolInfo[]),
+    () => initial?.id && !readOnly && !decision ? (api.agents.tools(initial.id)).catch(() => [] as AgentToolInfo[]) : Promise.resolve([] as AgentToolInfo[]),
     [initial?.id, readOnly, decision], initial?.id && !readOnly && !decision ? 'agent-tools:' + initial.id : undefined);
   // Every picker offers only what this agent may reference (decisions §5.29); a
   // create (blank or fork seed) lands private and the caller's, an edit keeps
@@ -886,7 +888,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
         onSave={() => {
           if (decision) {
             const { name, avatar, description, provider_id, model } = form;
-            onSave({ name, avatar, description, provider_id, model: model.trim(), behavior: { purpose: 'decision' } });
+            onSave({ skills: [], name, avatar, description, provider_id, model: model.trim(), behavior: { purpose: 'decision' } });
             return;
           }
           const ms: Record<string, unknown> = { ...preservedMs };
@@ -934,7 +936,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
           const tools = selectedMcp.filter(id => !danglingMcp.includes(id));
           const skillIds = effectiveSkills.filter(id => !danglingSkills.includes(id));
           const flatPayload = { ...form, ...numbers, fallback_models, tools, skills: skillIds, model_settings };
-          onSave(nestConfig(flatPayload));
+          onSave({ ...nestConfig(flatPayload), name: form.name, model: form.model, skills: selectedSkills === null || defaultSkills ? null : skillIds });
         }}
         onCancel={onCancel}
         onDelete={onDelete}
@@ -967,8 +969,8 @@ export function AgentConfigPanel() {
     }
   }, [requestedProvider, adding, editing, startAdd]);
   const { data: mcpServers } = useApi(api.mcpServers.list, [], 'mcp-servers');
-  const { data: skills } = useApi<Skill[]>(() => api.skills.list() as Promise<Skill[]>, [], 'skills');
-  const { data: providerTypes, error: typesError, reload: retryTypes } = useApi<ProviderTypeInfo[]>(() => api.providerTypes.list() as Promise<ProviderTypeInfo[]>, [], 'provider-types');
+  const { data: skills } = useApi<Skill[]>(() => api.skills.list(), [], 'skills');
+  const { data: providerTypes, error: typesError, reload: retryTypes } = useApi<ProviderTypeInfo[]>(() => api.providerTypes.list(), [], 'provider-types');
   const { data: providers, error: providerError, reload: retryProviders } = useApi(api.providers.list, [], 'providers');
   const runnable = (a: Agent) => canRunAgent(me?.id, a);
   const firstAgent = !requestedProvider && !adding && !editing && !agents.some(runnable);

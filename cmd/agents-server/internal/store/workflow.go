@@ -173,6 +173,9 @@ func (s *WorkflowSteps) Scan(src any) error { return jsonColumnScan(s, src) }
 // Workflow is a fixed, ordered sequence of steps run on ONE session; which
 // step runs next is the definition's answer, not the model's.
 type Workflow struct {
+	EditVersion   int64  `bun:"edit_version,notnull,default:1" json:"-"`
+	Revision      string `bun:"-" json:"revision"`
+	SetRevision   string `bun:"set_revision,notnull" json:"set_revision"`
 	bun.BaseModel `bun:"table:workflows,alias:wfl"`
 
 	ID   string `bun:"id,pk,type:uuid" json:"id"`
@@ -598,7 +601,7 @@ func NewWorkflowStore(db bun.IDB) *WorkflowStore {
 
 // Create inserts the definition.
 func (s *WorkflowStore) Create(ctx context.Context, m *Workflow) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := m.lockSteps(ctx, tx); err != nil {
 			return err
 		}
@@ -635,7 +638,10 @@ func (s *WorkflowStore) SetOwner(ctx context.Context, id, ownerID string) error 
 // uses.
 func (s *WorkflowStore) Update(ctx context.Context, id string, m *Workflow, prepare func(prev *Workflow) error) error {
 	return s.preserveGrants(ctx, id, func(tx bun.Tx) error {
-		return s.updateFrom(ctx, tx, id, m, prepare)
+		if err := s.updateFrom(ctx, tx, id, m, prepare, "edit_version", "set_revision"); err != nil {
+			return err
+		}
+		return tx.NewSelect().Model(m).Where("id = ?", id).Scan(ctx)
 	})
 }
 
@@ -652,7 +658,13 @@ func ActiveWorkflowGrants(ctx context.Context, tx bun.Tx, id string) ([]IMAccoun
 
 // The write owns the workflow row. New grants take a shared lock on it.
 func (s *WorkflowStore) preserveGrants(ctx context.Context, id string, write func(bun.Tx) error) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		if err := lockWorkflow(ctx, tx, id); err != nil {
+			return err
+		}
+		if _, err := tx.NewUpdate().Model((*Workflow)(nil)).Set("edit_version = edit_version + 1").Where("id = ?", id).Exec(ctx); err != nil {
+			return err
+		}
 		if err := write(tx); err != nil {
 			return err
 		}
@@ -679,7 +691,10 @@ func (s *WorkflowStore) preserveGrants(ctx context.Context, id string, write fun
 // DeleteOwnedBy removes the definition, while it still belongs to expectOwner,
 // with the triggers that fire it, in one transaction; executions keep their snapshot.
 func (s *WorkflowStore) DeleteOwnedBy(ctx context.Context, id, expectOwner string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		if err := lockWorkflow(ctx, tx, id); err != nil {
+			return err
+		}
 		if err := deleteOwnedBy[Workflow](ctx, tx, s.label, id, expectOwner); err != nil {
 			return err
 		}
@@ -690,7 +705,7 @@ func (s *WorkflowStore) DeleteOwnedBy(ctx context.Context, id, expectOwner strin
 		if len(accounts) != 0 {
 			return ErrReferenced
 		}
-		if _, err := tx.NewDelete().Model((*Trigger)(nil)).Where("workflow_id = ?", id).Exec(ctx); err != nil {
+		if err := deleteTargetTriggers(ctx, tx, "workflow_id", id); err != nil {
 			return fmt.Errorf("deleting triggers of workflow %s: %w", id, err)
 		}
 		return nil
@@ -788,6 +803,28 @@ func NormalizeWorkflow(w *Workflow) error {
 			}
 			return fmt.Errorf("step %d: %s names %q, which is not a step of this workflow", i+1, e.field, e.target)
 		}
+	}
+	return nil
+}
+
+// AfterScanRow exposes the revision of the same snapshot as the steps.
+func (m *Workflow) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.ID, m.EditVersion}.String()
+	return nil
+}
+
+func lockWorkflow(ctx context.Context, tx bun.Tx, id string) error {
+	var w Workflow
+	if err := lockRow(ctx, tx, &w, "id = ?", id); err != nil {
+		return err
+	}
+	return checkReview(ctx, w.ID, w.EditVersion, w.SetRevision)
+}
+
+// CheckReviewed verifies a manually launched workflow against its review.
+func (m *Workflow) CheckReviewed(ctx context.Context) error {
+	if review, ok := ctx.Value(reviewKey{}).(Review); ok && review.Target.ID == m.ID {
+		return review.Check(m.ID, m.EditVersion, m.SetRevision)
 	}
 	return nil
 }

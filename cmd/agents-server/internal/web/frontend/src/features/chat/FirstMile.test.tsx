@@ -26,8 +26,8 @@ afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMEN
 describe('composerGate', () => {
   it('offers setup when an admin can only inspect the listed agents', async () => {
     const agents = [
-      { id: 'other', scope: 'private', owner_id: 'member' },
-      { id: 'decision', scope: 'global', behavior: { purpose: 'decision' } },
+      { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], name: 'Example', id: 'other', scope: 'private', owner_id: 'member' },
+      { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], name: 'Example', id: 'decision', scope: 'global', behavior: { purpose: 'decision' } },
     ];
     const list = vi.spyOn(api.agents, 'list').mockResolvedValue(agents);
     function Gate() {
@@ -39,7 +39,7 @@ describe('composerGate', () => {
     try {
       await act(async () => root.render(<Gate />));
       expect(host.textContent).toBe('none');
-      for (const agent of [{ id: 'mine', owner_id: 'me' }, { id: 'shared', scope: 'global' }]) {
+      for (const agent of [{ revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], name: 'Example', id: 'mine', owner_id: 'me' }, { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], name: 'Example', id: 'shared', scope: 'global' }]) {
         list.mockResolvedValue([...agents, agent]);
         await act(async () => invalidate('agents'));
         expect(host.textContent).toBe('ready');
@@ -89,7 +89,7 @@ describe('FirstMileCard', () => {
     { providers: [{ owner_id: 'other', api_key: '********' }, { scope: 'global', owner_id: 'other' },
       { owner_id: 'me', api_key: '********', type: 'system_one' }], action: 'Connect a model', tab: 'providers' },
   ])('offers one next action, $action, for $providers', async ({ providers, action, tab }) => {
-    vi.spyOn(api.providers, 'list').mockResolvedValue(providers);
+    vi.spyOn(api.providers, 'list').mockResolvedValue(providers.map((p, i) => ({ revision: 'p.1', id: String(i), name: 'Demo', type: 'openai', ...p })));
     await render();
     expect(host.querySelector('h2')?.textContent).toBe('Start your first chat');
     expect(host.textContent).toContain(action === 'Create an agent'

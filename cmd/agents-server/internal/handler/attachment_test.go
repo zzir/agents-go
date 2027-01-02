@@ -106,6 +106,7 @@ func attachmentRig(t *testing.T) (*gin.Engine, *store.SettingStore, *store.Attac
 	e := newTestEngine()
 	e.GET("/attachments/config", wrap(h.Config))
 	e.POST("/attachments", wrap(h.Upload))
+	e.GET("/attachments/storage", wrap(h.Storage))
 	e.PUT("/attachments/storage", wrap(h.SaveStorage))
 	e.POST("/attachments/storage/test", wrap(h.TestStorage))
 	e.DELETE("/attachments/:id", wrap(h.Delete))
@@ -258,7 +259,21 @@ func TestStorageFormLifecycle(t *testing.T) {
 		return bytes.NewReader(b)
 	}
 	call := func(method, path string, r *bytes.Reader) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, path, r)
+		var payload map[string]any
+		if err := json.NewDecoder(r).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if method == "PUT" && payload["action"] == nil {
+			payload["action"] = "replace"
+		}
+		raw, _ := json.Marshal(payload)
+		rev := doJSON(t, e, "GET", "/attachments/storage", "")
+		var view storageView
+		if err := json.Unmarshal(rev.Body.Bytes(), &view); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		req.Header.Set("Expected-Revision", view.Revision)
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		e.ServeHTTP(w, req)
@@ -311,8 +326,19 @@ func TestStorageFormLifecycle(t *testing.T) {
 		t.Fatalf("partial save = %d", w.Code)
 	}
 
-	// Clear: an all-empty body removes the section and turns the feature off.
-	empty, _ := json.Marshal(map[string]any{})
+	if w := call(http.MethodPost, "/attachments/storage/test", body("https://example.invalid", "b9", SecretMask, s3.public.URL)); w.Code != 400 || !strings.Contains(w.Body.String(), "new secret") {
+		t.Fatal(w.Code, w.Body)
+	}
+	for _, invalid := range []string{`{"action":"clear","region":"us"}`, `{"action":"clear","path_style":false}`, `{"action":"clear","secret_access_key":""}`, `{"action":"replace","bucket":"b"}`} {
+		if w := call(http.MethodPut, "/attachments/storage", bytes.NewReader([]byte(invalid))); w.Code != http.StatusBadRequest {
+			t.Fatalf("invalid storage command accepted: %s", invalid)
+		}
+	}
+	if reader.S3Config(ctx).SecretKey == "" {
+		t.Fatal("invalid action cleared storage")
+	}
+	// Clear requires an explicit action.
+	empty, _ := json.Marshal(map[string]any{"action": "clear"})
 	if w := call(http.MethodPut, "/attachments/storage", bytes.NewReader(empty)); w.Code != http.StatusOK {
 		t.Fatalf("clear = %d: %s", w.Code, w.Body)
 	}

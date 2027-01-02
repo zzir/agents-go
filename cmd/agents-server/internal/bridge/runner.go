@@ -151,6 +151,10 @@ func (r *Runner) StartRun(sessionID, agentConfigID, workspaceID string, input Ru
 	if err != nil {
 		return "", err
 	}
+	if input.Admission != nil && !sameSession(input.Admission, sess) {
+		return "", store.ErrNotFound
+	}
+	input.Admission = sess
 	if sess.IsIM() {
 		return r.startLocal(r.hub.rootCtx, sess, agentConfigID, workspaceID, input, onDone)
 	}
@@ -167,7 +171,7 @@ func (r *Runner) StartRun(sessionID, agentConfigID, workspaceID string, input Ru
 // carries it before the launch); reserved, when non-nil, runs once the session
 // is RESERVED and before the launch, an error from it withdrawing the reservation.
 func (r *Runner) startRunReserved(runID, sessionID, agentConfigID, workspaceID string, input RunInput, wakeParentRunID string, onDone func(*RunOutcome), reserved func() error) (string, error) {
-	seg, ctx, plan, boundNow, err := r.reserveRun(runID, sessionID, agentConfigID, workspaceID)
+	seg, ctx, plan, boundNow, err := r.reserveRun(runID, sessionID, agentConfigID, workspaceID, input.Admission)
 	if err != nil {
 		return "", err
 	}

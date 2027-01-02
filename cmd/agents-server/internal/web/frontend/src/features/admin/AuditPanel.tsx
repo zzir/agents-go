@@ -1,3 +1,4 @@
+import type { StoreAuditEvent } from '@/lib/api/types';
 import { useState } from 'react';
 import { Link, PageHeader, Stack } from '@primer/react';
 import { HubEmpty } from '@/components/HubEmpty';
@@ -5,14 +6,14 @@ import type { Column } from '@primer/react/experimental';
 import { LogIcon } from '@primer/octicons-react';
 import { OverflowText } from '@/components/OverflowText';
 import { ListTable } from '@/components/ListTable';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { viewHash } from '@/lib/route';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
 import './admin.css';
 
-type AuditRow = Omit<ApiSchemas['store.AuditEvent'], 'id'> & { id: string };
+type AuditRow = Omit<StoreAuditEvent, 'id'> & { id: string };
 
 // Keep the original search window of 100 entries. One extra row tells us
 // whether Next can fetch another batch, even on an exact page boundary.

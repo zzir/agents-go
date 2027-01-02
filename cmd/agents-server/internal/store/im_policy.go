@@ -15,9 +15,11 @@ import (
 
 // IMSitePolicy controls Slack installations and shared model requests for members.
 type IMSitePolicy struct {
+	Instance      string `bun:"type:uuid,notnull" json:"-"`
 	bun.BaseModel `bun:"table:im_site_policy" json:"-"`
 	ID            int        `bun:",pk" json:"-"`
-	Version       int        `json:"version"`
+	Version       int        `json:"-"`
+	Revision      string     `bun:"-" json:"revision"`
 	Teams         StringList `bun:"type:text" json:"teams"`
 	Providers     StringList `bun:"type:text" json:"providers"`
 	Limit         int        `json:"limit"`
@@ -30,7 +32,8 @@ type IMSuspension struct {
 	AccountID     string `bun:",pk,type:uuid" json:"account_id"`
 	TeamID        string `json:"-"`
 	AppID         string `json:"-"`
-	Version       int    `json:"version"`
+	Version       int    `json:"-"`
+	Revision      string `bun:"-" json:"revision"`
 }
 
 type imBudget struct {
@@ -50,6 +53,7 @@ func imPolicy(ctx context.Context, db bun.IDB) (IMSitePolicy, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return IMSitePolicy{ID: 1, Hours: 24}, nil
 	}
+	p.Revision = Revision{p.Instance, int64(p.Version) + 1}.String()
 	return p, err
 }
 
@@ -74,6 +78,9 @@ func (s *IMStore) Policy(ctx context.Context, owner string) (IMSitePolicy, int, 
 func (s *IMStore) Suspensions(ctx context.Context) ([]IMSuspension, error) {
 	var rows []IMSuspension
 	err := s.db.NewSelect().Model(&rows).Order("account_id").Scan(ctx)
+	for i := range rows {
+		rows[i].Revision = Revision{rows[i].AccountID, int64(rows[i].Version)}.String()
+	}
 	return rows, err
 }
 
@@ -147,7 +154,7 @@ func (s *IMStore) SetPolicy(ctx context.Context, admin string, p IMSitePolicy) (
 		}
 	}
 	var stopped []string
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := requireIMAdmin(ctx, tx, admin); err != nil {
 			return err
 		}
@@ -157,15 +164,17 @@ func (s *IMStore) SetPolicy(ctx context.Context, admin string, p IMSitePolicy) (
 				return ErrIMAccess
 			}
 		}
-		if p.Version < 0 {
-			return ErrIMConflict
+		var current IMSitePolicy
+		if err := lockRow(ctx, tx, &current, "id=?", 1); err != nil {
+			return err
 		}
-		if p.Version != 0 {
-			var current IMSitePolicy
-			if err := lockRow(ctx, tx, &current, "id=?", 1); err != nil || current.Version != p.Version {
-				return ErrIMConflict
-			}
+		if err := checkReview(ctx, current.Instance, int64(current.Version)+1, ""); err != nil {
+			return err
 		}
+		if current.Version != p.Version {
+			return errIMRevision
+		}
+		p.Instance = current.Instance
 		p.ID = 1
 		p.Version++
 		res, err := tx.NewInsert().Model(&p).On("CONFLICT (id) DO UPDATE").Set("version=EXCLUDED.version,teams=EXCLUDED.teams,providers=EXCLUDED.providers,hours=EXCLUDED.hours,?=EXCLUDED.?", bun.Ident("limit"), bun.Ident("limit")).Where("im_site_policy.version=?", p.Version-1).Exec(ctx)
@@ -173,7 +182,7 @@ func (s *IMStore) SetPolicy(ctx context.Context, admin string, p IMSitePolicy) (
 			return err
 		}
 		if n, _ := res.RowsAffected(); n != 1 {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		var accounts []IMAccount
 		// An owner can be enabling a disabled row against the previous policy.
@@ -256,7 +265,7 @@ func (s *IMStore) Intervene(ctx context.Context, admin, id string, version int, 
 	if action == "release" {
 		return s.removeConnection(ctx, id, admin, version, true)
 	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := requireIMAdmin(ctx, tx, admin); err != nil {
 			return err
 		}
@@ -266,7 +275,7 @@ func (s *IMStore) Intervene(ctx context.Context, admin, id string, version int, 
 				return err
 			}
 			if n, _ := res.RowsAffected(); n != 1 {
-				return ErrIMConflict
+				return errIMRevision
 			}
 			return nil
 		}
@@ -278,7 +287,7 @@ func (s *IMStore) Intervene(ctx context.Context, admin, id string, version int, 
 			return err
 		}
 		if a.Version != version {
-			return ErrIMConflict
+			return errIMRevision
 		}
 		hold := IMSuspension{AccountID: id, Version: version, TeamID: a.TeamID, AppID: a.AppID}
 		if _, err := tx.NewInsert().Model(&hold).Exec(ctx); err != nil {

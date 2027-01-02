@@ -86,7 +86,7 @@ func TestMemoryConditionalChanges(t *testing.T) {
 	r, _, _ := newMemoryRig(t)
 	create := func(key string) (string, memory.Version) {
 		t.Helper()
-		body := `{"scope_kind":"user","key":"` + key + `","content":"original","create_only":true}`
+		body := `{"scope_kind":"user","key":"` + key + `","content":"original"}`
 		code, out := r.post(r.alice, body)
 		if code != 201 {
 			t.Fatalf("create: %d %+v", code, out)
@@ -94,14 +94,14 @@ func TestMemoryConditionalChanges(t *testing.T) {
 		if code, _ := r.post(r.alice, body); code != 409 {
 			t.Fatalf("create again: %d", code)
 		}
-		return out["id"].(string), memory.Version{Key: key, Version: out["version"].(string)}
+		return out["id"].(string), memory.Version{Key: key, Version: out["revision"].(string)}
 	}
 	id, a := create("notes/a")
 	_, sibling := create("notes-other/b")
 	path := "/memories/" + id
 	update := func(key, version string, status int) MemoryFile {
 		t.Helper()
-		w := doJSON(t, r.alice, http.MethodPut, path, `{"scope_kind":"user","key":"`+key+`","version":"`+version+`","content":"edited"}`)
+		w := doJSON(t, r.alice, http.MethodPut, path, `{"scope_kind":"user","key":"`+key+`","content":"edited"}`, version)
 		if w.Code != status {
 			t.Fatalf("update %q: %d %s", key, w.Code, w.Body.String())
 		}
@@ -116,12 +116,16 @@ func TestMemoryConditionalChanges(t *testing.T) {
 	update(sibling.Key, a.Version, 409)
 	moved := update("notes/z", a.Version, 200)
 	update("notes/a", a.Version, 409)
-	if w := doJSON(t, r.alice, http.MethodDelete, path+"?version="+a.Version, ""); w.Code != 409 {
+	if w := doJSON(t, r.alice, http.MethodDelete, path, "", a.Version); w.Code != 409 {
 		t.Fatalf("stale delete: %d", w.Code)
 	}
 	directory := func(key string, expected []memory.Version, status int) {
 		t.Helper()
-		body, _ := json.Marshal(memoryDeleteReq{ScopeKind: "user", Key: key, Expected: expected})
+		var entries []memoryReview
+		for _, item := range expected {
+			entries = append(entries, memoryReview{Key: item.Key, Revision: item.Version})
+		}
+		body, _ := json.Marshal(memoryDeleteReq{ScopeKind: "user", Key: key, Expected: entries})
 		w := doJSON(t, r.alice, http.MethodPost, "/memories/delete-directory", string(body))
 		if w.Code != status {
 			t.Fatalf("delete %q: %d %s", key, w.Code, w.Body.String())

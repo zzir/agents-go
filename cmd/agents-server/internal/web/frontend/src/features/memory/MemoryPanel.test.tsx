@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mockRequest } from '@/lib/api/mockRequest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type ReactNode, type InputHTMLAttributes } from 'react';
 import type { TreeViewItemProps } from '@primer/react';
@@ -39,7 +40,7 @@ vi.mock('@/components/Loading', () => ({ Loading: () => null }));
 vi.mock('@/lib/markdown', () => ({ useAsyncMarkdown: (text: string) => text }));
 import { MemoryPanel } from './MemoryPanel';
 
-const file = (key: string) => ({ id: key.replace('/', '-'), key, bytes: 13, version: 'v+' + key });
+const file = (key: string) => ({ id: key.replace('/', '-'), key, bytes: 13, revision: 'v+' + key });
 const scopes = [
   { scope_kind: 'global', scope_id: '', name: 'Global', can_write: false, can_delete: false },
   { scope_kind: 'user', scope_id: 'me', name: 'Personal', can_write: true, can_delete: true },
@@ -51,10 +52,11 @@ const scopes = [
   { scope_kind: 'chat', scope_id: 'place', name: 'team', account_id: 'a1', account_name: 'Scout', can_write: true, can_delete: true },
   { scope_kind: 'chat', scope_id: 'dm', name: 'Alice', dm: true, account_id: 'a2', account_name: 'Ops', can_write: true, can_delete: true },
 ];
-const requests: { path: string; method: string; body?: unknown }[] = [];
-const fetchMock = vi.fn(async (url: string, opts: RequestInit) => {
+const requests: { path: string; method: string; revision?: string; body?: unknown }[] = [];
+const fetchMock = vi.fn(async (input: Request | string, init?: RequestInit) => {
+  const { url, opts } = await mockRequest(input, init);
   const path = url.slice('/api/v1/memories'.length);
-  requests.push({ path, method: opts.method ?? 'GET', body: opts.body && JSON.parse(String(opts.body)) });
+  requests.push({ path, revision: new Headers(opts.headers).get('Expected-Revision') ?? undefined, method: opts.method ?? 'GET', body: opts.body && JSON.parse(String(opts.body)) });
   const { searchParams } = new URL(url, 'http://localhost');
   if (opts.method === 'PUT' || opts.method === 'POST' && !path) {
     return Response.json({ error: { message: 'File changed' } }, { status: 409 });
@@ -147,7 +149,7 @@ describe('MemoryPanel', () => {
     await click('Delete file…');
     expect(requests.some(r => r.method === 'DELETE')).toBe(false);
     await click('Delete file…');
-    expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/a-notes.md?version=v%2Ba%2Fnotes.md');
+    expect(requests.find(r => r.method === 'DELETE')).toMatchObject({ path: '/a-notes.md', revision: 'v+a/notes.md' });
     expect(host.querySelector('.memory-file-header')).toBeNull();
   });
 
@@ -180,7 +182,7 @@ describe('MemoryPanel', () => {
       button('Delete memory a/')!.click();
     });
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/a-notes.md?version=v%2Ba%2Fnotes.md');
+    expect(requests.find(r => r.method === 'DELETE')).toMatchObject({ path: '/a-notes.md', revision: 'v+a/notes.md' });
     expect(requests.some(r => r.path === '/delete-directory')).toBe(false);
   });
 
@@ -192,7 +194,7 @@ describe('MemoryPanel', () => {
     await click('Clear chat memory');
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(requests.find(r => r.method === 'POST')?.body).toEqual({
-      scope_kind: 'chat', scope_id: 'place', key: '/', expected: [{ key: 'root.md', version: 'v+root.md' }],
+      scope_kind: 'chat', scope_id: 'place', key: '/', expected: [{ key: 'root.md', revision: 'v+root.md' }],
     });
   });
 
@@ -219,7 +221,7 @@ describe('MemoryPanel', () => {
     expect(host.textContent).toContain('Current note');
   });
 
-  it('pins the rename to the opened version, keeps metadata and does not discard a conflicting edit', async () => {
+  it('pins the rename to the opened revision, keeps metadata and does not discard a conflicting edit', async () => {
     await click('Personal');
     await click('a/notes.md');
     await click('Edit');
@@ -229,8 +231,8 @@ describe('MemoryPanel', () => {
     await input(1, 'new text');
     await click('Save');
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(requests[requests.length - 1]).toEqual({ method: 'PUT', path: '/a-notes.md', body: {
-      scope_kind: 'user', scope_id: 'me', key: 'team/notes.md', content: 'new text', metadata: '{"tag":42}', version: 'v+a/notes.md',
+    expect(requests[requests.length - 1]).toEqual({ method: 'PUT', path: '/a-notes.md', revision: 'v+a/notes.md', body: {
+      scope_kind: 'user', scope_id: 'me', key: 'team/notes.md', content: 'new text', metadata: '{"tag":42}',
     } });
     expect(host.textContent).toContain('File changed');
     expect(host.querySelectorAll('input')[1].value).toBe('new text');
@@ -245,10 +247,10 @@ describe('MemoryPanel', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(requests.find(r => r.method === 'POST')).toEqual({
       method: 'POST', path: '/delete-directory',
-      body: { scope_kind: 'user', scope_id: 'me', key: 'a/', expected: [{ key: 'a/notes.md', version: 'v+a/notes.md' }] },
+      body: { scope_kind: 'user', scope_id: 'me', key: 'a/', expected: [{ key: 'a/notes.md', revision: 'v+a/notes.md' }] },
     });
     await click('Delete memory a');
-    expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/a?version=v%2Ba');
+    expect(requests.find(r => r.method === 'DELETE')).toMatchObject({ path: '/a', revision: 'v+a' });
   });
 
   it('offers a missing index as a create-only new file', async () => {
@@ -259,7 +261,7 @@ describe('MemoryPanel', () => {
     await input(1, 'Topics');
     await click('Save');
     expect(requests[requests.length - 1]?.body).toEqual({
-      scope_kind: 'agent', scope_id: 'mine', key: 'MEMORY.md', content: 'Topics', metadata: '', create_only: true,
+      scope_kind: 'agent', scope_id: 'mine', key: 'MEMORY.md', content: 'Topics', metadata: '',
     });
     expect(confirm).not.toHaveBeenCalled();
   });

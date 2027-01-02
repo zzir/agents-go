@@ -1,3 +1,4 @@
+import type { HandlerMcpConnectionInfo, StoreHttpMcpConfig } from '@/lib/api/types';
 import { useState, useEffect, useCallback } from 'react';
 import { Button, TextInput, Label, Link, Select, Stack, ToggleSwitch, useConfirm } from '@primer/react';
 import { SecretInput } from '@/components/SecretInput';
@@ -15,7 +16,7 @@ import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow } from '@/lib/a
 import { useMe } from '@/lib/me';
 import { OverflowText } from '@/components/OverflowText';
 import { ResourceRow } from '@/components/ResourceRow';
-import { api, type ApiSchemas } from '@/lib/api';
+import { api } from '@/lib/api';
 import { BADGE } from '@/lib/badges';
 import { usePanelSearch } from '@/lib/panelSearch';
 import { useCrud } from '@/lib/hooks';
@@ -46,7 +47,7 @@ const PROTOCOL_VERSIONS = [
   { value: '2024-11-05', label: '2024-11-05' },
 ] as const;
 
-type McpServerConfig = ApiSchemas['store.HTTPMcpConfig'];
+type McpServerConfig = StoreHttpMcpConfig;
 
 // Lifecycle status derived by the backend — the panel renders it verbatim and
 // keeps no state model of its own (POST /connect + polling move it along).
@@ -57,12 +58,12 @@ interface McpServer {
   name: string;
   enabled: boolean;
   status: McpStatus;
-  connection?: ApiSchemas['handler.mcpConnectionInfo'];
+  connection?: HandlerMcpConnectionInfo;
   has_oauth_token?: boolean;
   config?: McpServerConfig;
   scope?: string;
   owner_id?: string;
-  updated_at?: string;
+  revision?: string;
 }
 
 const CAPABILITY_LABELS: Record<string, string> = {
@@ -174,9 +175,9 @@ function useServerTools(server?: McpServer) {
     setTools(undefined);
     if (!id) return;
     let stale = false;
-    (api.mcpServers.tools(id) as Promise<McpTool[]>).then(t => { if (!stale) setTools(t); }).catch(() => { if (!stale) setTools(null); });
+    (api.mcpServers.tools(id)).then(t => { if (!stale) setTools(t); }).catch(() => { if (!stale) setTools(null); });
     return () => { stale = true; };
-  }, [id, server?.updated_at]);
+  }, [id, server?.revision]);
   return tools;
 }
 
@@ -433,7 +434,7 @@ export function McpServerPanel() {
   const { me } = useMe();
   const isAdmin = me?.role === 'admin';
   const rowEditable = (s: McpServer) => canEditRow(isAdmin, me?.id, s);
-  const { items: servers, loading, error, reload, adding, editing, startAdd, startEdit, cancel, save, saving, remove } = useCrud<McpServer, Partial<McpServer>>(api.mcpServers, 'mcp-servers');
+  const { items: servers, loading, error, reload, adding, editing, startAdd, startEdit, cancel, save, saving, remove } = useCrud<McpServer, import('@/lib/api/types').HandlerMcpServerInput>(api.mcpServers, 'mcp-servers');
   const [query, setQuery] = usePanelSearch();
   const scopeFilter = useScopeFilter();
   const rows = filterRows(servers, { mine: !!scopeFilter?.mine, meId: me?.id, query }, s => `${s.name} ${(s.config && s.config.endpoint) || ''}`);
@@ -492,7 +493,7 @@ export function McpServerPanel() {
     // row expected to authorize opens one now and points it once the URL is known.
     let popup = AUTH_PENDING.has(s.status) ? window.open('', 'mcp_oauth', OAUTH_POPUP) : null;
     try {
-      const res = await api.mcpServers.connect(id) as { status?: string; authorize_url?: string } | null;
+      const res = await api.mcpServers.connect(id, s);
       if (res && res.status === 'authorization_required' && res.authorize_url) {
         setAuthorizeLink(prev => ({ ...prev, [id]: { url: res.authorize_url!, at: Date.now() } }));
         if (popup) popup.location.href = res.authorize_url;
@@ -509,6 +510,8 @@ export function McpServerPanel() {
     reload();
   };
   const handleClearAuth = async (id: string | number): Promise<boolean> => {
+    const row = editing?.id === id ? editing : servers.find(s => s.id === id);
+    if (!row) return false;
     const ok = await confirmDialog({
       title: 'Clear the saved authorization?',
       content: 'The server disconnects and its OAuth token is deleted; the next connect asks for authorization again.',
@@ -517,7 +520,7 @@ export function McpServerPanel() {
     });
     if (!ok) return false;
     try {
-      await api.mcpServers.clearOAuth(id);
+      await api.mcpServers.clearOAuth(id, row);
       toast.success('Authorization cleared');
       await reload();
       return true;
@@ -531,7 +534,7 @@ export function McpServerPanel() {
     if (toggling[s.id]) return;
     setToggling(prev => ({ ...prev, [s.id]: true }));
     try {
-      await api.mcpServers.update(s.id, { ...s, enabled: !s.enabled });
+      await api.mcpServers.update(s.id, { name: s.name, config: s.config!, enabled: !s.enabled }, s);
       bumpGrace();
       await reload();
     } catch (e) {
@@ -543,16 +546,10 @@ export function McpServerPanel() {
   };
 
   const latest = editing && servers.find(s => s.id === editing.id);
-  // Follow live connection status and list toggles. Keep the draft's revision
-  // on configuration changes so PUT cannot silently restore a revoked tool.
-  const base = editing && latest && latest.name === editing.name && latest.owner_id === editing.owner_id
-    && latest.scope === editing.scope && JSON.stringify(latest.config) === JSON.stringify(editing.config)
-    ? latest : editing;
+  const base = editing && latest ? { ...editing, status: latest.status, has_oauth_token: latest.has_oauth_token, connection: latest.connection } : editing;
   const handleSave = async (data: Partial<McpServer>) => {
-    await save(editing && base ? {
-      ...data, updated_at: base.updated_at,
-      enabled: data.enabled === editing.enabled ? base.enabled : data.enabled,
-    } : data);
+    if (!data.name || !data.config) return;
+    await save({ name: data.name, config: data.config, enabled: data.enabled });
     bumpGrace();
   };
 

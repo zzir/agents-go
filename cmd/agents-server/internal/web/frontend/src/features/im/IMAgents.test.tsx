@@ -1,8 +1,9 @@
+import type { StoreAgentConfig } from '@/lib/api/types';
 // @vitest-environment jsdom
 import { act, type ComponentProps, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiSchemas, IMDefinition } from '@/lib/api';
+import type { IMDefinition } from '@/lib/api';
 import { agentRows } from './imAgent';
 import { IMDefinitionForm } from './IMDefinitionForm';
 import { IMAgents } from './IMAgents';
@@ -50,21 +51,21 @@ vi.mock('@primer/react/experimental', () => ({
 
 const mine: IMDefinition = {
   id: 'mine', name: 'Scout', scope: 'private', owner_id: 'me', description: 'Triage issues',
-  version: 5, response_mode: 'active', agent_config_id: 'shared', created_at: '', updated_at: '',
+  revision: 'd.5', response_mode: 'active', agent_config_id: 'shared', created_at: '', updated_at: '',
 };
 const other: IMDefinition = { ...mine, id: 'other', name: 'Under review', owner_id: 'other' };
 const shared: IMDefinition = { ...other, id: 'global', name: 'Reviewer', scope: 'global' };
-const agents: ApiSchemas['store.AgentConfig'][] = [
-  { id: 'shared', scope: 'global', name: 'Published', memory: { memory_tools: true } },
-  { id: 'local', scope: 'private', owner_id: 'me', name: 'Local', compaction: { compaction_mode: 'reset', compaction_enabled: true } },
-  { id: 'hybrid', scope: 'global', name: 'Hybrid', compaction: { compaction_mode: 'hybrid', compaction_enabled: true } },
-  { id: 'foreign', scope: 'private', owner_id: 'other', name: 'Foreign', memory: { memory_tools: true } },
-  { id: 'unavailable', scope: 'global', name: 'Unavailable', compaction: { compaction_mode: 'reset', compaction_enabled: false } },
+const agents: StoreAgentConfig[] = [
+  { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'shared', scope: 'global', name: 'Published', memory: { memory_tools: true } },
+  { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'local', scope: 'private', owner_id: 'me', name: 'Local', compaction: { compaction_mode: 'reset', compaction_enabled: true } },
+  { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'hybrid', scope: 'global', name: 'Hybrid', compaction: { compaction_mode: 'hybrid', compaction_enabled: true } },
+  { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'foreign', scope: 'private', owner_id: 'other', name: 'Foreign', memory: { memory_tools: true } },
+  { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'unavailable', scope: 'global', name: 'Unavailable', compaction: { compaction_mode: 'reset', compaction_enabled: false } },
 ];
 const host = document.createElement('div');
 let root: ReturnType<typeof createRoot>;
 const changed = vi.fn();
-vi.mock('./IMAccountForm', () => ({ IMAccountForm: ({ source, onClose, agents }: { source?: IMDefinition; onClose: () => void; agents: ApiSchemas['store.AgentConfig'][] }) =>
+vi.mock('./IMAccountForm', () => ({ IMAccountForm: ({ source, onClose, agents }: { source?: IMDefinition; onClose: () => void; agents: StoreAgentConfig[] }) =>
   source ? <button onClick={onClose}>{'Use ' + source.name}</button> :
     <IMDefinitionForm agents={agents} duplicate={false} stale={false} onCancel={onClose} onChanged={vi.fn()} onSaved={onClose} /> }));
 vi.mock('./IMDeliveries', () => ({ IMDeliveries: () => null }));
@@ -203,7 +204,7 @@ describe('IM definitions', () => {
     const published: IMDefinition = { ...mine, scope: 'global' };
     await render([published]);
     await click('Make private');
-    expect(im.scopeDefinition).toHaveBeenCalledWith(mine.id, 'private', mine.version);
+    expect(im.scopeDefinition).toHaveBeenCalledWith(mine.id, 'private', mine.revision);
     await click('Edit');
     expect(button('Local')).toBeUndefined();
     enter('Name', 'Revised');
@@ -215,11 +216,11 @@ describe('IM definitions', () => {
     im.updateDefinition.mockRejectedValueOnce(Object.assign(new Error('Newer version'), { status: 409 }));
     await click('Save changes');
     expect(im.updateDefinition).toHaveBeenCalledWith(mine.id, {
-      name: 'Revised', description: mine.description, response_mode: 'active', agent_config_id: 'shared', version: 5,
-    });
+      name: 'Revised', description: mine.description, response_mode: 'active', agent_config_id: 'shared',
+    }, mine.revision);
     expect(visible().textContent).toContain('Newer version');
     expect(changed).toHaveBeenCalledTimes(2);
-    await render([{ ...published, version: 6 }]);
+    await render([{ ...published, revision: 'd.6' }]);
     expect(input('Name').value).toBe('Revised');
     expect(button('Save changes').disabled).toBe(true);
     expect(visible().textContent).toContain('This agent changed');
@@ -238,12 +239,12 @@ describe('IM definitions', () => {
     await click('Make global');
     expect(im.scopeDefinition).not.toHaveBeenCalled();
     await click('Make global');
-    expect(im.scopeDefinition).toHaveBeenCalledWith(other.id, 'global', other.version);
+    expect(im.scopeDefinition).toHaveBeenCalledWith(other.id, 'global', other.revision);
     confirm.mockResolvedValueOnce(false);
     await click('Delete');
     expect(im.deleteDefinition).not.toHaveBeenCalled();
     await click('Delete');
-    expect(im.deleteDefinition).toHaveBeenCalledWith(other.id, other.version);
+    expect(im.deleteDefinition).toHaveBeenCalledWith(other.id, other.revision);
   });
 
   it('lets admins use accessible definitions and edit global rows with global agents only', async () => {
@@ -277,7 +278,7 @@ describe('IM definitions', () => {
     await click('Hybrid');
     await click('Save changes');
     expect(im.updateDefinition).toHaveBeenCalledWith(mine.id, {
-      name: 'Repaired', description: mine.description, response_mode: 'active', agent_config_id: 'hybrid', version: mine.version,
-    });
+      name: 'Repaired', description: mine.description, response_mode: 'active', agent_config_id: 'hybrid',
+    }, mine.revision);
   });
 });

@@ -240,7 +240,7 @@ func serve(engine *gin.Engine, req *http.Request) *httptest.ResponseRecorder {
 // stays admin-write.
 func TestScopedConfigWrites(t *testing.T) {
 	engine := authzRig(t).engine
-	body := `{"name":"a1","model":"gpt-5.5"}`
+	body := `{"skills":[],"name":"a1","model":"gpt-5.5"}`
 
 	rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/agents", body))
 	if rec.Code != http.StatusCreated {
@@ -253,10 +253,10 @@ func TestScopedConfigWrites(t *testing.T) {
 	}
 
 	// Global is an explicit, admin-only claim.
-	if rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/agents", `{"name":"g1","model":"m","scope":"global"}`)); rec.Code != http.StatusForbidden {
+	if rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/agents", `{"skills":[],"name":"g1","model":"m","scope":"global"}`)); rec.Code != http.StatusForbidden {
 		t.Fatalf("member global create = %d, want 403", rec.Code)
 	}
-	rec = serve(engine, as(adminUser, http.MethodPost, "/api/v1/agents", `{"name":"g1","model":"m","scope":"global"}`))
+	rec = serve(engine, as(adminUser, http.MethodPost, "/api/v1/agents", `{"skills":[],"name":"g1","model":"m","scope":"global"}`))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("admin global create = %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -277,20 +277,20 @@ func TestScopedConfigWrites(t *testing.T) {
 	// Writes: the owner edits their own; a non-owner member never edits a
 	// global row; an admin edits a global row but not a member's private one
 	// (management is delete, scope change and transfer — not authorship).
-	if rec := serve(engine, as(memberUser, http.MethodPut, "/api/v1/agents/"+ac.ID, `{"name":"a1","model":"m2"}`)); rec.Code != http.StatusOK {
+	if rec := serve(engine, withSnapshot(engine, as(memberUser, http.MethodPut, "/api/v1/agents/"+ac.ID, `{"skills":[],"name":"a1","model":"m2"}`))); rec.Code != http.StatusOK {
 		t.Fatalf("owner update = %d (%s)", rec.Code, rec.Body.String())
 	}
-	if rec := serve(engine, as(memberUser, http.MethodPut, "/api/v1/agents/"+global.ID, `{"name":"g1","model":"m2"}`)); rec.Code != http.StatusForbidden {
+	if rec := serve(engine, withSnapshot(engine, as(memberUser, http.MethodPut, "/api/v1/agents/"+global.ID, `{"skills":[],"name":"g1","model":"m2"}`))); rec.Code != http.StatusForbidden {
 		t.Fatalf("non-owner member update global = %d, want 403", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/agents/"+ac.ID, `{"name":"a1","model":"m3"}`)); rec.Code != http.StatusForbidden {
+	if rec := serve(engine, withSnapshot(engine, as(adminUser, http.MethodPut, "/api/v1/agents/"+ac.ID, `{"skills":[],"name":"a1","model":"m3"}`))); rec.Code != http.StatusForbidden {
 		t.Fatalf("admin update member's private = %d, want 403", rec.Code)
 	}
 	// Publishing is the admin's act; the row KEEPS its author (decisions §5.29).
-	if rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"global"}`)); rec.Code != http.StatusForbidden {
+	if rec := serve(engine, withSnapshot(engine, as(memberUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"global"}`))); rec.Code != http.StatusForbidden {
 		t.Fatalf("member promote = %d, want 403", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"global"}`)); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSnapshot(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"global"}`))); rec.Code != http.StatusNoContent {
 		t.Fatalf("admin promote = %d (%s)", rec.Code, rec.Body.String())
 	}
 	if rec := serve(engine, as(otherUser, http.MethodGet, "/api/v1/agents/"+ac.ID, "")); rec.Code != http.StatusOK {
@@ -303,18 +303,18 @@ func TestScopedConfigWrites(t *testing.T) {
 		t.Fatalf("promote lost the author: owner = %q, want %q", promoted.OwnerID, memberUser.ID)
 	}
 	// The author still edits what they published; another member does not.
-	if rec := serve(engine, as(memberUser, http.MethodPut, "/api/v1/agents/"+ac.ID, `{"name":"a1","model":"m4"}`)); rec.Code != http.StatusOK {
+	if rec := serve(engine, withSnapshot(engine, as(memberUser, http.MethodPut, "/api/v1/agents/"+ac.ID, `{"skills":[],"name":"a1","model":"m4"}`))); rec.Code != http.StatusOK {
 		t.Fatalf("author update of their published row = %d (%s)", rec.Code, rec.Body.String())
 	}
-	if rec := serve(engine, as(otherUser, http.MethodPut, "/api/v1/agents/"+ac.ID, `{"name":"a1","model":"m5"}`)); rec.Code != http.StatusForbidden {
+	if rec := serve(engine, withSnapshot(engine, as(otherUser, http.MethodPut, "/api/v1/agents/"+ac.ID, `{"skills":[],"name":"a1","model":"m5"}`))); rec.Code != http.StatusForbidden {
 		t.Fatalf("non-author member update of a global row = %d, want 403", rec.Code)
 	}
 	// Unpublishing is the admin's or the author's, and returns the row to the
 	// author — never to the acting admin.
-	if rec := serve(engine, as(otherUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"private"}`)); rec.Code != http.StatusForbidden {
+	if rec := serve(engine, withSnapshot(engine, as(otherUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"private"}`))); rec.Code != http.StatusForbidden {
 		t.Fatalf("non-author member demote = %d, want 403", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"private"}`)); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSnapshot(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"private"}`))); rec.Code != http.StatusNoContent {
 		t.Fatalf("admin demote = %d (%s)", rec.Code, rec.Body.String())
 	}
 	var demoted store.AgentConfig
@@ -327,11 +327,11 @@ func TestScopedConfigWrites(t *testing.T) {
 		t.Fatalf("demoted row = (%s, %s), want the author's private set", demoted.Scope, demoted.OwnerID)
 	}
 	// The author may unpublish their own row too.
-	if rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"global"}`)); rec.Code != http.StatusForbidden {
+	if rec := serve(engine, withSnapshot(engine, as(memberUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"global"}`))); rec.Code != http.StatusForbidden {
 		t.Fatalf("member re-promote = %d, want 403", rec.Code)
 	}
-	_ = serve(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"global"}`))
-	if rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"private"}`)); rec.Code != http.StatusNoContent {
+	_ = serve(engine, withSnapshot(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"global"}`)))
+	if rec := serve(engine, withSnapshot(engine, as(memberUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"private"}`))); rec.Code != http.StatusNoContent {
 		t.Fatalf("author demote of their own published row = %d (%s)", rec.Code, rec.Body.String())
 	}
 }
@@ -369,7 +369,7 @@ func TestUpdateRefusedAfterATransfer(t *testing.T) {
 	if err := workflows.SetOwner(ctx, wf.ID, otherUser.ID); err != nil {
 		t.Fatal(err)
 	}
-	if rec := serve(engine, as(memberUser, http.MethodPut, "/api/v1/agents/"+ac.ID, `{"name":"movable","model":"m2"}`)); rec.Code != http.StatusNotFound {
+	if rec := serve(engine, withSnapshot(engine, as(memberUser, http.MethodPut, "/api/v1/agents/"+ac.ID, `{"skills":[],"name":"movable","model":"m2"}`))); rec.Code != http.StatusNotFound {
 		t.Fatalf("the former owner's late agent edit = %d, want 404", rec.Code)
 	}
 	body := `{"name":"movable-flow","description":"d","steps":[{"id":"` + wf.Steps[0].ID + `","name":"one","agent_config_id":"` + ac.ID + `","prompt":"p2"}]}`
@@ -443,23 +443,23 @@ func TestScopedConfigOwnerTransfer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/agents", `{"name":"movable","model":"m"}`))
+	rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/agents", `{"skills":[],"name":"movable","model":"m"}`))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d (%s)", rec.Code, rec.Body.String())
 	}
 	var ac store.AgentConfig
 	_ = json.Unmarshal(rec.Body.Bytes(), &ac)
 
-	if rec := serve(engine, as(memberUser, http.MethodPut, "/api/v1/agents/"+ac.ID+"/owner", `{"user_id":"`+otherUser.ID+`"}`)); rec.Code != http.StatusForbidden {
+	if rec := serve(engine, withSnapshot(engine, as(memberUser, http.MethodPut, "/api/v1/agents/"+ac.ID+"/owner", `{"user_id":"`+otherUser.ID+`"}`))); rec.Code != http.StatusForbidden {
 		t.Fatalf("member transfer = %d, want 403", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/agents/"+ac.ID+"/owner", `{"user_id":"nobody"}`)); rec.Code != http.StatusBadRequest {
+	if rec := serve(engine, withSnapshot(engine, as(adminUser, http.MethodPut, "/api/v1/agents/"+ac.ID+"/owner", `{"user_id":"nobody"}`))); rec.Code != http.StatusBadRequest {
 		t.Fatalf("transfer to an unknown account = %d, want 400", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/agents/"+ac.ID+"/owner", `{"user_id":"`+otherUser.ID+`"}`)); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSnapshot(engine, as(adminUser, http.MethodPut, "/api/v1/agents/"+ac.ID+"/owner", `{"user_id":"`+otherUser.ID+`"}`))); rec.Code != http.StatusNoContent {
 		t.Fatalf("admin transfer = %d (%s)", rec.Code, rec.Body.String())
 	}
-	if rec := serve(engine, as(otherUser, http.MethodPut, "/api/v1/agents/"+ac.ID, `{"name":"movable","model":"m2"}`)); rec.Code != http.StatusOK {
+	if rec := serve(engine, withSnapshot(engine, as(otherUser, http.MethodPut, "/api/v1/agents/"+ac.ID, `{"skills":[],"name":"movable","model":"m2"}`))); rec.Code != http.StatusOK {
 		t.Fatalf("the new owner cannot edit their row: %d (%s)", rec.Code, rec.Body.String())
 	}
 	if rec := serve(engine, as(memberUser, http.MethodGet, "/api/v1/agents/"+ac.ID, "")); rec.Code != http.StatusNotFound {
@@ -513,7 +513,7 @@ func TestSessionsArePrivateToTheirOwner(t *testing.T) {
 	if rec := serve(engine, as(otherUser, http.MethodDelete, "/api/v1/sessions/"+sess.ID, "")); rec.Code != http.StatusNotFound {
 		t.Fatalf("other delete = %d, want 404", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodDelete, "/api/v1/sessions/"+sess.ID, "")); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodDelete, "/api/v1/sessions/"+sess.ID, ""))); rec.Code != http.StatusNoContent {
 		t.Fatalf("admin delete = %d, want 204 (%s)", rec.Code, rec.Body.String())
 	}
 }
@@ -549,13 +549,13 @@ func TestSessionReassignIsAdminManagement(t *testing.T) {
 	if rec := serve(engine, as(memberUser, http.MethodPut, "/api/v1/sessions/"+sess.ID+"/owner", body)); rec.Code != http.StatusForbidden {
 		t.Fatalf("member reassign = %d, want 403", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+sess.ID+"/owner", `{"user_id":"nobody"}`)); rec.Code != http.StatusBadRequest {
+	if rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+sess.ID+"/owner", `{"user_id":"nobody"}`))); rec.Code != http.StatusBadRequest {
 		t.Fatalf("reassign to no account = %d, want 400", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+store.NewID()+"/owner", body)); rec.Code != http.StatusNotFound {
+	if rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+store.NewID()+"/owner", body))); rec.Code != http.StatusNotFound {
 		t.Fatalf("reassign a missing session = %d, want 404", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+sess.ID+"/owner", body)); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+sess.ID+"/owner", body))); rec.Code != http.StatusNoContent {
 		t.Fatalf("admin reassign = %d (%s)", rec.Code, rec.Body.String())
 	}
 	if rec := serve(engine, as(otherUser, http.MethodGet, "/api/v1/sessions/"+sess.ID, "")); rec.Code != http.StatusOK {
@@ -595,12 +595,12 @@ func TestSessionReassignRespectsWorkspaceBinding(t *testing.T) {
 	}
 
 	toOther := `{"user_id":"` + otherUser.ID + `"}`
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+unbound.ID+"/owner", toOther)); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+unbound.ID+"/owner", toOther))); rec.Code != http.StatusNoContent {
 		t.Fatalf("reassign unbound = %d (%s)", rec.Code, rec.Body.String())
 	}
 	// Bound: neither the current owner nor the admin owns the workspace.
 	for _, target := range []string{otherUser.ID, adminUser.ID} {
-		rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+bound.ID+"/owner", `{"user_id":"`+target+`"}`))
+		rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+bound.ID+"/owner", `{"user_id":"`+target+`"}`)))
 		if rec.Code != http.StatusConflict {
 			t.Fatalf("reassign bound to non-owner %s = %d, want 409 (%s)", target, rec.Code, rec.Body.String())
 		}
@@ -608,7 +608,7 @@ func TestSessionReassignRespectsWorkspaceBinding(t *testing.T) {
 	if got, _ := sessions.Get(ctx, bound.ID); got.OwnerID != otherUser.ID {
 		t.Fatalf("a refused reassign moved the session to %s", got.OwnerID)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+bound.ID+"/owner", `{"user_id":"`+memberUser.ID+`"}`)); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSessionSnapshot(t, engine, as(adminUser, http.MethodPut, "/api/v1/sessions/"+bound.ID+"/owner", `{"user_id":"`+memberUser.ID+`"}`))); rec.Code != http.StatusNoContent {
 		t.Fatalf("reassign bound to the workspace's owner = %d (%s)", rec.Code, rec.Body.String())
 	}
 	if got, _ := sessions.Get(ctx, bound.ID); got.OwnerID != memberUser.ID {
@@ -659,10 +659,11 @@ func TestSessionReassignRefusesALiveTaskInTheTree(t *testing.T) {
 	}
 	h := NewSessionHandler(testSessionDeps(db, func(d *SessionDeps) { d.Sessions, d.Stopper = sessions, runner }))
 	engine := newTestEngine()
+	engine.GET("/sessions/:id", wrap(h.Get))
 	engine.PUT("/sessions/:id/owner", wrap(h.SetOwner))
 
 	toOther := `{"user_id":"` + otherUser.ID + `"}`
-	if w := doJSON(t, engine, http.MethodPut, "/sessions/"+parent.ID+"/owner", toOther); w.Code != http.StatusConflict {
+	if w := reviewedJSON(t, engine, http.MethodPut, "/sessions/"+parent.ID+"/owner", toOther); w.Code != http.StatusConflict {
 		t.Fatalf("reassign with a task at work = %d, want 409 (%s)", w.Code, w.Body.String())
 	}
 	if got, _ := sessions.Get(ctx, parent.ID); got.OwnerID != memberUser.ID {
@@ -680,7 +681,7 @@ func TestSessionReassignRefusesALiveTaskInTheTree(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if w := doJSON(t, engine, http.MethodPut, "/sessions/"+parent.ID+"/owner", toOther); w.Code != http.StatusNoContent {
+	if w := reviewedJSON(t, engine, http.MethodPut, "/sessions/"+parent.ID+"/owner", toOther); w.Code != http.StatusNoContent {
 		t.Fatalf("reassign at rest = %d, want 204 (%s)", w.Code, w.Body.String())
 	}
 	for _, id := range []string{parent.ID, child.ID} {
@@ -827,8 +828,13 @@ func TestUserManagement(t *testing.T) {
 	if rec := serve(engine, as(adminUser, http.MethodPatch, "/api/v1/auth/users/"+store.LocalUserID, `{"disabled":true}`)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("disabling the local account = %d, want 400", rec.Code)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPatch, "/api/v1/auth/users/"+memberUser.ID, `{"role":"admin"}`)); rec.Code != http.StatusNoContent {
-		t.Fatalf("promote = %d %s", rec.Code, rec.Body.String())
+	patch := func(n int64, body string) int {
+		req := as(adminUser, http.MethodPatch, "/api/v1/auth/users/"+memberUser.ID, body)
+		req.Header.Set("Expected-Revision", store.Revision{ID: memberUser.ID, Counter: n}.String())
+		return serve(engine, req).Code
+	}
+	if got := patch(1, `{"role":"admin"}`); got != http.StatusNoContent {
+		t.Fatalf("promote = %d %s", got, "unexpected status")
 	}
 	if promoted, err := users.ByID(ctx, memberUser.ID); err != nil || promoted.Role != store.RoleAdmin {
 		t.Fatalf("after promote: %+v %v", promoted, err)
@@ -843,14 +849,17 @@ func TestUserManagement(t *testing.T) {
 	if _, _, err := tokens.Authenticate(ctx, pat); err != nil {
 		t.Fatalf("the PAT must authenticate before the account is disabled: %v", err)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPatch, "/api/v1/auth/users/"+memberUser.ID, `{"role":"member","disabled":true}`)); rec.Code != http.StatusNoContent {
-		t.Fatalf("demote+disable = %d %s", rec.Code, rec.Body.String())
+	if got := patch(1, `{"disabled":true}`); got != 409 {
+		t.Fatal(got)
+	}
+	if got := patch(2, `{"role":"member","disabled":true}`); got != http.StatusNoContent {
+		t.Fatalf("demote+disable = %d %s", got, "unexpected status")
 	}
 	if _, _, err := tokens.Authenticate(ctx, pat); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("a disabled account's PAT authenticated: %v", err)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPatch, "/api/v1/auth/users/"+memberUser.ID, `{"disabled":false}`)); rec.Code != http.StatusNoContent {
-		t.Fatalf("re-enable = %d %s", rec.Code, rec.Body.String())
+	if got := patch(3, `{"disabled":false}`); got != http.StatusNoContent {
+		t.Fatalf("re-enable = %d %s", got, "unexpected status")
 	}
 	if err := users.Patch(ctx, adminUser.ID, store.UserPatch{Disabled: new(true)}); !errors.Is(err, store.ErrLastAdmin) {
 		t.Fatalf("disabling the last admin = %v, want ErrLastAdmin", err)
@@ -875,14 +884,14 @@ func TestUserManagement(t *testing.T) {
 func TestSetScopeSameScopeRefused(t *testing.T) {
 	engine := authzRig(t).engine
 
-	rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/agents", `{"name":"own-ag","model":"m"}`))
+	rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/agents", `{"skills":[],"name":"own-ag","model":"m"}`))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("member create = %d (%s)", rec.Code, rec.Body.String())
 	}
 	var ac store.AgentConfig
 	_ = json.Unmarshal(rec.Body.Bytes(), &ac)
 
-	if rec := serve(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"private"}`)); rec.Code != http.StatusConflict {
+	if rec := serve(engine, withSnapshot(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"private"}`))); rec.Code != http.StatusConflict {
 		t.Fatalf("private->private = %d, want 409", rec.Code)
 	}
 	// The row is still the member's, not the admin's.
@@ -890,10 +899,10 @@ func TestSetScopeSameScopeRefused(t *testing.T) {
 		t.Fatalf("owner lost the row after a refused re-home: %d", rec.Code)
 	}
 
-	if rec := serve(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"global"}`)); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSnapshot(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"global"}`))); rec.Code != http.StatusNoContent {
 		t.Fatalf("promote = %d (%s)", rec.Code, rec.Body.String())
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"global"}`)); rec.Code != http.StatusConflict {
+	if rec := serve(engine, withSnapshot(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+ac.ID+"/scope", `{"scope":"global"}`))); rec.Code != http.StatusConflict {
 		t.Fatalf("global->global = %d, want 409", rec.Code)
 	}
 }

@@ -39,7 +39,7 @@ import './hub.css';
 // RunDialog asks for the brief and the session to report back to (the one the
 // person came from by default) and starts the workflow, as the agent's tool does.
 // A session with no workspace bound is offered one: without it, no file or command tools.
-export function RunDialog({ workflow, sessionId, onClose }: { workflow: Pick<Workflow, 'id' | 'name'>; sessionId: string | null; onClose: () => void }) {
+export function RunDialog({ workflow, sessionId, onClose }: { workflow: Pick<Workflow, 'id' | 'name' | 'revision'>; sessionId: string | null; onClose: () => void }) {
   const { me } = useMe();
   const { registry, guardedClose } = useUnsavedRegistry('dialog');
   const pickerRef = useRef<HTMLButtonElement>(null);
@@ -49,16 +49,16 @@ export function RunDialog({ workflow, sessionId, onClose }: { workflow: Pick<Wor
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const { data: targetSession } = useApi<{ workspace_id?: string } | null>(
-    () => (target && target !== NEW_SESSION ? api.sessions.get(target) as Promise<{ workspace_id?: string }> : Promise.resolve(null)), [target]);
+    () => (target && target !== NEW_SESSION ? api.sessions.get(target) : Promise.resolve(null)), [target]);
   const { data: sandboxDefs } = useSandboxes();
   const { data: workspaces } = useWorkspaces();
   const [workspaceId, setWorkspaceId] = useState('');
   const unbound = target === NEW_SESSION || (!!target && !!targetSession && !targetSession.workspace_id);
   const workspace = (workspaces || []).find(p => p.id === workspaceId);
-  // "New session" is made here, on Run, default-named (the start names it after
-  // the workflow and brief); a refused start takes it back (invariant 69).
+  const starting = useRef(false);
   const run = async () => {
-    if (busy || !target) return;
+    if (starting.current || !target) return;
+    starting.current = true;
     setBusy(true);
     try {
       await withPickedSession(target, () => api.sessions.create(), sessionId => {
@@ -66,7 +66,7 @@ export function RunDialog({ workflow, sessionId, onClose }: { workflow: Pick<Wor
         if (unbound && workspace) {
           body.workspace_id = workspace.id;
         }
-        return api.workflows.run(workflow.id, body);
+        return api.workflows.run(workflow.id, body, workflow);
       });
       if (me?.id) remember(me.id, 'workflow', workflow.id);
       toast.success(`Started "${workflow.name}" in the background — the result comes back to the session`);
@@ -74,6 +74,7 @@ export function RunDialog({ workflow, sessionId, onClose }: { workflow: Pick<Wor
     } catch (e) {
       toast.error((e as Error).message || 'Could not start the workflow');
     } finally {
+      starting.current = false;
       setBusy(false);
     }
   };

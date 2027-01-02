@@ -32,11 +32,11 @@ func newOAuthTestStore(t *testing.T, payload *tokenPayload) (*store.McpServerSto
 		if err != nil {
 			t.Fatalf("marshal payload: %v", err)
 		}
-		if err := s.SaveOAuthToken(context.Background(), cfg.ID, string(b)); err != nil {
+		if err := s.SaveCurrentGrant(context.Background(), cfg.ID, cfg.EditVersion, string(b), false); err != nil {
 			t.Fatalf("seed token: %v", err)
 		}
 	}
-	return s, grantTarget{id: cfg.ID, updatedAt: cfg.UpdatedAt}
+	return s, grantTarget{id: cfg.ID, version: cfg.EditVersion}
 }
 
 // savedPayload reads back the persisted grant for id.

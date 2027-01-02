@@ -42,7 +42,7 @@ func (o *ManagementOperation) Audit(ctx context.Context, tx bun.Tx) error {
 
 // Decide claims the matching pause and records its decision atomically.
 func (s *PendingApprovalStore) Decide(ctx context.Context, p *PendingApproval, op *ManagementOperation) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := claimPending(ctx, tx, p); err != nil {
 			return err
 		}
@@ -71,7 +71,7 @@ func (s *PendingApprovalStore) Discard(ctx context.Context, p *PendingApproval, 
 	if len(ops) == 0 {
 		return s.Claim(ctx, p)
 	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := claimPending(ctx, tx, p); err != nil {
 			return err
 		}

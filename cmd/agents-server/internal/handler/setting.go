@@ -25,15 +25,16 @@ func NewSettingHandler(s *store.Stores) *SettingHandler {
 // SettingView is a stored setting as the API returns it: the value (masked for
 // secrets) and whether the registry still names the key.
 type SettingView struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	Revision string `json:"revision"`
+	Key      string `json:"key"`
+	Value    string `json:"value"`
 	// Unknown marks a row the registry does not define (a removed feature's).
 	// Reads list it so it can be seen and deleted; writes refuse it.
 	Unknown bool `json:"unknown,omitempty"`
 }
 
 func settingViewOf(st store.Setting) SettingView {
-	v := SettingView{Key: st.Key, Value: st.Value}
+	v := SettingView{Revision: st.Revision, Key: st.Key, Value: st.Value}
 	if _, known := settings.Lookup(st.Key); !known {
 		// Whether an unknown row was a secret is unknowable: mask it.
 		v.Unknown = true
@@ -65,6 +66,7 @@ func storageReadable(c *gin.Context, key string) bool {
 //	@Success		200	{array}		SettingView
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				listSettings
 //	@Router			/settings [get]
 func (h *SettingHandler) List(c *gin.Context) error {
 	stored, err := h.store.List(c.Request.Context())
@@ -94,8 +96,12 @@ func (h *SettingHandler) List(c *gin.Context) error {
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				getSetting
 //	@Router			/settings/{key} [get]
 func (h *SettingHandler) Get(c *gin.Context) error {
+	if store.PrivateSettingKey(c.Param("key")) {
+		return errNotFound
+	}
 	if !storageReadable(c, c.Param("key")) {
 		return requireAdmin(c)
 	}
@@ -109,6 +115,34 @@ func (h *SettingHandler) Get(c *gin.Context) error {
 
 type setSettingReq struct {
 	Value string `json:"value"`
+}
+
+type createSettingReq struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// Create persists an unset registry key.
+//
+//	@Summary	Create setting
+//	@Tags		settings
+//	@Accept		json
+//	@Produce	json
+//	@Param		setting	body		createSettingReq	true	"New key and string value"
+//	@Success	201		{object}	SettingView
+//	@Failure	409		{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@ID			createSetting
+//	@Router		/settings [post]
+func (h *SettingHandler) Create(c *gin.Context) error {
+	if err := rejectCreateReview(c); err != nil {
+		return err
+	}
+	var req createSettingReq
+	if err := decodeObject(c, &req, "key", "value"); err != nil {
+		return badRequest(err.Error())
+	}
+	return h.write(c, req.Key, setSettingReq{Value: req.Value}, true)
 }
 
 // Set writes the value for the key path parameter and responds with the stored
@@ -125,14 +159,28 @@ type setSettingReq struct {
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				replaceSetting
 //	@Router			/settings/{key} [put]
 func (h *SettingHandler) Set(c *gin.Context) error {
 	var req setSettingReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, "value"); err != nil {
 		return badRequest(err.Error())
 	}
+	return h.write(c, c.Param("key"), req, false)
+}
+func (h *SettingHandler) write(c *gin.Context, key string, req setSettingReq, create bool) error {
+	if _, ok := settings.Lookup(key); !ok {
+		return badRequest("unknown setting")
+	}
+	if !create && !settings.IsS3Key(key) {
+		if err := h.review(c, key); err != nil {
+			return err
+		}
+	}
 	ctx := c.Request.Context()
-	key := c.Param("key")
 	// The attachment-storage section saves as ONE group — workbench invariant 58.
 	if settings.IsS3Key(key) {
 		return badRequest("attachment-storage keys are saved together — use the Attachment storage form (PUT /attachments/storage)")
@@ -144,8 +192,17 @@ func (h *SettingHandler) Set(c *gin.Context) error {
 	}
 	// A client echoing the mask keeps the stored secret, resolved inside the
 	// transaction; validated AFTER the mask resolves.
-	err := h.store.Modify(ctx, key, func(prev string, found bool) (string, error) {
+	saved, err := h.store.Save(ctx, key, func(prev string, found bool) (string, error) {
+		if create && found {
+			return "", conflict("setting already exists")
+		}
+		if !create && !found {
+			return "", errNotFound
+		}
 		if settings.IsSecret(key) && req.Value == SecretMask {
+			if !found {
+				return "", badRequest("a new setting requires a value")
+			}
 			req.Value = ""
 			if found {
 				req.Value = prev
@@ -159,7 +216,12 @@ func (h *SettingHandler) Set(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	c.JSON(http.StatusOK, settingViewOf(store.Setting{Key: key, Value: req.Value}))
+	if create {
+		server.SetAuditResource(c, key)
+		c.JSON(http.StatusCreated, settingViewOf(*saved))
+	} else {
+		c.JSON(http.StatusOK, settingViewOf(*saved))
+	}
 	return nil
 }
 
@@ -173,11 +235,18 @@ func (h *SettingHandler) Set(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			deleteSetting
 //	@Router		/settings/{key} [delete]
 func (h *SettingHandler) Delete(c *gin.Context) error {
 	key := c.Param("key")
 	if settings.IsS3Key(key) {
 		return badRequest("attachment-storage keys are cleared together — use the Attachment storage form's Clear")
+	}
+	if err := h.review(c, key); err != nil {
+		return err
 	}
 	if err := h.store.Delete(c.Request.Context(), key); err != nil {
 		return err
@@ -194,8 +263,20 @@ func (h *SettingHandler) Delete(c *gin.Context) error {
 //	@Produce	json
 //	@Success	200	{array}	settings.Def
 //	@Security	BearerAuth
+//	@ID			listSettingDefs
 //	@Router		/setting-defs [get]
 func SettingDefList(c *gin.Context) error {
 	c.JSON(http.StatusOK, settings.Defs())
 	return nil
+}
+
+func (h *SettingHandler) review(c *gin.Context, key string) error {
+	if store.PrivateSettingKey(key) {
+		return errNotFound
+	}
+	st, err := h.store.Get(c.Request.Context(), key)
+	if err != nil {
+		return err
+	}
+	return requireReview(c, st.Instance, st.EditVersion, "")
 }

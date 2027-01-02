@@ -46,12 +46,23 @@ func wellFormedID(c *gin.Context) error {
 	return nil
 }
 
+// Bind only identities authenticated with a database-backed credential.
+func bindWriter(c *gin.Context) error {
+	if u, ok := server.CurrentUser(c); ok && (u.Credential == store.TokenKindSession || u.Credential == store.TokenKindPAT) {
+		ctx := store.WithWriter(c.Request.Context(), store.Writer{
+			UserID: u.ID, Role: u.Role, AccountVersion: u.AccountVersion, TokenID: u.TokenID,
+		})
+		c.Request = c.Request.WithContext(ctx)
+	}
+	return nil
+}
+
 // Hook is the webhook endpoint, mounted outside the authenticated API.
 func (h Handlers) Hook() gin.HandlerFunc { return wrap(h.Triggers.Hook) }
 
 // Register mounts every REST endpoint under api.
 func (h Handlers) Register(api *gin.RouterGroup) {
-	api.Use(wrap(wellFormedID))
+	api.Use(wrap(wellFormedID), wrap(bindWriter))
 	{
 		auth := api.Group("/auth")
 		// The guess budget on the credential-guess routes; the flow steps get
@@ -121,10 +132,10 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		owned.GET("/context", wrap(h.Sessions.Context))
 		owned.POST("/compact", wrap(h.Sessions.Compact))
 		owned.GET("/memory-proposal", wrap(h.Sessions.Notes))
-		owned.POST("/memory-proposal", wrap(h.Sessions.Notes))
+		owned.POST("/memory-proposal", wrap(h.Sessions.GenerateNotes))
 		owned.POST("/memory-proposal/:proposal/decision", wrap(h.Sessions.DecideNotes))
 		owned.GET("/summary", wrap(h.Sessions.Summary))
-		owned.POST("/summary", wrap(h.Sessions.Summary))
+		owned.POST("/summary", wrap(h.Sessions.RefreshSummary))
 		owned.POST("/fork", wrap(h.Sessions.Fork))
 		owned.POST("/branch", wrap(h.Sessions.Branch))
 		owned.GET("/traces", wrap(h.Traces.ListBySession))
@@ -207,6 +218,7 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		settings := api.Group("/settings")
 		settings.GET("", wrap(h.Settings.List))
 		settings.GET("/:key", wrap(h.Settings.Get))
+		settings.POST("", admin, wrap(h.Settings.Create))
 		settings.PUT("/:key", admin, wrap(h.Settings.Set))
 		settings.DELETE("/:key", admin, wrap(h.Settings.Delete))
 	}
@@ -309,6 +321,7 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		atts.POST("", wrap(h.Files.Upload))
 		// The storage section saves, tests and clears as one group (invariant
 		// 58). Static routes registered before the :id param so gin matches them first.
+		atts.GET("/storage", wrap(requireAdmin), wrap(h.Files.Storage))
 		atts.PUT("/storage", wrap(requireAdmin), wrap(h.Files.SaveStorage))
 		atts.POST("/storage/test", wrap(requireAdmin), wrap(h.Files.TestStorage))
 		atts.DELETE("/:id", wrap(h.Files.Delete))

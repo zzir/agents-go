@@ -129,6 +129,11 @@ inspect the schedule or webhook, the next scheduled time when available
 and the last attempt before using **Run now**. Check **Runs** for the
 workflow's outcome. You can also create a trigger over the API.
 
+After a session transfer, review its disabled triggers in the new owner's
+account. Choose an accessible workflow or agent. Rotate each webhook secret,
+replace it at the sender and then enable the trigger. Queued payloads from
+the previous owner are discarded.
+
 ```bash
 curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"kind":"cron","schedule":"0 9 * * 1-5","target":"workflow","workflow_id":"<id>",

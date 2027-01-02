@@ -223,7 +223,28 @@ Tables are created automatically on startup:
 
 ## Upgrades and rollback
 
-Back up the database before upgrading. Startup checks the schema and
+The reviewed-write schema changes the workbench tables. Back up the prior
+database and its credential key. Stage the server and embedded UI together
+on a **fresh** database. An incompatible schema fails startup. Keep the
+old database intact and stop its writers before switching traffic. To
+roll back, stop the new instance and restore the previous binary, database
+and key together. Writes made after cutover require separate reconciliation.
+
+This release breaks the REST contract. Update external clients from the
+[served schema](../reference/protocol.md#openapi) and refresh browser tabs
+at cutover. Mixing earlier clients and the new server is unsupported.
+Old timestamps, numeric edit versions in JSON or query strings and echoed
+read-only fields cannot authorize a write. See
+[reviewed configuration writes](../reference/protocol.md#reviewed-configuration-writes)
+and [private Slack connections](../reference/protocol.md#private-slack-connections).
+
+Validate the new instance before admitting traffic. Sign in as a member
+and an admin, read a private record and submit two saves from the same
+revision. Expect one success and one `409`. Check installation ownership,
+masked credentials and runtime status. Recover an uncertain command by
+checking its receipt or execution history before deciding to run again.
+
+For compatible databases, startup checks the schema and
 leaves agent settings unchanged. Before starting, replace wildcard approvals
 with `approval_mode: "always"`, store guardrail names as a JSON array and
 supply each [fallback](../reference/protocol.md#agents--apiv1agents)

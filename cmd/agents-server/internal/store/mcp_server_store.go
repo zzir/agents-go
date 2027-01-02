@@ -128,36 +128,45 @@ func (s *McpServerStore) Update(ctx context.Context, id string, m *McpServerConf
 	})
 }
 
-// SaveOAuthToken persists the serialized OAuth token for the given server,
-// updating only the oauth_token column.
-func (s *McpServerStore) SaveOAuthToken(ctx context.Context, id, tokenJSON string) error {
-	// A token written for a deleted server is ErrNotFound (updateColumn).
-	return updateColumn(ctx, s.db, (*McpServerConfig)(nil), "mcp server oauth token", id, "oauth_token", sealSecret(labelMcpOAuthToken, tokenJSON))
-}
-
 // SaveCurrentGrant rejects a late callback or refresh after a config edit,
 // sign-out, scope change or ownership transfer. A refresh itself never
-// advances updated_at: the live configuration is still the same.
-func (s *McpServerStore) SaveCurrentGrant(ctx context.Context, id string, version time.Time, tokenJSON string) error {
-	res, err := s.db.NewUpdate().Model((*McpServerConfig)(nil)).
-		Set("oauth_token = ?", sealSecret(labelMcpOAuthToken, tokenJSON)).
-		Where("id = ? AND updated_at = ?", id, version).Exec(ctx)
-	if err != nil {
-		return err
+// advances the edit counter: the live configuration is still the same.
+func (s *McpServerStore) SaveCurrentGrant(ctx context.Context, id string, version int64, tokenJSON string, login bool) error {
+	save := func(db bun.IDB) error {
+		q := db.NewUpdate().Model((*McpServerConfig)(nil)).Set("oauth_token = ?", sealSecret(labelMcpOAuthToken, tokenJSON)).Where("id=? AND edit_version=?", id, version)
+		if login {
+			q = q.Set("edit_version=edit_version+1")
+		}
+		res, err := q.Exec(ctx)
+		if err != nil {
+			return err
+		}
+		if err := requireRows(res); err != nil {
+			return ErrRevisionConflict
+		}
+		return nil
 	}
-	if err := requireRows(res); err != nil {
-		return ErrRevisionConflict
+	// Refresh belongs to the saved grant and can outlive the browser session.
+	if !login {
+		return save(s.db)
 	}
-	return nil
+	return writeTx(ctx, s.db, func(_ context.Context, tx bun.Tx) error { return save(tx) })
 }
 
 // ClearOAuthToken also invalidates any outstanding refresh.
 func (s *McpServerStore) ClearOAuthToken(ctx context.Context, id string) error {
-	res, err := s.db.NewUpdate().Model((*McpServerConfig)(nil)).
-		Set("oauth_token = NULL").Set("updated_at = ?", time.Now().UTC()).
-		Where("id = ?", id).Exec(ctx)
-	if err != nil {
-		return err
-	}
-	return requireRows(res)
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		var current McpServerConfig
+		if err := lockRow(ctx, tx, &current, "id=?", id); err != nil {
+			return err
+		}
+		if err := checkEdited(ctx, id, &current); err != nil {
+			return err
+		}
+		res, err := tx.NewUpdate().Model((*McpServerConfig)(nil)).Set("oauth_token=NULL").Set("edit_version=edit_version+1").Set("updated_at=?", time.Now().UTC()).Where("id=?", id).Exec(ctx)
+		if err != nil {
+			return err
+		}
+		return requireRows(res)
+	})
 }

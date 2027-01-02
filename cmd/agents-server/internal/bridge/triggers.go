@@ -358,6 +358,9 @@ func (s *TriggerScheduler) Fire(ctx context.Context, triggerID, payload string) 
 	if err != nil {
 		return nil, err
 	}
+	if err := t.CheckReviewed(ctx); err != nil {
+		return nil, err
+	}
 	fired, err := s.start(ctx, t, briefWith(t, FireManual, payload))
 	s.record(ctx, t, fired, err, false)
 	return fired, err
@@ -533,6 +536,7 @@ func briefWith(t *store.Trigger, source string, payloads ...string) string {
 
 // start launches what the trigger names: its workflow, or a turn of its agent.
 func (s *TriggerScheduler) start(ctx context.Context, t *store.Trigger, input string) (*Fired, error) {
+	ctx = store.WithTriggerStart(ctx, t)
 	if t.Target == store.TriggerTargetAgent {
 		return s.fireAgentTurn(ctx, t, input)
 	}
@@ -542,6 +546,9 @@ func (s *TriggerScheduler) start(ctx context.Context, t *store.Trigger, input st
 // record writes what a start did on the trigger; one nobody requested is
 // audited too, attributed to the session's owner.
 func (s *TriggerScheduler) record(ctx context.Context, t *store.Trigger, fired *Fired, ferr error, unattended bool) {
+	if errors.Is(ferr, store.ErrRevisionConflict) || errors.Is(ferr, store.ErrWriterRevoked) {
+		return
+	}
 	startedID, msg := "", ""
 	switch {
 	case ferr != nil:
@@ -551,7 +558,7 @@ func (s *TriggerScheduler) record(ctx context.Context, t *store.Trigger, fired *
 	default:
 		startedID = fired.RunID
 	}
-	if rerr := s.store.RecordFire(context.WithoutCancel(ctx), t.ID, startedID, msg); rerr != nil {
+	if rerr := s.store.RecordFire(context.WithoutCancel(ctx), t, startedID, msg); rerr != nil {
 		logging.Ctx(ctx).Warn("recording a trigger fire", "error", rerr, "trigger_id", t.ID)
 	}
 	if ferr == nil && unattended {
@@ -598,15 +605,15 @@ func (s *TriggerScheduler) fireAgentTurn(ctx context.Context, t *store.Trigger, 
 		}
 		return nil, fmt.Errorf("agent: %w", err)
 	}
+	if !store.Visible(agent.Scope, agent.OwnerID, sess.OwnerID, false) {
+		return nil, ErrTriggerTarget
+	}
 	runID := store.NewID()
 	// Both run once the run holds the session, so a pause that landed first
 	// refuses the turn (invariant 19) and leaves no note. Detached context.
 	noteCtx := context.WithoutCancel(ctx)
 	note := func() {
-		entries, rerr := s.runner.Deps.Sessions.OpenEntries(noteCtx, t.SessionID)
-		if rerr != nil {
-			return
-		}
+		entries := store.NewEntryStoreFor(s.runner.db, sess.Ref())
 		tf := store.TriggerFired{RunID: runID, AgentConfigID: agent.ID, AgentName: agent.Name, Brief: input, Origin: store.OriginOf(t)}
 		if aerr := entries.AppendTriggerFired(noteCtx, tf); aerr != nil {
 			logging.Ctx(noteCtx).Warn("recording the trigger-fired note", "error", aerr, "trigger_id", t.ID)
@@ -616,12 +623,15 @@ func (s *TriggerScheduler) fireAgentTurn(ctx context.Context, t *store.Trigger, 
 		if err := s.runner.requireUnpaused(noteCtx, t.SessionID); err != nil {
 			return err
 		}
+		if err := s.runner.Deps.Sessions.CheckTriggerTurn(noteCtx, sess, agent); err != nil {
+			return err
+		}
 		note()
 		return nil
 	}
 	// No person asked for this turn, so it runs on nobody's standing trust —
 	// invariant 84.
-	in := RunInput{Text: input, WithholdTrust: true}
+	in := RunInput{Admission: sess, Text: input, WithholdTrust: true}
 	if _, err := s.runner.startRunReserved(runID, t.SessionID, agent.ID, "", in, "", nil, reserved); err != nil {
 		return nil, err
 	}

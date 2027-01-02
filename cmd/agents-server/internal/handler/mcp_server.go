@@ -154,6 +154,7 @@ func (h *McpServerHandler) status(cfg *store.McpServerConfig, connected bool) st
 //	@Success	200	{array}		mcpServerListItem
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listMcpServers
 //	@Router		/mcp-servers [get]
 func (h *McpServerHandler) List(c *gin.Context) error {
 	configs, err := listVisible(c, h.store.CrudStore)
@@ -168,17 +169,17 @@ func (h *McpServerHandler) List(c *gin.Context) error {
 	return nil
 }
 
-// mcpServerReq is the request body for both Create and Update.
-type mcpServerReq struct {
+// McpServerInput holds the editable fields of an MCP server.
+type McpServerInput struct {
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
 	// Config is the connection settings object (store.HTTPMcpConfig).
 	// Hosted Slack MCP requires OAuth or static headers with Authorization.
 	Config store.McpConfigJSON `json:"config"`
-	// Scope defaults to private. Admins can create global servers except for Slack's hosted MCP server.
+}
+type mcpServerReq struct {
+	McpServerInput
 	Scope string `json:"scope,omitempty"`
-	// UpdatedAt on replace guards against overwriting a newer configuration.
-	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 
 func (r *mcpServerReq) toModel() *store.McpServerConfig {
@@ -260,10 +261,14 @@ func (r *mcpServerReq) validate() error {
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//	@ID				createMcpServer
 //	@Router			/mcp-servers [post]
 func (h *McpServerHandler) Create(c *gin.Context) error {
+	if err := rejectCreateReview(c); err != nil {
+		return err
+	}
 	var req mcpServerReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, "name", "config"); err != nil {
 		return badRequest(err.Error())
 	}
 	if err := req.validate(); err != nil {
@@ -298,6 +303,7 @@ func (h *McpServerHandler) Create(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			getMcpServer
 //	@Router		/mcp-servers/{id} [get]
 func (h *McpServerHandler) Get(c *gin.Context) error {
 	cfg, err := gatedRow(c, h.store.CrudStore, mcpScope, visibleRow)
@@ -315,41 +321,45 @@ func mcpScope(m *store.McpServerConfig) (string, string) { return m.Scope, m.Own
 // parameter and responds with the updated item.
 //
 //	@Summary		Update MCP server
-//	@Description	Full replace. Supply the last updated_at to reject stale edits. Changing enabled disconnects or reconnects the server. Masked secrets keep their stored values.
+//	@Description	Full replace. Send the original Expected-Revision. Changing enabled disconnects or reconnects the server. Masked secrets keep their stored values.
 //	@Tags			mcp-servers
 //	@Accept			json
 //	@Produce		json
 //	@Param			id		path		string			true	"MCP server ID"
-//	@Param			server	body		mcpServerReq	true	"MCP server configuration"
+//	@Param			server	body		McpServerInput	true	"MCP server configuration"
 //	@Success		200		{object}	mcpServerListItem
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		404		{object}	ErrorResponse
 //	@Failure		409		{object}	ErrorResponse	"configuration changed or duplicate name"
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				replaceMcpServer
 //	@Router			/mcp-servers/{id} [put]
 func (h *McpServerHandler) Update(c *gin.Context) error {
 	var req mcpServerReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req.McpServerInput, "name", "config"); err != nil {
 		return badRequest(err.Error())
 	}
 	if err := req.validate(); err != nil {
 		return err
 	}
-	ctx := c.Request.Context()
 	id := c.Param("id")
 	cur, err := gatedRow(c, h.store.CrudStore, mcpScope, editableRow)
 	if err != nil {
 		return err
 	}
+	if err := reviewScoped(c, cur, false); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
 	cfg := req.toModel()
 	// Masked header values / oauth_client_secret resolve against the stored
 	// row inside the transaction; scope and owner never move on an update.
 	err = h.store.Update(ctx, id, cfg, ownershipGuard(cur.Scope, cur.OwnerID, mcpScope,
 		func(prev *store.McpServerConfig) error {
-			if req.UpdatedAt != nil && !req.UpdatedAt.Truncate(time.Microsecond).Equal(prev.UpdatedAt.Truncate(time.Microsecond)) {
-				return store.ErrRevisionConflict
-			}
 			cfg.Scope, cfg.OwnerID = prev.Scope, prev.OwnerID
 			if maskAcrossDestination(cfg.Config, prev.Config, "endpoint") {
 				return badRequest("endpoint changed: the stored secrets belong to the previous endpoint — replace them or clear them")
@@ -369,14 +379,8 @@ func (h *McpServerHandler) Update(c *gin.Context) error {
 	if err != nil {
 		return err // duplicate name -> 409, not-found -> 404
 	}
-	updated, err := h.store.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	// Reconcile the live connection with the persisted config; the response
-	// usually reads "connecting".
-	h.manager.Reconcile(updated, h.oauth)
-	c.JSON(http.StatusOK, h.listItem(updated))
+	h.manager.Reconcile(cfg, h.oauth)
+	c.JSON(http.StatusOK, h.listItem(cfg))
 	return nil
 }
 
@@ -400,6 +404,10 @@ func oauthIdentityChanged(next, prev json.RawMessage) bool {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			deleteMcpServer
 //	@Router		/mcp-servers/{id} [delete]
 func (h *McpServerHandler) Delete(c *gin.Context) error {
 	// Row first, then disconnect: a failed delete must not strand a persisted
@@ -424,6 +432,10 @@ func (h *McpServerHandler) Delete(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target scope"
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			setMcpServerScope
 //	@Router		/mcp-servers/{id}/scope [post]
 func (h *McpServerHandler) SetScope(c *gin.Context) error {
 	return setScope(c, h.store.CrudStore, "MCP server", mcpScope, nil, func(ctx context.Context, id, scope, owner string) error {
@@ -445,9 +457,21 @@ func (h *McpServerHandler) SetScope(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"malformed body, or no such user"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target owner's namespace"
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			setMcpServerOwner
 //	@Router		/mcp-servers/{id}/owner [put]
 func (h *McpServerHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, owner string) error {
+		row, err := h.store.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := reviewScoped(c, row, false); err != nil {
+			return err
+		}
+		ctx = c.Request.Context()
 		if err := h.store.SetOwner(ctx, id, owner); err != nil {
 			return err
 		}
@@ -487,10 +511,17 @@ type mcpConnectResp struct {
 //	@Failure		409	{object}	ErrorResponse	"server is disabled"
 //	@Failure		502	{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID				connectMcpServer
 //	@Router			/mcp-servers/{id}/connect [post]
 func (h *McpServerHandler) Connect(c *gin.Context) error {
 	cfg, err := gatedRow(c, h.store.CrudStore, mcpScope, editableRow)
 	if err != nil {
+		return err
+	}
+	if err := reviewScoped(c, cfg, false); err != nil {
 		return err
 	}
 	if err := cfg.CheckScope(); err != nil {
@@ -553,18 +584,24 @@ func (h *McpServerHandler) externalOrigin(r *http.Request) string {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
+//	@ID			clearMcpOAuth
 //	@Router		/mcp-servers/{id}/oauth-token [delete]
 func (h *McpServerHandler) ClearOAuth(c *gin.Context) error {
 	id := c.Param("id")
-	if _, err := gatedRow(c, h.store.CrudStore, mcpScope, editableRow); err != nil {
+	cfg, err := gatedRow(c, h.store.CrudStore, mcpScope, editableRow)
+	if err != nil {
 		return err
 	}
-	if err := h.manager.Disconnect(id); err != nil {
+	if err := reviewScoped(c, cfg, false); err != nil {
 		return err
 	}
 	if err := h.store.ClearOAuthToken(c.Request.Context(), id); err != nil {
 		return err
 	}
+	_ = h.manager.Disconnect(id)
 	c.Status(http.StatusNoContent)
 	return nil
 }
@@ -576,12 +613,13 @@ func (h *McpServerHandler) ClearOAuth(c *gin.Context) error {
 //	@Description	Browser-facing redirect target of the OAuth flow (no auth token required). Renders an HTML result page, not JSON.
 //	@Tags			mcp-servers
 //	@Produce		html
-//	@Param			state	query		string	true	"OAuth state"
-//	@Param			code	query		string	true	"Authorization code"
+//	@Param			state	query		string	false	"OAuth state"
+//	@Param			code	query		string	false	"Authorization code"
 //	@Param			iss		query		string	false	"RFC 9207 issuer identifier"
 //	@Param			error	query		string	false	"Provider error, e.g. access_denied"
 //	@Success		200		{string}	string	"HTML result page"
 //	@Failure		400		{string}	string	"missing state or code parameter"
+//	@ID				completeMcpOAuth
 //	@Router			/mcp-servers/oauth/callback [get]
 func (h *McpServerHandler) OAuthCallback(c *gin.Context) error {
 	// The request logger redacts the query, so the outcome is logged here.
@@ -666,6 +704,7 @@ type mcpToolInfo struct {
 //	@Failure	409	{object}	ErrorResponse	"server not connected"
 //	@Failure	502	{object}	ErrorResponse
 //	@Security	BearerAuth
+//	@ID			listMcpTools
 //	@Router		/mcp-servers/{id}/tools [get]
 func (h *McpServerHandler) Tools(c *gin.Context) error {
 	id := c.Param("id")

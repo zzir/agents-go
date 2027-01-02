@@ -208,7 +208,7 @@ func (s *IMStore) decideMemory(ctx context.Context, owner, id string, approve bo
 		if target != "" {
 			return ErrIMAccess
 		}
-		return s.db.RunInTx(ctx, nil, claim)
+		return writeTx(ctx, s.db, claim)
 	}
 	sc, c, err := p.Preview.SelectIMMemory(p.AccountID, p.PlaceID, p.Scope, p.Change, target)
 	if err != nil {

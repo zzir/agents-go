@@ -1,169 +1,66 @@
-import type { components } from '@/lib/apiTypes.gen';
-import type { InjectQueue } from '@/lib/protocol';
+import type { HandlerImPolicyInput, HandlerImScheduleInput, HandlerNewImConnection, HandlerImConnectionInput, HandlerMcpServerInput, HandlerProviderInput, HandlerSandboxReq, HandlerStorageReq, HandlerStorageWrite, HandlerWorkspaceReq, HandlerAgentInput, HandlerGuardrailInput, HandlerSkillReq, StoreSkillReview, HandlerRunWorkflowReq, HandlerTriggerReq, HandlerWorkflowInput } from '@/generated/api/types.gen';
+import type { WorkflowFormData } from '@/features/workflows/WorkflowForm';
+import { generateStream } from './api/playground';
+import * as sdk from '@/generated/api/sdk.gen';
+import { call, cascade, reviewed, type Review, identity, rawFetch, setToken, clearToken } from './api/transport';
+export { TOKEN_KEY, clearToken, getToken, setToken, tokenChanged } from './api/transport';
+import type {
+  HandlerApproveAllRequest,
+  HandlerImIntervention,
+  HandlerImManifestRequest,
+  HandlerImResolution,
+  HandlerMemoryReq,
+  HandlerSessionMemoryInfo,
+  ProtocolAuthConfig,
+  ProtocolUserInfo,
+  StoreImDefinition,
+} from '@/lib/api/types';
+import type { InjectQueue, WorkflowState } from '@/lib/protocol';
 import type { SessionOrigin } from '@/lib/sessionPages';
 
-// The generated OpenAPI schemas — swagger.yaml is CI-checked fresh, and
-// `npm run gen:api` keeps apiTypes.gen.ts matching it (CI checks that too).
-type S = components['schemas'];
-export type ApiSchemas = S;
-export type IMDefinition = Required<S['store.IMDefinition']>;
+export type IMDefinition = StoreImDefinition;
 export type IMDefinitionFields = Pick<IMDefinition, 'name' | 'description' | 'response_mode' | 'agent_config_id'>;
-export type ApproveAllRequest = S['handler.ApproveAllRequest'];
-
-const BASE = '/api/v1';
-
-// TOKEN_KEY names the credential in both storages: localStorage for an OAuth
-// session (tabs share it), sessionStorage for a token-mode login (gone with the tab).
-export const TOKEN_KEY = 'auth_token';
-
-function storedToken(): string {
-  return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
-}
-
-// A different tab can replace the bearer before its storage event arrives.
-// The old page must never send its drafts using the new account's credential.
-let pageToken: string | undefined;
-
-export function tokenChanged(): boolean {
-  return pageToken !== undefined && storedToken() !== pageToken;
-}
-
-export function getToken(): string {
-  const token = storedToken();
-  pageToken ??= token;
-  return token === pageToken ? token : '';
-}
-
-export function setToken(t: string, opts: { persist: boolean }): void {
-  (opts.persist ? sessionStorage : localStorage).removeItem(TOKEN_KEY);
-  (opts.persist ? localStorage : sessionStorage).setItem(TOKEN_KEY, t);
-  pageToken = t;
-}
-
-export function clearToken(): void {
-  if (tokenChanged()) return;
-  pageToken = '';
-  localStorage.removeItem(TOKEN_KEY);
-  sessionStorage.removeItem(TOKEN_KEY);
-}
-
-// rawFetch is the authenticated call under every endpoint: the bearer header, a
-// 401 signing this browser out, any other refusal thrown with the envelope's
-// message and the status. The caller reads the body.
-async function rawFetch(path: string, opts: RequestInit = {}): Promise<Response> {
-  const headers: Record<string, string> = { ...(opts.headers as Record<string, string>) };
-  const t = getToken();
-  if (!t && tokenChanged()) throw new Error('Sign in again to continue');
-  if (t) headers['Authorization'] = `Bearer ${t}`;
-  const res = await fetch(`${BASE}${path}`, { ...opts, headers });
-  // A refusal at /auth/me rejects the login. Elsewhere a 403 only denies that operation.
-  if (res.status === 401 || (path === '/auth/me' && res.status === 403)) {
-    if (t === getToken()) {
-      clearToken();
-      window.dispatchEvent(new Event('auth:logout'));
-    }
-    throw new Error('unauthorized');
-  }
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    // Errors arrive as {"error": {"code", "message"}}.
-    const message = body.error?.message || (typeof body.error === 'string' ? body.error : '') || res.statusText;
-    const err = new Error(message) as Error & { status?: number };
-    err.status = res.status;
-    throw err;
-  }
-  return res;
-}
-
-async function request<T = unknown>(path: string, opts: RequestInit = {}): Promise<T> {
-  const res = await rawFetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers as Record<string, string>) } });
-  if (res.status === 204) return null as T;
-  return res.json();
-}
+export type ApproveAllRequest = HandlerApproveAllRequest;
 
 export async function login(token: string): Promise<boolean> {
-  const res = await fetch(`${BASE}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }),
-  });
-  if (!res.ok) throw httpError(res);
+  const auth = identity();
+  const result = await call(o => sdk.login({ ...o, body: { token } }), true);
+  auth.check();
+  if (result?.ok !== true) throw new Error('Invalid sign-in response');
   setToken(token, { persist: false });
   return true;
 }
 
-function httpError(res: Response): Error & { status: number } {
-  const err = new Error(`HTTP ${res.status}`) as Error & { status: number };
-  err.status = res.status;
-  return err;
-}
-
-export type AuthConfig = S['protocol.AuthConfig'];
-export type AuthUser = S['protocol.UserInfo'];
+export type AuthConfig = ProtocolAuthConfig;
+export type AuthUser = ProtocolUserInfo;
 
 // How to authenticate — auth-exempt, called by the login page before any
 // credential exists.
 export async function authConfig(): Promise<AuthConfig> {
-  const res = await fetch(`${BASE}/auth/config`);
-  if (!res.ok) throw httpError(res);
-  return res.json();
+  return call(o => sdk.getAuthConfig(o), true);
 }
 
 // Trade the OAuth callback's one-time #auth_code for the session token and
 // store it. The token plaintext exists only in this response.
 export async function exchangeCode(code: string): Promise<AuthUser> {
-  const res = await fetch(`${BASE}/auth/exchange`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code }),
-  });
-  if (!res.ok) throw httpError(res);
-  const body: S['protocol.AuthSession'] = await res.json();
-  setToken(body.token || '', { persist: true });
-  return body.user || {};
+  const auth = identity();
+  const body = await call(o => sdk.exchangeCode({ ...o, body: { code } }), true);
+  auth.check();
+  if (typeof body?.token !== 'string' || !body.token || !body.user?.id) throw new Error('Invalid sign-in response');
+  setToken(body.token, { persist: true });
+  return body.user;
 }
 
 // Revokes the session server-side (no-op in token mode), forgets the local copy
 // and reloads so no in-memory state survives; a dead server never blocks sign-out.
 export async function logout(): Promise<void> {
+  const auth = identity();
   try {
-    await request('/auth/logout', { method: 'POST' });
+    await call(o => sdk.logout(o));
   } catch { /* the local clear below is the part that must happen */ }
+  try { auth.check(); } catch { return; }
   clearToken();
   window.location.reload();
-}
-
-interface CrudMethods<T> {
-  list: () => Promise<T[]>;
-  create: (data: unknown) => Promise<T>;
-  get: (id: string | number) => Promise<T>;
-  update: (id: string | number, data: unknown) => Promise<T>;
-  delete: (id: string | number) => Promise<null>;
-}
-
-function crud<T>(base: string): CrudMethods<T> {
-  return {
-    list: () => request<T[]>(base),
-    create: (data: unknown) => request<T>(base, { method: 'POST', body: JSON.stringify(data) }),
-    get: (id: string | number) => request<T>(`${base}/${id}`),
-    update: (id: string | number, data: unknown) => request<T>(`${base}/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    delete: (id: string | number) => request<null>(`${base}/${id}`, { method: 'DELETE' }),
-  };
-}
-
-// Moves a scoped row between private and global: promote is the admin's act,
-// demote the admin's or the owner's; 400/409 report non-global references or a
-// name collision.
-function setScope(base: string) {
-  return (id: string | number, scope: 'global' | 'private') =>
-    request<null>(`${base}/${id}/scope`, { method: 'POST', body: JSON.stringify({ scope }) });
-}
-
-// Admin: transfers a scoped row to another account; scope stays put. 409 on a
-// name collision in the target owner's namespace.
-function setOwner(base: string) {
-  return (id: string | number, userId: string) =>
-    request<null>(`${base}/${id}/owner`, { method: 'PUT', body: JSON.stringify({ user_id: userId }) });
 }
 
 export interface MemoryScopeRef {
@@ -174,272 +71,289 @@ export interface MemoryScopeRef {
 // Collect one mount's metadata before showing directory actions. No file
 // bodies are read here, even for a recursive deletion.
 async function memoryFiles(scope: MemoryScopeRef) {
-  const files: Required<S['handler.SessionMemoryInfo']>[] = [];
-  const params = new URLSearchParams({ scope_kind: scope.scope_kind, scope_id: scope.scope_id, limit: '100' });
+  const auth = identity();
+  const files: HandlerSessionMemoryInfo[] = [];
+  let after: string | undefined;
+  const keys = new Set<string>();
+  const cursors = new Set<string>();
   for (;;) {
-    const page = await request<S['handler.MemoryPage']>('/memories/files?' + params);
-    for (const file of page.files || []) {
-      if (!file.id || !file.key || !file.version) throw new Error('Incomplete file metadata');
-      files.push(file as Required<S['handler.SessionMemoryInfo']>);
+    const page = await call(o => sdk.listMemoryFiles({ ...o, query: { ...scope, limit: 100, after } }));
+    auth.check();
+    for (const file of page.files) {
+      if (!file.id || !file.key || !file.revision || keys.has(file.key)) throw new Error('Incomplete or duplicate file metadata');
+      keys.add(file.key);
+      files.push(file);
     }
-    if (!page.next) return { files, can_write: !!page.can_write, can_delete: !!page.can_delete };
-    params.set('after', page.next);
+    if (!page.next) return { files, can_write: page.can_write, can_delete: page.can_delete };
+    if (cursors.has(page.next)) throw new Error('Repeated file cursor');
+    cursors.add(page.next);
+    after = page.next;
   }
+}
+
+function mcpBody({ name, config, enabled }: HandlerMcpServerInput) {
+  return { name, config, enabled };
+}
+
+function guardrailBody({ name, description, stages, mode, config }: HandlerGuardrailInput) {
+  return { name, description, stages, mode, config };
+}
+
+function workflowBody({ name, description, steps, budget }: WorkflowFormData): HandlerWorkflowInput {
+  return { name, description, steps: steps.map(({ gate, ...step }) => ({ ...step, gate: gate ?? undefined })), budget };
+}
+
+function triggerBody(t: HandlerTriggerReq): HandlerTriggerReq {
+  const fields = { session_id: t.session_id, brief: t.brief, enabled: t.enabled };
+  const target = t.target === 'agent'
+    ? { target: t.target, agent_config_id: t.agent_config_id }
+    : { target: t.target, workflow_id: t.workflow_id };
+  return t.kind === 'cron'
+    ? { ...fields, ...target, kind: 'cron', schedule: t.schedule }
+    : { ...fields, ...target, kind: 'webhook' };
+}
+
+// State is job-specific JSON. Only a workflow carries a step graph.
+function workflowState(state: unknown): state is WorkflowState {
+  if (!state || typeof state !== 'object' || !('step_id' in state) || typeof state.step_id !== 'string') return false;
+  if (!('steps' in state) || !Array.isArray(state.steps) || !state.steps.every(step => typeof step?.id === 'string')) return false;
+  return !('step_runs' in state) || (Array.isArray(state.step_runs) &&
+    state.step_runs.every(run => typeof run?.step_id === 'string' && typeof run?.run_id === 'string'));
+}
+
+function taskRow<T extends { kind?: string; state?: unknown }>({ state, ...row }: T) {
+  return { ...row, state: row.kind === 'workflow' && workflowState(state) ? state : undefined };
 }
 
 export const api = {
   auth: {
-    me: () => request<AuthUser>('/auth/me'),
-    // Admin: every account; role changes and disabling (never one's own
-    // account, never the last enabled admin); signing one out everywhere.
+    me: () => call(o => sdk.getMe(o)),
     users: {
-      list: () => request<S['store.User'][]>('/auth/users'),
-      patch: (id: string, patch: { role?: 'admin' | 'member'; disabled?: boolean }) =>
-        request<null>(`/auth/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
-      revokeTokens: (id: string) =>
-        request<null>(`/auth/users/${encodeURIComponent(id)}/tokens`, { method: 'DELETE' }),
+      list: () => call(o => sdk.listUsers(o)),
+      patch: (id: string, body: { role?: 'admin' | 'member'; disabled?: boolean }, row: Review) =>
+        call(o => sdk.patchUser({ ...o, path: { id }, body, headers: reviewed(row) })),
+      revokeTokens: (id: string) => call(o => sdk.revokeUserTokens({ ...o, path: { id } })),
     },
-    // The id→person directory row owners are labelled from; admin only.
-    userLabels: () => request<{ id: string; name?: string; email: string }[]>('/auth/user-labels'),
-    // Admin: the audit log, newest first; `before` (an event id) pages older.
-    audit: (limit = 50, before?: string) =>
-      request<S['store.AuditEvent'][]>(`/auth/audit?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}`),
-    // Personal access tokens (OAuth mode): the create response is the only
-    // place a token's plaintext appears.
+    userLabels: () => call(o => sdk.listUserLabels(o)),
+    audit: (limit = 50, before?: string) => call(o => sdk.listAuditEvents({ ...o, query: { limit, before: before || undefined } })),
     pats: {
-      list: () => request<S['protocol.PatView'][]>('/auth/tokens'),
-      create: (name: string, expiresInDays: number) =>
-        request<S['protocol.PatCreated']>('/auth/tokens', { method: 'POST', body: JSON.stringify({ name, expires_in_days: expiresInDays }) }),
-      delete: (id: string) => request<null>(`/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+      list: () => call(o => sdk.listTokens(o)),
+      create: (name: string, expires_in_days: number) => call(o => sdk.createToken({ ...o, body: { name, expires_in_days } })),
+      delete: (id: string) => call(o => sdk.deleteToken({ ...o, path: { id } })),
     },
   },
-  approvals: () => request<S['bridge.PendingCall'][]>('/approvals'),
+  approvals: () => call(o => sdk.listApprovals(o)),
   sessions: {
-    ...crud<S['store.Session']>('/sessions'),
-    get: (id: string | number) => request<S['handler.sessionDetail']>(`/sessions/${id}`),
-    // One page of the caller's sessions (lib/sessionPages.ts): limit unpinned
-    // rows after `before`, matching q and origin; no options is the whole list.
-    list: (opts: { limit?: number; before?: string; q?: string; origin?: SessionOrigin; attention?: boolean } = {}) => {
-      const p = new URLSearchParams();
-      if (opts.attention) p.set('attention', 'true');
-      if (opts.limit) p.set('limit', String(opts.limit));
-      if (opts.before) p.set('before', opts.before);
-      if (opts.q) p.set('q', opts.q);
-      if (opts.origin && opts.origin !== 'all') p.set('origin', opts.origin);
-      const qs = p.toString();
-      return request<S['handler.sessionView'][]>('/sessions' + (qs ? '?' + qs : ''));
+    get: (id: string | number) => call(o => sdk.getSession({ ...o, path: { id: String(id) } })),
+    list: (opts: { limit?: number; before?: string; q?: string; origin?: SessionOrigin; attention?: boolean } = {}) =>
+      call(o => sdk.listSessions({ ...o, query: {
+        limit: opts.limit, before: opts.before, q: opts.q || undefined,
+        origin: opts.origin === 'all' ? undefined : opts.origin, attention: opts.attention || undefined,
+      } })),
+    listAll: () => call(o => sdk.listSessions({ ...o, query: { all: true } })),
+    setOwner: (id: string, user_id: string, row: Review) =>
+      call(o => sdk.setSessionOwner({ ...o, path: { id }, body: { user_id }, headers: cascade(row) })),
+    create: (body: { name?: string; agent_config_id?: string } = {}) => call(o => sdk.createSession({ ...o, body })),
+    update: (id: string, name: string, row: Review) =>
+      call(o => sdk.patchSession({ ...o, path: { id }, body: { name }, headers: reviewed(row) })),
+    pin: (id: string, pinned: boolean, row: Review) =>
+      call(o => sdk.patchSession({ ...o, path: { id }, body: { pinned }, headers: reviewed(row) })),
+    delete: (id: string, row: Review) => call(o => sdk.deleteSession({ ...o, path: { id }, headers: cascade(row) })),
+    messages: (id: string | number) => call(o => sdk.listSessionMessages({ ...o, path: { id: String(id) } })),
+    messagePage: (id: string, cursor?: { before: string } | { after: string }) =>
+      call(o => sdk.getSessionMessagePage({ ...o, path: { id }, query: cursor })),
+    tasks: async (id: string | number) => {
+      const rows = await call(o => sdk.listSessionTasks({ ...o, path: { id: String(id) } }));
+      return rows.map(taskRow);
     },
-    // Admin: every owner's sessions — existence and recency, never content —
-    // and reassigning one (its task sessions follow) to another account.
-    listAll: () => request<S['store.Session'][]>('/sessions?all=true'),
-    setOwner: (id: string, userId: string) =>
-      request<S['store.Session']>(`/sessions/${id}/owner`, { method: 'PUT', body: JSON.stringify({ user_id: userId }) }),
-    // Both optional: an unnamed conversation is "New Session" until its first
-    // message titles it.
-    create: (body: { name?: string; agent_config_id?: string } = {}) => request('/sessions', { method: 'POST', body: JSON.stringify(body) }),
-    update: (id: string | number, name: string) => request(`/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
-    // The session's entries, all of them, oldest first.
-    messages: (id: string | number) => request(`/sessions/${id}/messages`),
-    messagePage: (id: string, cursor?: { before: string } | { after: string }) => {
-      const query = cursor ? '?' + new URLSearchParams(cursor) : '';
-      return request<S['store.MessagePage']>(`/sessions/${id}/messages/page${query}`);
-    },
-    // The session's background work — tasks and workflow executions — newest first.
-    tasks: (id: string | number) => request(`/sessions/${id}/tasks`),
-    // summary leaves the payload fields (model request and reply, tool arguments
-    // and result) out of each row, marked payload_omitted; traceSpan fetches one
-    // whole — invariant 22.
-    traces: (id: string | number, opts?: { summary?: boolean; runLimit?: number; before?: string }) => {
-      const query = new URLSearchParams();
-      if (opts?.summary) query.set('summary', 'true');
-      if (opts?.runLimit) query.set('run_limit', String(opts.runLimit));
-      if (opts?.before) query.set('before_id', opts.before);
-      return request(`/sessions/${id}/traces` + (query.size ? '?' + query : ''));
-    },
-    traceSpan: (id: string | number, spanId: string) => request(`/sessions/${id}/traces/${encodeURIComponent(spanId)}`),
-    // What the active branch occupies of the context window, recomputed per
-    // call from the entries; no live event carries it, so the panel refetches
-    // when a run ends.
-    context: (id: string | number) => request(`/sessions/${id}/context`),
-    // Forces one compaction pass now; {compacted:false} means nothing to fold.
-    notes: (id: string, scope?: 'session' | 'user') => request<S['bridge.NoteReview']>('/sessions/' + id + '/memory-proposal' + (scope ? '?scope=' + scope : ''), { method: scope ? 'POST' : 'GET' }),
-    decideNotes: (id: string, proposal: string, approve: boolean, scope: 'session' | 'user') => request('/sessions/' + id + '/memory-proposal/' + proposal + '/decision', { method: 'POST', body: JSON.stringify({ approve, scope }) }),
-    summary: (id: string, generate = false) => request<S['bridge.SummaryView']>('/sessions/' + id + '/summary', { method: generate ? 'POST' : 'GET' }),
-    compact: (id: string | number) => request(`/sessions/${id}/compact`, { method: 'POST' }),
-    memoryKey: (id: string | number, key: string) => request<S['handler.MemoryFile']>(`/sessions/${id}/memory/${key.split('/').map(encodeURIComponent).join('/')}`),
-    approvals: (id: string | number) => request(`/sessions/${id}/approvals`),
-    // Approves every call of the session's own pause at once (the per-call
-    // kinds excepted, see PER_CALL_APPROVALS) and resumes the run once.
-    approveAll: (id: string | number, batch: ApproveAllRequest) =>
-      request<S['handler.approveAllResp']>(`/sessions/${id}/approvals/approve-all`, { method: 'POST', body: JSON.stringify(batch) }),
-    // Moves the session's active branch to an entry. Append-only: the
-    // abandoned attempt stays recorded and can be switched back to.
-    branch: (id: string | number, entryId: string) => request<{ leaf: string; previous_leaf: string }>(`/sessions/${id}/branch`, { method: 'POST', body: JSON.stringify({ entry_id: entryId }) }),
-    fork: (id: string | number, messageId?: string, opts?: { exclusive?: boolean; label?: string }) => request<S['store.Session']>(`/sessions/${id}/fork`, { method: 'POST', body: JSON.stringify({ ...(messageId ? { message_id: messageId } : {}), ...opts }) }),
-    pin: (id: string | number, pinned: boolean) => request(`/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ pinned }) }),
+    traces: (id: string | number, opts?: { summary?: boolean; runLimit?: number; before?: string }) =>
+      call(o => sdk.listSessionTraces({ ...o, path: { id: String(id) }, query: {
+        summary: opts?.summary, run_limit: opts?.runLimit, before_id: opts?.before,
+      } })),
+    traceSpan: (id: string | number, span_id: string) => call(o => sdk.getTraceSpan({ ...o, path: { id: String(id), span_id } })),
+    context: (id: string | number) => call(o => sdk.getSessionContext({ ...o, path: { id: String(id) } })),
+    notes: (id: string, scope?: 'session' | 'user') => scope
+      ? call(o => sdk.generateSessionMemoryProposal({ ...o, path: { id }, query: { scope } }))
+      : call(o => sdk.getSessionMemoryProposal({ ...o, path: { id } })),
+    decideNotes: (id: string, proposal: string, approve: boolean, scope: 'session' | 'user') =>
+      call(o => sdk.decideSessionMemoryProposal({ ...o, path: { id, proposal }, body: { approve, scope } })),
+    summary: (id: string, generate = false) => generate
+      ? call(o => sdk.refreshSessionSummary({ ...o, path: { id } }))
+      : call(o => sdk.getSessionSummary({ ...o, path: { id } })),
+    compact: (id: string | number) => call(o => sdk.compactSession({ ...o, path: { id: String(id) } })),
+    memoryKey: (id: string | number, key: string) => call(o => sdk.getSessionMemory({ ...o, path: { id: String(id), key } })),
+    approvals: (id: string | number) => call(o => sdk.listSessionApprovals({ ...o, path: { id: String(id) } })),
+    approveAll: (id: string | number, body: ApproveAllRequest) =>
+      call(o => sdk.approveBatch({ ...o, path: { id: String(id) }, body })),
+    branch: (id: string | number, entry_id: string) => call(o => sdk.branchSession({ ...o, path: { id: String(id) }, body: { entry_id } })),
+    fork: (id: string | number, message_id?: string, opts?: { exclusive?: boolean; label?: string }) =>
+      call(o => sdk.forkSession({ ...o, path: { id: String(id) }, body: { message_id, ...opts } })),
   },
   attachments: {
-    config: () => request('/attachments/config'),
-    // Multipart, not JSON: request() stamps a JSON Content-Type the multipart
-    // boundary must replace.
+    config: () => call(o => sdk.getAttachmentConfig(o)),
+    // The browser sets the multipart boundary.
     upload: async (blob: Blob, name: string) => {
       const form = new FormData();
       form.append('file', blob, name);
-      return (await rawFetch('/attachments', { method: 'POST', body: form })).json();
+      const auth = identity();
+      const data: unknown = await (await rawFetch('/attachments', { method: 'POST', body: form })).json();
+      auth.check();
+      if (!data || typeof data !== 'object' || !('id' in data) || typeof data.id !== 'string' ||
+        !('url' in data) || typeof data.url !== 'string' || !('size' in data) || typeof data.size !== 'number' ||
+        !('mime' in data) || typeof data.mime !== 'string') throw new Error('Invalid upload receipt.');
+      return { id: data.id, url: data.url, size: data.size, mime: data.mime };
     },
-    remove: (id: string) => request(`/attachments/${id}`, { method: 'DELETE' }),
-    // The storage section saves/tests/clears as ONE group: per-key writes are
-    // refused server-side, a value validating only with the siblings it is stored with.
-    storageSave: (body: Record<string, unknown>) => request('/attachments/storage', { method: 'PUT', body: JSON.stringify(body) }),
-    storageTest: (body: Record<string, unknown>) => request('/attachments/storage/test', { method: 'POST', body: JSON.stringify(body) }),
+    remove: (id: string) => call(o => sdk.deleteAttachment({ ...o, path: { id } })),
+    storage: () => call(o => sdk.getStorage(o)),
+    storageSave: (body: HandlerStorageWrite, row: Review) => call(o => sdk.saveStorage({ ...o, body, headers: reviewed(row) })),
+    storageTest: (body: HandlerStorageReq, row: Review) => call(o => sdk.testStorage({ ...o, body, headers: reviewed(row) })),
   },
   agents: {
-    ...crud<S['store.AgentConfig']>('/agents'),
-    skills: (id: string) => request<Required<S['bridge.SkillCommand']>[]>(`/agents/${id}/skills`),
-    draftSkill: (id: string, requestText: string, sessionId: string, signal: AbortSignal) =>
-      request<Required<S['handler.skillDraft']>>(`/agents/${id}/skills/draft`, {
-        method: 'POST', signal, body: JSON.stringify({ request: requestText, session_id: sessionId || undefined }),
-      }),
-    decisionTest: (id: string) => request<S['bridge.DecisionSample'][]>(`/agents/${id}/decision-test`, { method: 'POST' }),
-    decisionUsage: (id: string) => request<Record<string, S['bridge.DecisionUsage']>>(`/agents/${id}/decision-usage`),
-    setScope: setScope('/agents'),
-    setOwner: setOwner('/agents'),
-    // The agent's CURRENT tool surface as schema-only definitions, each with
-    // its source and read-only flag: the Replay dialog's tool picker and the
-    // editor's approval list.
-    tools: (id: string | number) => request(`/agents/${id}/tools`),
+    list: () => call(o => sdk.listAgents(o)),
+    get: (id: string | number) => call(o => sdk.getAgent({ ...o, path: { id: String(id) } })),
+    create: (data: HandlerAgentInput) => call(o => sdk.createAgent({ ...o, body: data })),
+    update: (id: string | number, data: HandlerAgentInput, row: Review) => call(o => sdk.replaceAgent({
+      ...o, path: { id: String(id) }, body: data, headers: reviewed(row),
+    })),
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteAgent({
+      ...o, path: { id: String(id) }, headers: cascade(row),
+    })).then(() => null),
+    setScope: (id: string | number, scope: 'global' | 'private', row: Review) => call(o => sdk.setAgentScope({
+      ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
+    })).then(() => null),
+    setOwner: (id: string, user_id: string, row: Review) => call(o => sdk.setAgentOwner({
+      ...o, path: { id }, body: { user_id }, headers: reviewed(row),
+    })).then(() => null),
+    skills: (id: string) => call(o => sdk.listAgentSkills({ ...o, path: { id } })),
+    draftSkill: (id: string, request: string, sessionId: string, signal: AbortSignal) =>
+      call(o => sdk.draftSkill({ ...o, path: { id }, signal, body: { request, session_id: sessionId || undefined } })),
+    decisionTest: (id: string) => call(o => sdk.testDecisions({ ...o, path: { id } })),
+    decisionUsage: (id: string) => call(o => sdk.getDecisionUsage({ ...o, path: { id } })),
+    tools: (id: string | number) => call(o => sdk.listAgentTools({ ...o, path: { id: String(id) } })),
   },
   mcpServers: {
-    ...crud<S['handler.mcpServerListItem']>('/mcp-servers'),
-    setScope: setScope('/mcp-servers'),
-    setOwner: setOwner('/mcp-servers'),
-    connect: (id: string | number) => request(`/mcp-servers/${id}/connect`, { method: 'POST' }),
-    clearOAuth: (id: string | number) => request(`/mcp-servers/${id}/oauth-token`, { method: 'DELETE' }),
-    tools: (id: string | number) => request(`/mcp-servers/${id}/tools`),
+    list: () => call(o => sdk.listMcpServers(o)),
+    get: (id: string | number) => call(o => sdk.getMcpServer({ ...o, path: { id: String(id) } })),
+    create: (data: HandlerMcpServerInput) => call(o => sdk.createMcpServer({ ...o, body: mcpBody(data) })),
+    update: (id: string | number, data: HandlerMcpServerInput, row: Review) => call(o => sdk.replaceMcpServer({
+      ...o, path: { id: String(id) }, body: mcpBody(data), headers: reviewed(row),
+    })),
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteMcpServer({
+      ...o, path: { id: String(id) }, headers: reviewed(row),
+    })).then(() => null),
+    setScope: (id: string | number, scope: 'global' | 'private', row: Review) => call(o => sdk.setMcpServerScope({
+      ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
+    })).then(() => null),
+    setOwner: (id: string, user_id: string, row: Review) => call(o => sdk.setMcpServerOwner({
+      ...o, path: { id }, body: { user_id }, headers: reviewed(row),
+    })).then(() => null),
+    connect: (id: string | number, row: Review) => call(o => sdk.connectMcpServer({ ...o, path: { id: String(id) }, headers: reviewed(row) })),
+    clearOAuth: (id: string | number, row: Review) => call(o => sdk.clearMcpOAuth({ ...o, path: { id: String(id) }, headers: reviewed(row) })),
+    tools: (id: string | number) => call(o => sdk.listMcpTools({ ...o, path: { id: String(id) } })),
   },
   memories: {
-    scopes: () => request<S['handler.MemoryScope'][]>('/memories/scopes'),
+    scopes: () => call(o => sdk.listMemoryScopes(o)),
     files: memoryFiles,
-    get: (id: string) => request<S['handler.MemoryFile']>(`/memories/${id}`),
-    create: (data: S['handler.memoryReq']) =>
-      request<S['handler.MemoryFile']>('/memories', { method: 'POST', body: JSON.stringify({ ...data, create_only: true }) }),
-    update: (id: string, data: S['handler.memoryReq']) =>
-      request<S['handler.MemoryFile']>(`/memories/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    delete: (id: string, version: string) =>
-      request<null>(`/memories/${id}?version=${encodeURIComponent(version)}`, { method: 'DELETE' }),
-    deleteDirectory: (scope: MemoryScopeRef, key: string, expected: { key: string; version: string }[]) =>
-      request<null>('/memories/delete-directory', { method: 'POST', body: JSON.stringify({ ...scope, key, expected }) }),
+    get: (id: string) => call(o => sdk.getMemory({ ...o, path: { id } })),
+    create: (body: HandlerMemoryReq) => call(o => sdk.createMemory({ ...o, body })),
+    update: (id: string, body: HandlerMemoryReq, row: Review) =>
+      call(o => sdk.replaceMemory({ ...o, path: { id }, body, headers: reviewed(row) })),
+    delete: (id: string, revision: string) =>
+      call(o => sdk.deleteMemory({ ...o, path: { id }, headers: reviewed({ revision }) })),
+    deleteDirectory: (scope: MemoryScopeRef, key: string, expected: { key: string; revision: string }[]) =>
+      call(o => sdk.deleteMemoryDirectory({ ...o, body: { scope_kind: scope.scope_kind, scope_id: scope.scope_id, key, expected } })),
   },
-  playground: {
-    // One model call over SSE: onDelta/onReasoning fire per chunk, the promise resolves
-    // with the terminal `done` payload; `signal` aborts the model call server-side.
-    generateStream: async (
-      body: Record<string, unknown>,
-      handlers: { onDelta?: (text: string) => void; onReasoning?: (text: string) => void },
-      signal?: AbortSignal,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ): Promise<any> => {
-      const res = await rawFetch('/playground/generate', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, stream: true }), signal,
-      });
-      if (!res.body) throw new Error(res.statusText);
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let done: any = null;
-      for (;;) {
-        const { value, done: eof } = await reader.read();
-        if (eof) break;
-        buf += decoder.decode(value, { stream: true });
-        for (;;) {
-          const sep = buf.indexOf('\n\n');
-          if (sep < 0) break;
-          const frame = buf.slice(0, sep);
-          buf = buf.slice(sep + 2);
-          let event = '';
-          let data = '';
-          for (const line of frame.split('\n')) {
-            if (line.startsWith('event: ')) event = line.slice(7).trim();
-            else if (line.startsWith('data: ')) data += line.slice(6);
-          }
-          if (!event || !data) continue;
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          let parsed: any;
-          try { parsed = JSON.parse(data); } catch { continue; }
-          if (event === 'delta') handlers.onDelta?.(String(parsed.text ?? ''));
-          else if (event === 'reasoning') handlers.onReasoning?.(String(parsed.text ?? ''));
-          else if (event === 'done') done = parsed;
-          else if (event === 'error') throw new Error(String(parsed.message || 'model call failed'));
-        }
-      }
-      if (!done) throw new Error('stream ended unexpectedly');
-      return done;
-    },
-  },
+  playground: { generateStream },
   // What the command line decided: read-only, fixed for the process.
-  server: () => request('/server'),
+  server: async (signal?: AbortSignal) => {
+    const result = await call(opts => sdk.getServer({ ...opts, signal }));
+    if (typeof result?.version !== 'string' || typeof result.timezone !== 'string' || typeof result.credentials_sealed !== 'boolean') {
+      throw new Error('Invalid server information');
+    }
+    return result;
+  },
   settings: {
-    list: () => request<S['handler.SettingView'][]>('/settings'),
-    // The registry the panel renders from — kinds, defaults, labels. A new
-    // global setting is a Go entry; nothing here enumerates keys.
-    defs: () => request('/setting-defs'),
-    set: (key: string, value: unknown) => request(`/settings/${key}`, { method: 'PUT', body: JSON.stringify({ value }) }),
-    delete: (key: string) => request(`/settings/${key}`, { method: 'DELETE' }),
+    list: () => call(o => sdk.listSettings(o)),
+    defs: () => call(o => sdk.listSettingDefs(o)),
+    create: (key: string, value: string) => call(o => sdk.createSetting({ ...o, body: { key, value } })),
+    set: (key: string, value: string, row: Review) =>
+      call(o => sdk.replaceSetting({ ...o, path: { key }, body: { value }, headers: reviewed(row) })),
+    delete: (key: string, row: Review) => call(o => sdk.deleteSetting({ ...o, path: { key }, headers: reviewed(row) })),
   },
   skills: {
-    ...crud<S['store.Skill']>('/skills'),
-    // Per-row scope flips are for workbench-authored skills only; an imported
-    // repo flips as one group via setRepoScope.
-    setScope: setScope('/skills'),
-    setRepoScope: (repo: string, scope: 'global' | 'private', ownerId?: string) =>
-      request<null>('/skill-repos/scope', { method: 'POST', body: JSON.stringify({ repo, scope, ...(ownerId ? { owner_id: ownerId } : {}) }) }),
-    setOwner: setOwner('/skills'),
-    // Import walks a GitHub repo (or one raw SKILL.md) and upserts. ownerId
-    // names WHICH group a sync refreshes (an admin syncing another's repo);
-    // omitted, the caller's own.
-    import: (url: string, ownerId?: string) =>
-      request('/skill-imports', { method: 'POST', body: JSON.stringify({ url, ...(ownerId ? { owner_id: ownerId } : {}) }) }),
+    list: () => call(o => sdk.listSkills(o)),
+    get: (id: string | number) => call(o => sdk.getSkill({ ...o, path: { id: String(id) } })),
+    create: (data: HandlerSkillReq) => call(o => sdk.createSkill({ ...o, body: data })),
+    update: (id: string | number, data: HandlerSkillReq, row: Review) => call(o => sdk.replaceSkill({
+      ...o, path: { id: String(id) }, body: data, headers: reviewed(row),
+    })),
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteSkill({
+      ...o, path: { id: String(id) }, headers: reviewed(row),
+    })).then(() => null),
+    setScope: (id: string | number, scope: 'global' | 'private', row: Review) => call(o => sdk.setSkillScope({
+      ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
+    })).then(() => null),
+    setOwner: (id: string, user_id: string, row: Review & { expected?: StoreSkillReview[] }) =>
+      call(o => sdk.setSkillOwner({ ...o, path: { id }, headers: reviewed(row), body: { user_id, expected: row?.expected ?? [] } })).then(() => null),
+    setRepoScope: (repo: string, scope: 'global' | 'private', expected: StoreSkillReview[], owner_id?: string) =>
+      call(o => sdk.setSkillRepoScope({ ...o, body: { repo, scope, owner_id, expected } })),
+    import: (url: string, expected: StoreSkillReview[], owner_id?: string) =>
+      call(o => sdk.importSkills({ ...o, body: { url, owner_id, expected } })),
   },
-  guardrails: crud<S['store.Guardrail']>('/guardrails'),
+  guardrails: {
+    list: () => call(o => sdk.listGuardrails(o)),
+    get: (id: string | number) => call(o => sdk.getGuardrail({ ...o, path: { id: String(id) } })),
+    create: (data: HandlerGuardrailInput) => call(o => sdk.createGuardrail({ ...o, body: guardrailBody(data) })),
+    update: (id: string | number, data: HandlerGuardrailInput, row: Review) => call(o => sdk.replaceGuardrail({
+      ...o, path: { id: String(id) }, body: guardrailBody(data), headers: reviewed(row),
+    })),
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteGuardrail({
+      ...o, path: { id: String(id) }, headers: reviewed(row),
+    })).then(() => null),
+  },
   providers: {
-    ...crud<S['store.Provider']>('/providers'),
-    setScope: setScope('/providers'),
-    setOwner: setOwner('/providers'),
-    // The provider's live model list (cached ten minutes server-side).
-    models: (id: string) => request<S['providers.ModelInfo'][]>(`/providers/${id}/models`),
-    // Lists the models with the stored key; a model name is looked up in the list.
-    testDecision: (id: string, model: string) => request<S['handler.providerTestResp']>(`/providers/${id}/test`, { method: 'POST', body: JSON.stringify({ model, decision: true }) }),
-    test: (id: string, model?: string) => request<S['handler.providerTestResp']>(`/providers/${id}/test`, { method: 'POST', body: JSON.stringify(model ? { model } : {}) }),
+    list: () => call(o => sdk.listProviders(o)),
+    get: (id: string | number) => call(o => sdk.getProvider({ ...o, path: { id: String(id) } })),
+    create: (data: HandlerProviderInput) => call(o => sdk.createProvider({ ...o, body: data })),
+    update: (id: string | number, data: HandlerProviderInput, row: Review) => call(o => sdk.replaceProvider({
+      ...o, path: { id: String(id) }, body: data, headers: reviewed(row),
+    })),
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteProvider({
+      ...o, path: { id: String(id) }, headers: reviewed(row),
+    })).then(() => null),
+    setScope: (id: string | number, scope: 'global' | 'private', row: Review) => call(o => sdk.setProviderScope({
+      ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
+    })).then(() => null),
+    setOwner: (id: string, user_id: string, row: Review) => call(o => sdk.setProviderOwner({
+      ...o, path: { id }, body: { user_id }, headers: reviewed(row),
+    })).then(() => null),
+    models: (id: string) => call(o => sdk.listProviderModels({ ...o, path: { id } })),
+    testDecision: (id: string, model: string, row: Review) =>
+      call(o => sdk.testProvider({ ...o, path: { id }, body: { model, decision: true }, headers: reviewed(row) })),
+    test: (id: string, row: Review) => call(o => sdk.testProvider({ ...o, path: { id }, body: {}, headers: reviewed(row) })),
   },
-  // Workspaces carry a name, a template and an environment; the target is fixed at
-  // creation. A delete refuses (409) while sessions bind one, else destroys the tree.
   workspaces: {
-    list: () => request<S['store.Workspace'][]>('/workspaces'),
-    // Admin: every owner's workspaces, storage hints included.
-    listAll: () => request<S['store.Workspace'][]>('/workspaces?all=true'),
-    create: (data: unknown) => request<S['handler.workspaceDetail']>('/workspaces', { method: 'POST', body: JSON.stringify(data) }),
-    // The one call that returns an environment, and only to the owner.
-    get: (id: string) => request<S['handler.workspaceDetail']>(`/workspaces/${id}`),
-    update: (id: string, data: unknown) =>
-      request<S['handler.workspaceDetail']>(`/workspaces/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    // Answers 200 whenever the row is gone; storage_error names storage that
-    // could not be reclaimed with it — a warning, not a failed delete.
-    delete: (id: string) => request<{ deleted: boolean; storage_error?: string }>(`/workspaces/${id}`, { method: 'DELETE' }),
-    // Creates the container up front, or discards and recreates it, synchronously
-    // (an image pull's worth of time); sessionId is where the rebuilt note is left.
-    rebuildContainer: (id: string, sessionId?: string) => request<null>(`/workspaces/${id}/sandbox/rebuild`, { method: 'POST', body: sessionId ? JSON.stringify({ session_id: sessionId }) : undefined }),
-    // The workspace's compute: what it is doing, and starting/stopping it by
-    // hand rather than leaving both to the next run and the idle timer.
-    sandboxStatus: (id: string) => request<{ state: string }>(`/workspaces/${id}/sandbox`),
-    sandboxHost: (id: string) => request<{ sandbox_id: string; domain: string }>(`/workspaces/${id}/host`),
-    sandboxStart: (id: string) => request<null>(`/workspaces/${id}/sandbox/start`, { method: 'POST' }),
-    sandboxStop: (id: string) => request<{ stopped: boolean }>(`/workspaces/${id}/sandbox/stop`, { method: 'POST' }),
+    list: () => call(o => sdk.listWorkspaces(o)),
+    listAll: () => call(o => sdk.listWorkspaces({ ...o, query: { all: true } })),
+    create: (body: HandlerWorkspaceReq) => call(o => sdk.createWorkspace({ ...o, body })),
+    get: (id: string) => call(o => sdk.getWorkspace({ ...o, path: { id } })),
+    update: (id: string, body: HandlerWorkspaceReq, row: Review) =>
+      call(o => sdk.replaceWorkspace({ ...o, path: { id }, body, headers: reviewed(row) })),
+    delete: (id: string, row: Review) => call(o => sdk.deleteWorkspace({ ...o, path: { id }, headers: reviewed(row) })),
+    rebuildContainer: (id: string, row: Review, session_id?: string) =>
+      call(o => sdk.rebuildWorkspaceContainer({ ...o, path: { id }, body: session_id ? { session_id } : undefined, headers: reviewed(row) })),
+    sandboxStatus: (id: string) => call(o => sdk.getWorkspaceSandboxStatus({ ...o, path: { id } })),
+    sandboxHost: (id: string) => call(o => sdk.getWorkspaceSandboxHost({ ...o, path: { id } })),
+    sandboxStart: (id: string, row: Review) => call(o => sdk.startWorkspaceSandbox({ ...o, path: { id }, headers: reviewed(row) })),
+    sandboxStop: (id: string, row: Review) => call(o => sdk.stopWorkspaceSandbox({ ...o, path: { id }, headers: reviewed(row) })),
     // The working tree as a tar: a DOWNLOAD, not JSON — the bearer token must
     // ride on the fetch, and the body is a stream.
     exportTar: async (id: string, name: string): Promise<void> => {
-      const res = await rawFetch(`/workspaces/${id}/export`);
-      const url = URL.createObjectURL(await res.blob());
+      const auth = identity();
+      const res = await rawFetch(`/workspaces/${encodeURIComponent(id)}/export`);
+      const data = await res.blob();
+      auth.check();
+      const url = URL.createObjectURL(data);
       const a = document.createElement('a');
       a.href = url;
       a.download = `${name || 'workspace'}.tar`;
@@ -454,112 +368,116 @@ export const api = {
     },
   },
   workflows: {
-    ...crud<S['store.Workflow']>('/workflows'),
-    setScope: setScope('/workflows'),
-    setOwner: setOwner('/workflows'),
-    // A person's own run of a workflow: the brief, for the session the result
-    // comes back to; workspace_id binds a still-unbound session first — invariant 27.
-    run: (id: string | number, body: { session_id: string; input: string; workspace_id?: string }) =>
-      request(`/workflows/${id}/runs`, { method: 'POST', body: JSON.stringify(body) }),
+    list: () => call(o => sdk.listWorkflows(o)),
+    get: (id: string) => call(o => sdk.getWorkflow({ ...o, path: { id } })),
+    create: (data: WorkflowFormData) => call(o => sdk.createWorkflow({ ...o, body: workflowBody(data) })),
+    update: (id: string | number, data: WorkflowFormData, row: Review) => call(o => sdk.replaceWorkflow({
+      ...o, path: { id: String(id) }, headers: reviewed(row), body: workflowBody(data),
+    })),
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteWorkflow({
+      ...o, path: { id: String(id) }, headers: cascade(row),
+    })).then(() => null),
+    setScope: (id: string | number, scope: 'global' | 'private', row: Review) => call(o => sdk.setWorkflowScope({
+      ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
+    })).then(() => null),
+    setOwner: (id: string, user_id: string, row: Review) => call(o => sdk.setWorkflowOwner({
+      ...o, path: { id }, body: { user_id }, headers: reviewed(row),
+    })).then(() => null),
+    run: (id: string, body: HandlerRunWorkflowReq, row: Review) =>
+      call(o => sdk.runWorkflow({ ...o, path: { id }, body, headers: reviewed(row) })),
   },
-  // Triggers start a workflow without a conversation asking: on a cron
-  // schedule, or on a signed webhook call. fire runs one by hand.
   triggers: {
-    ...crud<S['handler.TriggerView']>('/triggers'),
-    listFor: (workflowId: string) => request(`/triggers?workflow_id=${encodeURIComponent(workflowId)}`),
-    fire: (id: string | number, payload = '') => request(`/triggers/${id}/fire`, { method: 'POST', body: JSON.stringify({ payload }) }),
-    rotateSecret: (id: string | number) => request(`/triggers/${id}/rotate-secret`, { method: 'POST' }),
+    list: () => call(o => sdk.listTriggers(o)),
+    get: (id: string) => call(o => sdk.getTrigger({ ...o, path: { id } })),
+    listFor: (workflow_id: string) => call(o => sdk.listTriggers({ ...o, query: { workflow_id } })),
+    create: (body: HandlerTriggerReq) => call(o => sdk.createTrigger({ ...o, body: triggerBody(body) })),
+    update: (id: string, data: HandlerTriggerReq & Review) => call(o => sdk.replaceTrigger({
+      ...o, path: { id }, body: triggerBody(data), headers: reviewed(data),
+    })),
+    delete: (id: string, row: Review) => call(o => sdk.deleteTrigger({ ...o, path: { id }, headers: reviewed(row) })),
+    fire: (id: string, row: Review, payload = '') => call(o => sdk.fireTrigger({
+      ...o, path: { id }, headers: reviewed(row), body: { payload },
+    })),
+    rotateSecret: (id: string, row: Review) => call(o => sdk.rotateTriggerSecret({ ...o, path: { id }, headers: reviewed(row) })),
   },
   providerTypes: {
-    list: () => request('/provider-types'),
+    list: () => call(o => sdk.listProviderTypes(o)),
   },
   im: {
-    listDefinitions: () => request<IMDefinition[]>('/im/definitions'),
-    createDefinition: (data: IMDefinitionFields) =>
-      request<IMDefinition>('/im/definitions', { method: 'POST', body: JSON.stringify(data) }),
-    updateDefinition: (id: string, data: IMDefinitionFields & { version: number }) =>
-      request<IMDefinition>(`/im/definitions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    scopeDefinition: (id: string, scope: 'private' | 'global', version: number) =>
-      request<IMDefinition>(`/im/definitions/${id}/scope`, { method: 'PATCH', body: JSON.stringify({ scope, version }) }),
-    deleteDefinition: (id: string, version: number) =>
-      request<null>(`/im/definitions/${id}?version=${version}`, { method: 'DELETE' }),
-    memoryProposals: () => request<Required<S['store.IMMemoryProposal']>[]>('/im/memory-proposals'),
+    listDefinitions: () => call(o => sdk.listImDefinitions(o)),
+    createDefinition: (body: IMDefinitionFields) => call(o => sdk.createImDefinition({ ...o, body })),
+    updateDefinition: (id: string, body: IMDefinitionFields, revision: string) =>
+      call(o => sdk.replaceImDefinition({ ...o, path: { id }, body, headers: reviewed({ revision }) })),
+    scopeDefinition: (id: string, scope: 'private' | 'global', revision: string) =>
+      call(o => sdk.setImDefinitionScope({ ...o, path: { id }, body: { scope }, headers: reviewed({ revision }) })),
+    deleteDefinition: (id: string, revision: string) =>
+      call(o => sdk.deleteImDefinition({ ...o, path: { id }, headers: reviewed({ revision }) })),
+    memoryProposals: () => call(o => sdk.listImMemoryProposals(o)),
     decideMemory: (id: string, approve: boolean, memory_scope?: 'agent' | 'chat') =>
-      request<null>(`/im/memory-proposals/${id}/decision`, { method: 'POST', body: JSON.stringify({ approve, memory_scope }) }),
+      call(o => sdk.decideImMemoryProposal({ ...o, path: { id }, body: { approve, memory_scope } })),
     schedules: {
-      ...crud<S['handler.IMScheduleView']>('/triggers/im'),
-      delete: (id: string, version: number) => request<null>(`/triggers/im/${id}?version=${version}`, { method: 'DELETE' }),
-      fire: (id: string, version: number, requestId: string) => request<S['store.IMScheduleRun']>(`/triggers/im/${id}/fire`, {
-        method: 'POST', body: JSON.stringify({ version, request_id: requestId }),
-      }),
-      runs: (id: string, before: string, limit: number) => {
-        const params = new URLSearchParams({ limit: String(limit) });
-        if (before) params.set('before', before);
-        return request<S['store.IMScheduleRun'][]>(`/triggers/im/${id}/runs?${params}`);
-      },
+      list: () => call(o => sdk.listImSchedules(o)),
+      get: (id: string) => call(o => sdk.getImSchedule({ ...o, path: { id } })),
+      create: (body: HandlerImScheduleInput) => call(o => sdk.createImSchedule({ ...o, body })),
+      update: (id: string, body: HandlerImScheduleInput, row: Review) =>
+        call(o => sdk.replaceImSchedule({ ...o, path: { id }, headers: reviewed(row), body })),
+      delete: (id: string, revision: string) => call(o => sdk.deleteImSchedule({ ...o, path: { id }, headers: reviewed({ revision }) })),
+      fire: (id: string, revision: string, request_id: string) =>
+        call(o => sdk.fireImSchedule({ ...o, path: { id }, headers: reviewed({ revision }), body: { request_id } })),
+      runs: (id: string, before: string, limit: number) =>
+        call(o => sdk.listImScheduleRuns({ ...o, path: { id }, query: { limit, before: before || undefined } })),
     },
-    savePolicy: (data: S['store.IMSitePolicy']) => request<null>('/im/policy', { method: 'PUT', body: JSON.stringify(data) }),
-    intervene: (data: S['handler.IMIntervention']) => request<null>('/im/intervention', { method: 'POST', body: JSON.stringify(data) }),
-    overview: () => request<S['handler.IMOverview']>('/im/accounts'),
-    get: (id: string) => request<S['handler.IMAccount']>(`/im/accounts/${id}`),
-    createConnection: (data: { name: string; definition_id: string; definition_version: number }) =>
-      request<S['handler.IMAccount']>('/im/accounts', { method: 'POST', body: JSON.stringify(data) }),
-    applyDefinition: (id: string, version: number, definitionVersion: number) =>
-      request<S['handler.IMAccount']>(`/im/accounts/${id}/apply-definition`, {
-        method: 'POST', body: JSON.stringify({ version, definition_version: definitionVersion }),
-      }),
-    save: (id: string, data: S['handler.IMAccount']) =>
-      request<S['handler.IMAccount']>(`/im/accounts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    disable: (id: string) => request<null>(`/im/accounts/${id}/disable`, { method: 'POST' }),
-    delete: (id: string, version: number) => request<null>(`/im/accounts/${id}?version=${version}`, { method: 'DELETE' }),
-    manifest: ({ name, description, file_replies, image_reading }: S['handler.imManifestRequest']) =>
-      request('/im/manifest', { method: 'POST', body: JSON.stringify({ name, description, file_replies, image_reading }) }),
-    deliveries: (id: string) => request<S['store.IMOutbound'][]>(`/im/accounts/${id}/deliveries`),
-    resolve: (id: string, message: string, data: S['handler.IMResolution']) =>
-      request<null>(`/im/accounts/${id}/deliveries/${message}`, { method: 'POST', body: JSON.stringify(data) }),
-    // The dictionary is cached for a day. Keep the previous full table out of new sessions.
-    emoji: () => request<Record<string, string>>('/im/emoji?v=1'),
-    history: (id: string, runIds?: string[]) => {
-      const query = runIds === undefined ? '' : '?run_ids=' + encodeURIComponent(runIds.join(','));
-      return request<S['handler.IMHistory']>(`/im/sessions/${id}${query}`);
-    },
+    savePolicy: (body: HandlerImPolicyInput, row: Review) => call(o => sdk.replaceImPolicy({ ...o, headers: reviewed(row), body })),
+    intervene: (body: HandlerImIntervention, revision: string) => call(o => sdk.interveneImConnection({ ...o, headers: reviewed({ revision }), body })),
+    overview: () => call(o => sdk.listImConnections(o)),
+    get: (id: string) => call(o => sdk.getImConnection({ ...o, path: { id } })),
+    createConnection: (body: HandlerNewImConnection) => call(o => sdk.createImConnection({ ...o, body })),
+    applyDefinition: (id: string, revision: string, definition_revision: string) =>
+      call(o => sdk.applyImDefinition({ ...o, path: { id }, headers: reviewed({ revision }), body: { definition_revision } })),
+    save: (id: string, body: HandlerImConnectionInput, row: Review) =>
+      call(o => sdk.replaceImConnection({ ...o, path: { id }, body, headers: reviewed(row) })),
+    disable: (id: string, row: Review) => call(o => sdk.disableImConnection({ ...o, path: { id }, headers: reviewed(row) })),
+    delete: (id: string, revision: string) => call(o => sdk.deleteImConnection({ ...o, path: { id }, headers: reviewed({ revision }) })),
+    manifest: ({ name, description, file_replies, image_reading }: HandlerImManifestRequest) =>
+      call(o => sdk.previewImManifest({ ...o, body: { name, description, file_replies, image_reading } })),
+    deliveries: (id: string) => call(o => sdk.listImDeliveries({ ...o, path: { id } })),
+    resolve: (id: string, message_id: string, body: HandlerImResolution, row: Review) =>
+      call(o => sdk.resolveImDelivery({ ...o, path: { id, message_id }, headers: reviewed(row), body })),
+    emoji: () => call(o => sdk.listImEmoji(o)),
+    history: (id: string, runIds?: string[]) => call(o => sdk.getImHistory({
+      ...o, path: { id }, query: runIds === undefined ? undefined : { run_ids: runIds.join(',') },
+    })),
   },
   runs: {
     // Queues input on a live run; 409 when the run is paused, starting or over.
     inject: (runId: string, body: { queue: InjectQueue; input: string; intent?: 'local' | 'slack'; input_id?: string }) =>
-      request<{ run_id: string; queue: string }>(`/runs/${runId}/inject`, { method: 'POST', body: JSON.stringify(body) }),
+      call(o => sdk.injectRun({ ...o, path: { id: runId }, body })),
   },
   tasks: {
-    // One page across every session, newest first ({items, total}), for the
-    // hub's Runs view: kind narrows, live keeps working / input_required rows,
-    // limit/offset page.
-    list: (q: { kind?: string; live?: boolean; limit?: number; offset?: number } = {}) => {
-      const p = new URLSearchParams();
-      if (q.kind) p.set('kind', q.kind);
-      if (q.live) p.set('live', 'true');
-      if (q.limit) p.set('limit', String(q.limit));
-      if (q.offset) p.set('offset', String(q.offset));
-      const qs = p.toString();
-      return request(`/tasks${qs ? '?' + qs : ''}`);
+    list: async (query: { kind?: string; live?: boolean; limit?: number; offset?: number } = {}) => {
+      const page = await call(o => sdk.listTasks({ ...o, query }));
+      return { ...page, items: page.items.map(taskRow) };
     },
-    stop: (id: string | number, graceful = false) => request<S['bridge.TaskInfo']>(`/tasks/${id}/stop`, { method: 'POST', body: JSON.stringify({ graceful }) }),
-    retry: (id: string | number) => request<S['bridge.TaskInfo']>(`/tasks/${id}/retry`, { method: 'POST' }),
-    // Hides a finished task from the chat strip; the panel keeps it, a retry
-    // brings it back.
-    dismiss: (id: string | number) => request<S['store.Task']>(`/tasks/${id}/dismiss`, { method: 'POST' }),
+    stop: (id: string | number, graceful = false) => call(o => sdk.stopTask({ ...o, path: { id: String(id) }, body: { graceful } })),
+    retry: (id: string | number) => call(o => sdk.retryTask({ ...o, path: { id: String(id) } })),
+    dismiss: (id: string | number) => call(o => sdk.dismissTask({ ...o, path: { id: String(id) } })),
   },
   sandboxes: {
-    ...crud<S['store.Sandbox']>('/sandboxes'),
-    test: (id: string | number) => request(`/sandboxes/${id}/test`, { method: 'POST' }),
+    list: () => call(o => sdk.listSandboxes(o)),
+    get: (id: string | number) => call(o => sdk.getSandbox({ ...o, path: { id: String(id) } })),
+    create: (data: HandlerSandboxReq) => call(o => sdk.createSandbox({ ...o, body: data })),
+    update: (id: string | number, data: HandlerSandboxReq, row: Review) => call(o => sdk.replaceSandbox({
+      ...o, path: { id: String(id) }, body: data, headers: reviewed(row),
+    })),
+    delete: (id: string | number, row: Review) => call(o => sdk.deleteSandbox({
+      ...o, path: { id: String(id) }, headers: reviewed(row),
+    })).then(() => null),
+    test: (id: string | number, row: Review) => call(o => sdk.testSandbox({ ...o, path: { id: String(id) }, headers: reviewed(row) })),
   },
-  // The OAuth flow belongs to the endpoint: the token is the provider's
-  // credential, shared by every agent pointed at it.
   chatgpt: {
-    login: (providerId: string | number) => request(`/providers/${providerId}/chatgpt/login`, { method: 'POST' }),
-    // Redeem the callback URL the user pastes after authorizing; the loopback
-    // redirect has no listener, so this is how a login completes.
-    complete: (providerId: string | number, redirectUrl: string) =>
-      request(`/providers/${providerId}/chatgpt/complete`, { method: 'POST', body: JSON.stringify({ redirect_url: redirectUrl }) }),
-    logout: (providerId: string | number) => request(`/providers/${providerId}/chatgpt/logout`, { method: 'POST' }),
+    login: (id: string, row: Review) => call(o => sdk.startChatGpt({ ...o, path: { id }, headers: reviewed(row) })),
+    complete: (id: string, redirect_url: string, row: Review) =>
+      call(o => sdk.completeChatGpt({ ...o, path: { id }, body: { redirect_url }, headers: reviewed(row) })),
+    logout: (id: string, row: Review) => call(o => sdk.logoutChatGpt({ ...o, path: { id }, headers: reviewed(row) })),
   },
 };

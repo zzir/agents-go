@@ -9,10 +9,10 @@ import { invalidate } from '@/lib/apiCache';
 import { UnsavedContext } from '@/lib/unsaved';
 import { GuardrailPanel } from './GuardrailPanel';
 
-const custom = { id: 'custom', name: 'Review', description: 'Check the project policy', stages: ['input', 'tool_output'], mode: 'regex' };
+const custom = { id: 'custom', revision: 'custom.1', name: 'Review', description: 'Check the project policy', stages: ['input', 'tool_output'], mode: 'regex' };
 const builtins = [
   { name: 'max_input_length', stages: ['input'], mode: 'max_length', description: 'Limit the length of user input.' },
-  { name: 'max_output_length', stages: ['output'], mode: 'max_length' },
+  { name: 'max_output_length', description: '', stages: ['output'], mode: 'max_length' },
 ];
 let host: HTMLElement;
 let root: Root;

@@ -32,7 +32,7 @@ const containerEnv = (vars: EnvVar[]) =>
 export function WorkspaceEnvDialog({ workspace, sessionCount, onClose }: WorkspaceEnvDialogProps): ReactElement {
   const [vars, setVars] = useState<EnvVar[] | null>(null);
   const [sandbox, setSandbox] = useState<SandboxSummary | null>(null);
-  const [revision, setRevision] = useState<number | undefined>(workspace.revision);
+  const [revision, setRevision] = useState<string | undefined>(workspace.revision);
   const [loaded, setLoaded] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -74,8 +74,8 @@ export function WorkspaceEnvDialog({ workspace, sessionCount, onClose }: Workspa
     try {
       await api.workspaces.update(workspace.id, {
         name: workspace.name, sandbox_id: workspace.sandbox_id,
-        env: cleanEnv(vars), revision,
-      });
+        env: cleanEnv(vars),
+      }, { revision });
       toast.success(changed ? 'Saved — the container is recreated on the next run' : 'Saved');
       onClose();
     } catch (e) {

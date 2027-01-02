@@ -40,20 +40,15 @@ interface SandboxRow {
   prompt?: string;
   // Row version from the server; sent back on save so an edit made on a
   // stale form is refused (409) instead of overwriting a concurrent update.
-  revision?: number;
-}
-
-interface TestResult {
-  ok: boolean;
-  detail?: string;
+  revision?: string;
 }
 
 interface PackedForm {
   name: string;
   type: string;
-  config?: Record<string, unknown>;
+  config: Record<string, unknown>;
   prompt?: string;
-  revision?: number;
+  revision?: string;
 }
 
 interface DockerShape {
@@ -299,7 +294,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
       }
       return;
     }
-    onSave({ ...packed, revision: initial?.revision });
+    onSave(packed);
   };
 
   return (
@@ -510,14 +505,14 @@ export function SandboxPanel() {
   // Every owner's workspaces, to know which sandboxes have workspaces on them
   // (the admin's listing; a member's form is disabled as a whole anyway).
   const { data: workspaces } = useApi<{ sandbox_id?: string }[]>(
-    () => (readOnly ? Promise.resolve([]) : api.workspaces.listAll() as Promise<{ sandbox_id?: string }[]>), [readOnly], readOnly ? undefined : 'admin:workspaces');
+    () => (readOnly ? Promise.resolve([]) : api.workspaces.listAll()), [readOnly], readOnly ? undefined : 'admin:workspaces');
   const inUse = (id: string) => workspaces ? workspaces.some(p => p.sandbox_id === id) : undefined;
 
   const handleTest = async (s: SandboxRow) => {
     if (testing.has(s.id)) return;
     setTesting(prev => new Set(prev).add(s.id));
     try {
-      const res = await api.sandboxes.test(s.id) as TestResult;
+      const res = await api.sandboxes.test(s.id, s);
       if (res.ok) {
         toast.success('Sandbox "' + s.name + '" is working');
       } else {

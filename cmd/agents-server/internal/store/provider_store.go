@@ -26,7 +26,7 @@ var ErrProviderScope = errors.New("provider_id names a provider outside the agen
 // PostgreSQL share-locks) the provider row the write references; write
 // receives it, nil when providerID is empty.
 func writeReferencingProvider(ctx context.Context, db bun.IDB, providerID string, write func(ctx context.Context, tx bun.Tx, pv *Provider) error) error {
-	return db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, db, func(ctx context.Context, tx bun.Tx) error {
 		var pv *Provider
 		if providerID != "" {
 			pv = new(Provider)
@@ -89,7 +89,7 @@ func (s *ProviderStore) Update(ctx context.Context, id string, p *Provider, prep
 	} else {
 		p.ChatGPTToken = ""
 	}
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := s.updateFrom(ctx, tx, id, p, func(prev *Provider) error {
 			if prepare != nil {
 				if err := prepare(prev); err != nil {
@@ -114,7 +114,29 @@ func (s *ProviderStore) Update(ctx context.Context, id string, p *Provider, prep
 // SaveChatGPTToken persists the serialized OAuth token, updating only that
 // column; the token belongs to the ENDPOINT.
 func (s *ProviderStore) SaveChatGPTToken(ctx context.Context, id, tokenJSON string) error {
-	return updateColumn(ctx, s.db, (*Provider)(nil), "provider chatgpt token", id, "chatgpt_token", sealSecret(labelProviderChatGPTToken, tokenJSON))
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		var pv Provider
+		if err := lockRow(ctx, tx, &pv, "id=?", id); err != nil {
+			return err
+		}
+		if err := checkEdited(ctx, id, &pv); err != nil {
+			return err
+		}
+		_, err := tx.NewUpdate().Model((*Provider)(nil)).Set("chatgpt_token=?", sealSecret(labelProviderChatGPTToken, tokenJSON)).Set("edit_version=edit_version+1").Where("id=?", id).Exec(ctx)
+		return err
+	})
+}
+
+// RefreshChatGPTToken rotates only credentials still attached to the same login.
+func (s *ProviderStore) RefreshChatGPTToken(ctx context.Context, id string, version int64, token string) error {
+	res, err := s.db.NewUpdate().Model((*Provider)(nil)).Set("chatgpt_token=?", sealSecret(labelProviderChatGPTToken, token)).Where("id=? AND edit_version=?", id, version).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if err := requireRows(res); err != nil {
+		return ErrRevisionConflict
+	}
+	return nil
 }
 
 // ClearChatGPTToken removes the stored OAuth token.
@@ -131,9 +153,12 @@ const agentReferencesProvider = `(provider_id = ? OR resilience LIKE '%' || ? ||
 // references blocked the delete: 0 with a nil error means deleted; a missing
 // provider is ErrNotFound.
 func (s *ProviderStore) DeleteIfUnreferenced(ctx context.Context, id, expectOwner string) (refs int, err error) {
-	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err = writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		pv := new(Provider)
 		if err := lockRow(ctx, tx, pv, "id = ?", id); err != nil {
+			return err
+		}
+		if err := checkEdited(ctx, id, pv); err != nil {
 			return err
 		}
 		if pv.OwnerID != expectOwner { // the pair the caller was authorized against
@@ -179,9 +204,12 @@ func NormalizeProvider(p *Provider) error {
 // stranded, returning their count (non-zero = not flipped) — decisions §5.29.
 func (s *ProviderStore) DemoteToPrivate(ctx context.Context, id, expectOwner string) (int, error) {
 	var refs int
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		pv := new(Provider)
 		if err := lockRow(ctx, tx, pv, "id = ?", id); err != nil {
+			return err
+		}
+		if err := checkEdited(ctx, id, pv); err != nil {
 			return err
 		}
 		if pv.OwnerID != expectOwner {
@@ -203,7 +231,7 @@ func (s *ProviderStore) DemoteToPrivate(ctx context.Context, id, expectOwner str
 		}
 		res, err := tx.NewUpdate().Model((*Provider)(nil)).
 			Set("scope = ?", ScopePrivate).
-			Set("updated_at = ?", time.Now().UTC()).
+			Set("edit_version=edit_version+1").Set("updated_at = ?", time.Now().UTC()).
 			Where("id = ?", id).
 			Exec(ctx)
 		if err == nil {
@@ -229,12 +257,15 @@ func countStrandedRefs(ctx context.Context, tx bun.Tx, providerID, owner string)
 // non-zero stranded count means nothing moved (decisions §5.29).
 func (s *ProviderStore) TransferOwner(ctx context.Context, id, newOwner string) (int, error) {
 	var refs int
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := requireUser(ctx, tx, newOwner); err != nil {
 			return err
 		}
 		pv := new(Provider)
 		if err := lockRow(ctx, tx, pv, "id = ?", id); err != nil {
+			return err
+		}
+		if err := checkEdited(ctx, id, pv); err != nil {
 			return err
 		}
 		if pv.Scope == ScopePrivate {
@@ -254,7 +285,7 @@ func (s *ProviderStore) TransferOwner(ctx context.Context, id, newOwner string) 
 		}
 		res, err := tx.NewUpdate().Model((*Provider)(nil)).
 			Set("owner_id = ?", newOwner).
-			Set("updated_at = ?", time.Now().UTC()).
+			Set("edit_version=edit_version+1").Set("updated_at = ?", time.Now().UTC()).
 			Where("id = ?", id).
 			Exec(ctx)
 		if err == nil {

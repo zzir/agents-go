@@ -127,8 +127,10 @@ func (s *CrudStore[T]) sealedWrite(m *T, exec func() error) error {
 // create inserts m as a new row.
 func (s *CrudStore[T]) create(ctx context.Context, m *T) error {
 	err := s.sealedWrite(m, func() error {
-		_, err := s.db.NewInsert().Model(m).Exec(ctx)
-		return err
+		return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+			_, err := tx.NewInsert().Model(m).Exec(ctx)
+			return err
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("creating %s: %w", s.label, err)
@@ -220,6 +222,9 @@ func (s *CrudStore[T]) updateFrom(ctx context.Context, tx bun.Tx, id string, m *
 	if err := lockRow(ctx, tx, prev, "id = ?", id); err != nil {
 		return err
 	}
+	if err := checkEdited(ctx, id, prev); err != nil {
+		return err
+	}
 	if err := s.opened(prev); err != nil {
 		return err
 	}
@@ -228,7 +233,14 @@ func (s *CrudStore[T]) updateFrom(ctx context.Context, tx bun.Tx, id string, m *
 			return err
 		}
 	}
-	return s.sealedWrite(m, func() error {
+	next, versioned := any(m).(editable)
+	if versioned {
+		next.edit().EditVersion = any(prev).(editable).edit().EditVersion + 1
+		if _, agent := any(m).(*AgentConfig); agent {
+			keep = append(keep, "set_revision")
+		}
+	}
+	err := s.sealedWrite(m, func() error {
 		res, err := tx.NewUpdate().Model(m).
 			ExcludeColumn(append([]string{"id", "created_at"}, keep...)...).
 			Where("id = ?", id).
@@ -238,12 +250,19 @@ func (s *CrudStore[T]) updateFrom(ctx context.Context, tx bun.Tx, id string, m *
 		}
 		return requireRows(res)
 	})
+	if err != nil || !versioned {
+		return err
+	}
+	if err := tx.NewSelect().Model(m).Where("id=?", id).Scan(ctx); err != nil {
+		return err
+	}
+	return s.opened(m)
 }
 
 // updateInTx is updateFrom in a transaction of its own: the whole Update of
 // an entity with nothing else to write beside the row.
 func (s *CrudStore[T]) updateInTx(ctx context.Context, id string, m *T, prepare func(prev *T) error, keep ...string) error {
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		return s.updateFrom(ctx, tx, id, m, prepare, keep...)
 	})
 	if err != nil {

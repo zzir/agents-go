@@ -82,7 +82,7 @@ func TestMcpServerHostedSlackCannotBePublished(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil || w.Code != http.StatusCreated || created.Scope != store.ScopePrivate {
 		t.Fatalf("private create: %d %s", w.Code, w.Body.String())
 	}
-	w = doJSON(t, engine, http.MethodPost, "/mcp-servers/"+created.ID+"/scope", `{"scope":"global"}`)
+	w = doJSON(t, engine, http.MethodPost, "/mcp-servers/"+created.ID+"/scope", `{"scope":"global"}`, created.Revision)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
 	}
@@ -92,6 +92,7 @@ func TestMcpServerStaleDraftCannotReenableTools(t *testing.T) {
 	h := NewMcpServerHandler(store.NewMcpServerStore(testdb.New(t)), mcpservers.NewManager(t.Context()), nil, "")
 	engine := newTestEngine()
 	engine.POST("/mcp-servers", wrap(h.Create))
+	engine.GET("/mcp-servers/:id", wrap(h.Get))
 	engine.PUT("/mcp-servers/:id", wrap(h.Update))
 	const initial = `{"name":"docs","config":{"endpoint":"https://example.com/mcp","read_only_tools":["search"]}}`
 	w := doJSON(t, engine, http.MethodPost, "/mcp-servers", initial)
@@ -100,16 +101,16 @@ func TestMcpServerStaleDraftCannotReenableTools(t *testing.T) {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
 	}
 	path := "/mcp-servers/" + draft.ID
-	stale := w.Body.String()
+	stale := initial
 	draft.Config = json.RawMessage(`{"endpoint":"https://example.com/mcp","enabled_tools":[]}`)
-	disabled, err := json.Marshal(draft)
+	disabled, err := json.Marshal(McpServerInput{Name: draft.Name, Config: draft.Config, Enabled: draft.Enabled})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w = doJSON(t, engine, http.MethodPut, path, string(disabled)); w.Code != http.StatusOK {
+	if w = doJSON(t, engine, http.MethodPut, path, string(disabled), draft.Revision); w.Code != http.StatusOK {
 		t.Fatalf("disable: %d %s", w.Code, w.Body.String())
 	}
-	if w = doJSON(t, engine, http.MethodPut, path, stale); w.Code != http.StatusConflict {
+	if w = doJSON(t, engine, http.MethodPut, path, stale, draft.Revision); w.Code != http.StatusConflict {
 		t.Fatalf("stale save: %d %s", w.Code, w.Body.String())
 	}
 	row, err := h.store.Get(t.Context(), draft.ID)
@@ -124,6 +125,7 @@ func TestMcpServerToolSelectionRoundTrip(t *testing.T) {
 	h := NewMcpServerHandler(store.NewMcpServerStore(testdb.New(t)), mcpservers.NewManager(ctx), nil, "")
 	engine := newTestEngine()
 	engine.POST("/mcp-servers", wrap(h.Create))
+	engine.GET("/mcp-servers/:id", wrap(h.Get))
 	engine.PUT("/mcp-servers/:id", wrap(h.Update))
 	const base = `{"name":"docs","config":{"endpoint":"https://example.com/mcp","auth_mode":"oauth","oauth_client_id":"client",`
 	w := doJSON(t, engine, http.MethodPost, "/mcp-servers", base+`"enabled_tools":null}}`)
@@ -148,14 +150,14 @@ func TestMcpServerToolSelectionRoundTrip(t *testing.T) {
 		}
 	}
 	check(0, "")
-	if err := h.store.SaveOAuthToken(ctx, created.ID, "test-grant"); err != nil {
+	if err := h.store.SaveCurrentGrant(ctx, created.ID, 1, "test-grant", false); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ tail, grant string }{
 		{`"enabled_tools":["search","chat.postMessage"],"read_only_tools":["chat.postMessage"]}}`, "test-grant"},
 		{`"enabled_tools":["search","chat.postMessage"],"oauth_scopes":"read"}}`, ""},
 	} {
-		w = doJSON(t, engine, http.MethodPut, "/mcp-servers/"+created.ID, base+tc.tail)
+		w = reviewedJSON(t, engine, http.MethodPut, "/mcp-servers/"+created.ID, base+tc.tail)
 		if w.Code != http.StatusOK {
 			t.Fatalf("save offline: %d %s", w.Code, w.Body.String())
 		}
@@ -206,7 +208,7 @@ func TestMcpServerReadOnlyToolsRoundTrip(t *testing.T) {
 		t.Fatalf("read_only_tools after create = %v, want [search fetch]", got)
 	}
 	// An update with the masked header keeps the secret and takes the new list.
-	w = doJSON(t, engine, http.MethodPut, "/mcp-servers/"+created.ID, `{"name":"docs","enabled":true,"config":{"endpoint":"http://x","headers":{"X-Key":"********"},"read_only_tools":["search"]}}`)
+	w = reviewedJSON(t, engine, http.MethodPut, "/mcp-servers/"+created.ID, `{"name":"docs","enabled":true,"config":{"endpoint":"http://x","headers":{"X-Key":"********"},"read_only_tools":["search"]}}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("update: %d %s", w.Code, w.Body.String())
 	}

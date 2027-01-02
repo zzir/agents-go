@@ -2,7 +2,18 @@ import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'src/lib/apiTypes.gen.ts'] },
+  { ignores: ['dist/**', 'src/generated/api/**'] },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/lib/api.ts', 'src/lib/api/transport.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{
+        regex: '(^|/)generated/api(/(?!types[.]gen$).*)?$',
+        allowTypeImports: true,
+        message: 'Call the workbench API adapter so authentication and review checks always apply.',
+      }] }],
+    },
+  },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

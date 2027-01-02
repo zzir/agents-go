@@ -251,6 +251,9 @@ func deleteOwned[T any](c *gin.Context, s *store.CrudStore[T], scopeOf func(*T) 
 	if err != nil {
 		return err
 	}
+	if err := reviewScoped(c, row, true); err != nil {
+		return err
+	}
 	_, owner := scopeOf(row)
 	if err := del(c.Request.Context(), c.Param("id"), owner); err != nil {
 		return err // moved since the check -> 409
@@ -309,6 +312,10 @@ func setScope[T any](c *gin.Context, s *store.CrudStore[T], kind string, scopeOf
 	if err := scopeChangeAllowed(c, scope, cur, owner); err != nil {
 		return err
 	}
+	if err := reviewScoped(c, row, false); err != nil {
+		return err
+	}
+	ctx = c.Request.Context()
 	if err := sameScope(kind, cur, scope); err != nil {
 		return err
 	}
@@ -329,7 +336,7 @@ func setScope[T any](c *gin.Context, s *store.CrudStore[T], kind string, scopeOf
 // the admin gate): bind the new owner, move the row through set, record it.
 func setOwner(c *gin.Context, set func(ctx context.Context, id, ownerID string) error) error {
 	var req SetOwnerRequest
-	if err := c.ShouldBindJSON(&req); err != nil || req.UserID == "" {
+	if err := decodeObject(c, &req, "user_id"); err != nil || req.UserID == "" {
 		return badRequest("user_id is required")
 	}
 	if err := set(c.Request.Context(), c.Param("id"), req.UserID); err != nil {
@@ -380,9 +387,15 @@ func refRefusal(c *gin.Context, kind, name, refScope, refOwner, holderScope, hol
 // runnableRow gates the RUN surface of an agent (a bound session, its tool
 // listing, a playground call): an admin does not run a member's private row (403).
 func runnableRow(c *gin.Context, scope, rowOwner string) error {
+	return executionGate(c, scope, rowOwner, "agent")
+}
+
+func executionGate(c *gin.Context, scope, rowOwner, kind string) error {
+	// Each caller hides a foreign private reference exactly like a missing
+	// one. Only administrators can see a row that they cannot execute.
 	u, ok := server.CurrentUser(c)
-	if ok && u.Role == store.RoleAdmin && !store.Visible(scope, rowOwner, u.ID, false) {
-		return forbidden("an admin does not run a member's private agent")
+	if ok && u.Role == store.RoleAdmin && !(authz.Actor{ID: u.ID, Role: u.Role}).Scoped(authz.Execute, scope, rowOwner) {
+		return forbidden("an admin does not run a member's private " + kind)
 	}
 	return nil
 }

@@ -41,7 +41,12 @@ function toolGroup(name: string): string {
 }
 
 function recordedGeneration(data: PayloadRecord) {
-  const tools = payloadItems(data.tools);
+  const tools = payloadItems(data.tools).map(t => ({
+    name: typeof t.name === 'string' ? t.name : '',
+    description: typeof t.description === 'string' ? t.description : undefined,
+    parameters: isPayloadRecord(t.parameters) ? t.parameters : undefined,
+    strict: t.strict === true,
+  })).filter(t => t.name);
   // Handoffs are part of the tool surface the model saw, replayed as schema-only
   // tools; a trace that recorded only names replays them with an empty schema.
   const handoffs = payloadItems(data.handoffs);
@@ -124,8 +129,8 @@ export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
 
   // The agent's CURRENT tool surface, offered by the picker beyond the traced
   // set for what-if replays; a failed fetch offers nothing, not the previous agent's.
-  const { data: agentToolList, error: agentToolsError } = useApi<PayloadRecord[]>(
-    () => agentId ? (api.agents.tools(agentId) as Promise<PayloadRecord[]>) : Promise.resolve([]),
+  const { data: agentToolList, error: agentToolsError } = useApi(
+    () => agentId ? api.agents.tools(agentId) : Promise.resolve([]),
     [agentId],
   );
   const agentTools = useMemo(
@@ -135,7 +140,7 @@ export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
   // Traced tools first (their traced schema wins on a name collision), then
   // the agent's extras.
   const allTools = useMemo(() => {
-    const out = [...tools];
+    const out: typeof agentTools = [...tools];
     for (const t of agentTools) {
       const n = String(t.name || '');
       if (n && !tracedNames.has(n)) out.push(t);

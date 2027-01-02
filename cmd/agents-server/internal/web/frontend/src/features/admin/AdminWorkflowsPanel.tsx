@@ -17,6 +17,7 @@ import { toast } from '@/lib/toast';
 
 // One workflow, flattened to what this table shows.
 interface WorkflowRow {
+  revision: string;
   id: string;
   name: string;
   detail: string;
@@ -25,7 +26,7 @@ interface WorkflowRow {
 }
 
 const listWorkflows = async (): Promise<WorkflowRow[]> => ((await api.workflows.list()) ?? []).map(w => ({
-  id: w.id || '', name: w.name || '', detail: `${(w.steps || []).length} steps`,
+  id: w.id, revision: w.revision, name: w.name || '', detail: `${(w.steps || []).length} steps`,
   scope: w.scope || 'private', owner_id: w.owner_id,
 }));
 
@@ -44,7 +45,7 @@ export function AdminWorkflowsPanel() {
     const target = row.scope === 'global' ? 'private' : 'global';
     if (!(await confirm(scopeFlipPrompt(row.name, target, { id: row.owner_id, label: row.owner_id ? labelFor(row.owner_id) : undefined })))) return;
     try {
-      await api.workflows.setScope(row.id, target);
+      await api.workflows.setScope(row.id, target, row);
       reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to change the scope.');

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mockRequest } from '@/lib/api/mockRequest';
 import '@/features/agents/agentPanelMocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, useState } from 'react';
@@ -28,7 +29,7 @@ const providers = [
   { id: 'keyless', name: 'Keyless', owner_id: 'me' },
   { id: 'other', name: 'Other', owner_id: 'other', scope: 'private', api_key: '********' },
 ];
-const sharedAgent = { id: 'shared', name: 'Writer', provider_id: 'team', model: 'example', scope: 'global', owner_id: 'other' };
+const sharedAgent = { revision: 'agent.1', set_revision: 'set', skills: [], id: 'shared', name: 'Writer', provider_id: 'team', model: 'example', scope: 'global', owner_id: 'other' };
 let agent: Record<string, unknown>;
 let unsupported: string[];
 const writes: Record<string, unknown>[] = [];
@@ -71,7 +72,8 @@ beforeEach(() => {
   agent = sharedAgent;
   unsupported = ['reasoning.summary', 'response_include'];
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('fetch', async (url: string, opts: RequestInit) => {
+  vi.stubGlobal('fetch', async (input: Request | string, init?: RequestInit) => {
+  const { url, opts } = await mockRequest(input, init);
     if (opts.body) writes.push(JSON.parse(String(opts.body)));
     if (url === '/api/v1/providers') return Response.json(providers);
     if (url === '/api/v1/provider-types') return Response.json([{ type: 'chat_completions', unsupported }, { type: 'openai', decision_api: 'decisions' }, { type: 'system_one', decision_api: 'systemone' }]);
@@ -98,8 +100,8 @@ afterEach(() => {
 });
 
 describe('First session', () => {
-  const ready = { id: 'fresh', owner_id: 'me', name: 'Main', api_key: '********' };
-  const created = { id: 'chosen', name: 'Writer', provider_id: ready.id, owner_id: 'me' };
+  const ready = { type: 'openai', revision: 'p.1', id: 'fresh', owner_id: 'me', name: 'Main', api_key: '********' };
+  const created = { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'chosen', name: 'Writer', provider_id: ready.id, owner_id: 'me' };
   const start = vi.fn();
   const providerAction = (text: string) => act(async () => {
     [...host.querySelectorAll<HTMLButtonElement>('aside button')].find(b => b.textContent === text)!.click();
@@ -146,7 +148,7 @@ describe('First session', () => {
     await open();
     type(host.querySelector<HTMLInputElement>('aside input[type=password]')!, 'new-key');
     await providerAction('Save changes');
-    expect(update).toHaveBeenCalledWith(ready.id, expect.objectContaining({ api_key: 'new-key' }));
+    expect(update).toHaveBeenCalledWith(ready.id, expect.objectContaining({ api_key: 'new-key' }), expect.objectContaining({ revision: ready.revision }));
     expect(endpoint()).toBe(ready.id);
     expect(nameField().value).toBeTruthy();
     expect(model().value).toBe('');
@@ -209,7 +211,7 @@ describe('First session', () => {
   it('offers only usable chat providers and preserves a draft when changing steps', async () => {
     vi.spyOn(api.providers, 'list').mockResolvedValue([
       ready, { ...ready, id: 'decision', type: 'system_one' }, { ...ready, id: 'foreign', owner_id: 'other' },
-      { id: 'pending', owner_id: 'me', auth_mode: 'chatgpt_login' }, { id: 'blank', owner_id: 'me' },
+      { ...ready, name: 'Pending', api_key: '', id: 'pending', owner_id: 'me', auth_mode: 'chatgpt_login' }, { ...ready, name: 'Blank', api_key: '', id: 'blank', owner_id: 'me' },
     ]);
     vi.spyOn(api.agents, 'list').mockResolvedValue([]);
     await open('agents');
@@ -232,7 +234,7 @@ describe('First session', () => {
     const account = { ...ready, auth_mode: 'chatgpt_login', api_key: '' };
     vi.spyOn(api.providers, 'list').mockResolvedValueOnce([account]).mockResolvedValue([{ ...account, chatgpt_logged_in: true }]);
     vi.spyOn(api.chatgpt, 'login').mockResolvedValue({ authorize_url: 'https://example.test' });
-    vi.spyOn(api.chatgpt, 'complete').mockResolvedValue({});
+    vi.spyOn(api.chatgpt, 'complete').mockResolvedValue(undefined);
     vi.spyOn(api.agents, 'list').mockResolvedValueOnce([]).mockResolvedValue([created]);
     vi.spyOn(api.agents, 'create').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(created);
     await open();
@@ -699,7 +701,7 @@ it('saves a decision agent without generation defaults or model listing', async 
     type(model(), 'jev-latest');
     await action('Create agent');
     expect(modelRequests).toEqual([]);
-    expect(writes[writes.length - 1]).toEqual({ name: 'Review', avatar: '', description: '', behavior: { purpose: 'decision' }, model: 'jev-latest', provider_id: 'jev' });
+    expect(writes[writes.length - 1]).toEqual({ skills: [], name: 'Review', avatar: '', description: '', behavior: { purpose: 'decision' }, model: 'jev-latest', provider_id: 'jev' });
   } finally {
     providers.pop();
   }

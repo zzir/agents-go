@@ -155,6 +155,7 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (protocol.Use
 	}
 	info := userInfoOf(u)
 	info.Credential = tok.Kind
+	info.TokenID, info.AccountVersion = tok.ID, u.EditVersion
 	return info, nil
 }
 

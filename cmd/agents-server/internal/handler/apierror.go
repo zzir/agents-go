@@ -3,7 +3,6 @@ package handler
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"unicode/utf8"
@@ -79,6 +78,9 @@ func classify(err error) *apiError {
 	if e, ok := errors.AsType[*apiError](err); ok {
 		return e
 	}
+	if errors.Is(err, store.ErrRevisionConflict) {
+		return &apiError{status: http.StatusConflict, code: protocol.CodeRevisionConflict, message: "The record changed. Review it again."}
+	}
 	if e := lifecycle(err); e != nil {
 		return e
 	}
@@ -89,6 +91,8 @@ func classify(err error) *apiError {
 		return badRequest("no such user")
 	case errors.Is(err, store.ErrProviderRef), errors.Is(err, store.ErrProviderScope), errors.Is(err, store.ErrSlackMCPPrivate):
 		return badRequest(err.Error())
+	case errors.Is(err, store.ErrWriterRevoked):
+		return forbidden(store.ErrWriterRevoked.Error())
 	case errors.Is(err, store.ErrPrivateContext), errors.Is(err, store.ErrManagementAccess):
 		return forbidden(err.Error())
 	case errors.Is(err, store.ErrReferenced), errors.Is(err, store.ErrSameScope), errors.Is(err, store.ErrOwnershipChanged), errors.Is(err, store.ErrSlackOAuthMove),
@@ -96,8 +100,6 @@ func classify(err error) *apiError {
 		return conflict(err.Error())
 	case errors.Is(err, store.ErrNotFound):
 		return errNotFound
-	case errors.Is(err, store.ErrRevisionConflict): // the client re-reads and retries
-		return conflict(err.Error())
 	case store.IsMalformedID(err):
 		return badRequest("malformed id")
 	}
@@ -189,7 +191,7 @@ func nameFits(name string) error {
 // bindOptional binds a JSON body that may be absent: none is the zero request,
 // anything else must parse or the answer is 400.
 func bindOptional(c *gin.Context, req any) error {
-	if err := c.ShouldBindJSON(req); err != nil && !errors.Is(err, io.EOF) {
+	if err := readObject(c, req, true); err != nil {
 		return badRequest(err.Error())
 	}
 	return nil
@@ -200,4 +202,9 @@ func bindOptional(c *gin.Context, req any) error {
 func created(c *gin.Context, id string, body any) {
 	server.SetAuditResource(c, id)
 	c.JSON(http.StatusCreated, body)
+}
+
+// syncPending reports a committed write whose runtime refresh failed.
+func syncPending() *apiError {
+	return &apiError{status: http.StatusServiceUnavailable, code: protocol.CodeSyncPending, message: "Saved. Refresh to check runtime status before making another change."}
 }

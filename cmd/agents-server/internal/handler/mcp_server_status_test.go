@@ -65,7 +65,7 @@ func TestMcpServerConnectRejectsDisabled(t *testing.T) {
 	if err := mcpStore.Create(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
-	if w := doJSON(t, engine, http.MethodPost, "/mcp-servers/"+cfg.ID+"/connect", ""); w.Code != http.StatusConflict {
+	if w := doJSON(t, engine, http.MethodPost, "/mcp-servers/"+cfg.ID+"/connect", "", cfg.Revision); w.Code != http.StatusConflict {
 		t.Fatalf("connect on disabled server: got %d, want 409 (body %s)", w.Code, w.Body.String())
 	}
 }
@@ -86,7 +86,7 @@ func TestMcpServerUpdateDisableReportsDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := `{"name":"fs","enabled":false,"config":{"endpoint":"http://x"}}`
-	w := doJSON(t, engine, http.MethodPut, "/mcp-servers/"+cfg.ID, body)
+	w := doJSON(t, engine, http.MethodPut, "/mcp-servers/"+cfg.ID, body, cfg.Revision)
 	if w.Code != http.StatusOK {
 		t.Fatalf("update: got %d (body %s)", w.Code, w.Body.String())
 	}

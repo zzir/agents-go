@@ -53,7 +53,11 @@ func TestIMTopicHistory(t *testing.T) {
 	if rows := query("crescent", "&origin=chat"); len(rows) != 0 {
 		t.Fatal(rows)
 	}
-	if rows := query("crescent", "&before="+short); len(rows) != 0 {
+	cursor := query("crescent", "")[1].Cursor
+	if w := serve(r.engine, as(memberUser, "GET", "/api/v1/sessions?limit=1&q=changed&before="+cursor, "")); w.Code != 404 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if rows := query("crescent", "&before="+cursor); len(rows) != 0 {
 		t.Fatal(rows)
 	}
 	for _, bot := range []*store.IMAccount{
@@ -90,13 +94,13 @@ func TestIMTopicHistory(t *testing.T) {
 	}
 	// Renaming to the exact generated topic still pins the literal text.
 	const literal = "Ask @U1 with @U3 @U4"
-	w := serve(r.engine, as(memberUser, http.MethodPatch, "/api/v1/sessions/"+body, `{"name":"`+literal+`"}`))
+	w := serve(r.engine, withSnapshot(r.engine, as(memberUser, http.MethodPatch, "/api/v1/sessions/"+body, `{"name":"`+literal+`"}`)))
 	if w.Code != http.StatusOK {
 		t.Fatal(w.Body.String())
 	}
 	var saved store.Session
 	for _, method := range []string{http.MethodGet, http.MethodPatch} {
-		w = serve(r.engine, as(memberUser, method, "/api/v1/sessions/"+body, `{"pinned":true}`))
+		w = serve(r.engine, withSnapshot(r.engine, as(memberUser, method, "/api/v1/sessions/"+body, `{"pinned":true}`)))
 		if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil || w.Code != 200 || saved.Name != literal {
 			t.Fatalf("manual title lost: %s", w.Body.String())
 		}
@@ -182,7 +186,7 @@ func TestIMSessionSource(t *testing.T) {
 	}
 	patch := func(body string, want string) {
 		t.Helper()
-		w := serve(r.engine, as(memberUser, http.MethodPatch, "/api/v1/sessions/"+s.ID, body))
+		w := serve(r.engine, withSnapshot(r.engine, as(memberUser, http.MethodPatch, "/api/v1/sessions/"+s.ID, body)))
 		var row store.Session
 		if err := json.Unmarshal(w.Body.Bytes(), &row); err != nil || w.Code != 200 || row.Name != want {
 			t.Fatalf("patch: %d %s", w.Code, w.Body)

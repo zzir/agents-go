@@ -1,3 +1,4 @@
+import type { ProtocolPatView } from '@/lib/api/types';
 import { OverflowText } from '@/components/OverflowText';
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ActionList, Button, Flash, FormControl, Heading, IconButton, Label, PageHeader, Stack, TextInput, useConfirm } from '@primer/react';
@@ -12,7 +13,7 @@ import { ToggleRow } from '@/components/ToggleRow';
 import { UserAvatar, displayName } from '@/components/UserAvatar';
 import { ListTable, RowMenu, actionsColumn } from '@/components/ListTable';
 import { LoadError } from '@/components/LoadError';
-import { api, authConfig, type ApiSchemas, type AuthConfig } from '@/lib/api';
+import { api, authConfig, type AuthConfig } from '@/lib/api';
 import { useApi, useCopy } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
 import { useDesktopNotifications } from '@/lib/useDesktopNotifications';
@@ -20,7 +21,7 @@ import { formatTime } from '@/lib/time';
 import { parseOptionalPositive } from '@/lib/numericField';
 import { toast } from '@/lib/toast';
 
-type PatView = ApiSchemas['protocol.PatView'];
+type PatView = ProtocolPatView;
 type PatRow = Omit<PatView, 'id'> & { id: string };
 
 // Personal preferences belong to the browser. Only OAuth accounts have PATs.

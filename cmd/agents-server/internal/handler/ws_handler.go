@@ -223,14 +223,15 @@ func (h *WSHandler) subscribe(conn *server.WSConn, subs *connSubs, runID string,
 func (h *WSHandler) handleRunCreate(conn *server.WSConn, msg protocol.RunCreate) {
 	// Only the session's owner starts runs in it; a foreign session reads as
 	// absent, the same as a missing one.
-	if sess, err := h.sessions.Get(conn.Context(), msg.SessionID); err != nil || sess.OwnerID != conn.User.ID {
+	sess, err := h.sessions.Get(conn.Context(), msg.SessionID)
+	if err != nil || sess.OwnerID != conn.User.ID {
 		_ = conn.WriteJSON(&protocol.Envelope{Type: protocol.EventRunError, Payload: mustJSON(protocol.RunError{
 			SessionID: msg.SessionID, InputID: msg.InputID, Code: protocol.CodeSessionNotFound, Message: "session not found: " + msg.SessionID,
 		})})
 		return
 	}
 	// OnRunAttach attaches every connection of the owner before the first event.
-	_, err := h.runner.StartRun(msg.SessionID, msg.AgentConfigID, msg.WorkspaceID, bridge.RunInput{Direct: true, Text: msg.Input, AttachmentIDs: msg.AttachmentIDs, Intent: msg.Intent, InputID: msg.InputID, AbandonRunID: msg.AbandonRunID}, nil)
+	_, err = h.runner.StartRun(msg.SessionID, msg.AgentConfigID, msg.WorkspaceID, bridge.RunInput{Admission: sess, Direct: true, Text: msg.Input, AttachmentIDs: msg.AttachmentIDs, Intent: msg.Intent, InputID: msg.InputID, AbandonRunID: msg.AbandonRunID}, nil)
 	if err == nil {
 		h.audit(conn, "ws.run.create", msg.SessionID, "")
 	}
