@@ -40,7 +40,7 @@ func TestIMApprovalClaimAndStaleClick(t *testing.T) {
 		var posts []IMOutbound
 		var calls []PendingToolCall
 		for i, id := range ids {
-			calls = append(calls, PendingToolCall{ToolCallID: id, ToolName: "exec_command", ApprovalID: version})
+			calls = append(calls, PendingToolCall{ToolCallID: id, ToolName: "read_file", ApprovalID: version})
 			posts = append(posts, IMOutbound{Kind: "approval", Text: "run a command", Part: i + 1, Parts: len(ids), Approval: &IMApproval{ApprovalID: version, CallID: id, Buttons: true}})
 		}
 		raw, _ := json.Marshal(calls)

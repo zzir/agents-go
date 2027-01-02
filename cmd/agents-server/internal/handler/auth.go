@@ -1,11 +1,14 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
 
 	"github.com/gin-gonic/gin"
 
@@ -25,6 +28,7 @@ type AuthHandler struct {
 	// Conns closes a user's live WebSocket connections when a credential
 	// or role they were opened under goes away (nil: nothing to close).
 	Conns *server.ConnTracker
+	IM    *IMHandler
 }
 
 // NewAuthHandler returns an AuthHandler over the given service and stores
@@ -153,6 +157,11 @@ func (h *AuthHandler) PatchUser(c *gin.Context) error {
 	// Close what the old role opened; a still-enabled client reconnects as what
 	// it is now.
 	h.Conns.CloseForUser(id, "account changed")
+	if h.IM != nil && (req.Role != nil || req.Disabled != nil) {
+		if err := h.IM.syncDisabled(context.WithoutCancel(c.Request.Context()), id); err != nil {
+			return err
+		}
+	}
 	if req.Disabled != nil && *req.Disabled {
 		if _, err := h.tokens.RevokeAllForUser(c.Request.Context(), id); err != nil {
 			return err
@@ -374,6 +383,8 @@ func (h *AuthHandler) Me(c *gin.Context) error {
 	if !ok {
 		return unauthorized("unauthorized")
 	}
+	u.Capabilities = (authz.Actor{ID: u.ID, Role: u.Role}).Capabilities()
+	u.ManagementApproval = authz.CanDecide(u.Credential)
 	c.JSON(http.StatusOK, u)
 	return nil
 }

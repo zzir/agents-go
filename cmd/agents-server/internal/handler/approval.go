@@ -122,6 +122,9 @@ func (h *ApprovalHandler) Approve(c *gin.Context) error {
 	if err := bindOptional(c, &req); err != nil { // absent → once
 		return err
 	}
+	if req.ManagementCredential != "" {
+		c.Request = c.Request.WithContext(bridge.WithManagementCredential(c.Request.Context(), req.ManagementCredential))
+	}
 	return h.resolve(c, true, req.toScope(), "", req.MemoryScope)
 }
 
@@ -207,7 +210,9 @@ func (h *ApprovalHandler) ApproveAll(c *gin.Context) error {
 // approveReq is the optional body of an approve request. Scope extends an
 // exec_command decision: "once" (default), "same" (this exact command), "all".
 type approveReq struct {
-	Scope string `json:"scope"`
+	// ManagementCredential supplies a fresh key only for a preview requesting it.
+	ManagementCredential string `json:"management_credential,omitempty"`
+	Scope                string `json:"scope"`
 	// MemoryScope is required for a choice of destinations and for any IM agent write.
 	MemoryScope string `json:"memory_scope,omitempty"`
 }
@@ -232,7 +237,8 @@ func (h *ApprovalHandler) resolve(c *gin.Context, approve bool, scope bridge.App
 		return errNotFound
 	}
 	server.SetAuditDetail(c, auditDecision(approve, scope, p.call))
-	runID, _, err := resolveReviewedCall(c.Request.Context(), h.runner, p, approve, scope, reason, target)
+	user, _ := server.CurrentUser(c)
+	runID, _, err := resolveReviewedCall(bridge.WithDecisionActor(c.Request.Context(), user), h.runner, p, approve, scope, reason, target)
 	if err != nil {
 		return h.resolveError(err)
 	}
@@ -249,6 +255,9 @@ func (h *ApprovalHandler) resolve(c *gin.Context, approve bool, scope bridge.App
 func (h *ApprovalHandler) resolveError(err error) error {
 	if errors.Is(err, store.ErrIMAccess) {
 		return conflict("approval is unavailable for this audience")
+	}
+	if errors.Is(err, bridge.ErrCredentialOrder) {
+		return conflict(bridge.ErrCredentialOrder.Error())
 	}
 	if errors.Is(err, bridge.ErrCommandScopeChanged) {
 		return conflict(bridge.ErrCommandScopeChanged.Error())

@@ -812,12 +812,29 @@ func deleteIMSession(ctx context.Context, tx bun.Tx, id string) error {
 
 // DeleteAccount retains visible history as detached, read-only sessions.
 func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version int) error {
+	return s.removeConnection(ctx, id, owner, version, false)
+}
+
+func (s *IMStore) removeConnection(ctx context.Context, id, actor string, version int, release bool) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if release {
+			if err := requireIMAdmin(ctx, tx, actor); err != nil {
+				return err
+			}
+		}
 		var a IMAccount
 		if err := lockRow(ctx, tx, &a, "id=?", id); err != nil {
 			return err
 		}
-		if a.OwnerID != owner {
+		if release {
+			var u User
+			if err := shareRow(ctx, tx, &u, "id=?", a.OwnerID); err != nil {
+				return err
+			}
+			if u.DisabledAt.IsZero() {
+				return ErrIMConflict
+			}
+		} else if a.OwnerID != actor {
 			return ErrNotFound
 		}
 		if a.Enabled || a.Version != version {

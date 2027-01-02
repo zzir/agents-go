@@ -27,7 +27,9 @@ run `./scripts/ci.sh frontend`. Both run
 `npm run lint` before the build (`tsc --noEmit`, `vitest run`, `vite build`,
 then gzip) and `npm audit --omit=dev --audit-level=high` afterward.
 `package-lock.json` is gitignored, so CI audits the dependency tree it
-resolved for that build.
+resolved for that build. After dependency changes, also run
+`npm audit --include=dev` in `internal/web/frontend` to check the tooling
+used for linting, API generation, tests and builds.
 
 See [Configure System Agents](../../docs/tutorial/workbench.md#configure-system-agents) for the built-in model tasks.
 See [Organizing memory files](../../docs/howto/workbench-memory.md) for the

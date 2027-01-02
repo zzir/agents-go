@@ -58,8 +58,8 @@ done
 run_ci --strict
 dsn='postgres://postgres:test@127.0.0.1:49152/agents_test?sslmode=disable'
 pattern=$(awk '$1 == "go" && $4 == "-run" {print $5}' "$TRACE")
-focused="go test -count=1 -run $pattern ./internal/store ./internal/bridge ./internal/handler ./internal/im"
-full="go test -count=1 ./internal/store ./internal/bridge ./internal/handler ./internal/im/..."
+focused="go test -count=1 -run $pattern ./internal/store ./internal/bridge ./internal/handler ./internal/management ./internal/im"
+full="go test -count=1 ./internal/store ./internal/bridge ./internal/handler ./internal/management ./internal/im/..."
 grep -Fxq "go test -count=1 ./sessions sdk=$dsn" "$TRACE"
 grep -Fxq "$focused pg=$dsn" "$TRACE"
 assert_postgres_cleanup

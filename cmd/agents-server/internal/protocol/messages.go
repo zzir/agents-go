@@ -149,7 +149,8 @@ type ToolApprove struct {
 	// Scope extends an exec_command approval: "once" (default), "same" or "all".
 	Scope string `json:"scope,omitempty"`
 	// MemoryScope selects a reviewed IM memory destination ("agent" or "chat").
-	MemoryScope string `json:"memory_scope,omitempty"`
+	MemoryScope          string `json:"memory_scope,omitempty"`
+	ManagementCredential string `json:"management_credential,omitempty"`
 }
 
 // ToolReject uses the same pause identity as ToolApprove, with an optional reason.
@@ -307,6 +308,7 @@ type RunInjected struct {
 // RunToolCall is emitted when the agent invokes a tool (or requests approval for one).
 type RunToolCall struct {
 	ApprovalID            string          `json:"approval_id,omitempty"`
+	ManagementPreview     json.RawMessage `json:"management_preview,omitempty"`
 	MemoryPreview         json.RawMessage `json:"memory_preview,omitempty"`
 	CommandReview         string          `json:"command_review,omitempty"`
 	OnceOnly              bool            `json:"once_only,omitempty"`

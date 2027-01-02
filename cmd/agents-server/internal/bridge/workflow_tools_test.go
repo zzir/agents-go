@@ -3,9 +3,12 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +16,8 @@ import (
 	"time"
 
 	"github.com/zzir/agents-go/agents"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/management"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
@@ -122,7 +127,7 @@ func callOutput(callID, name, args string) []any {
 }
 
 // workflowToolsFixture is a runner with the workflow store, three agents
-// (planner / coder / reviewer, coder opted into authoring) on the given model
+// (planner / coder / reviewer, coder with tasks) on the given model
 // endpoint, and a chat session.
 func workflowToolsFixture(t *testing.T, modelURL string) (runner *Runner, sess *store.Session, coder *store.AgentConfig) {
 	t.Helper()
@@ -135,7 +140,6 @@ func workflowToolsFixture(t *testing.T, modelURL string) (runner *Runner, sess *
 	for _, name := range []string{"planner", "coder", "reviewer"} {
 		ac := &store.AgentConfig{OwnerID: store.LocalUserID, Scope: store.ScopeGlobal, Name: name, Model: "gpt-test", ProviderID: pid}
 		if name == "coder" {
-			ac.Behavior.WorkflowAuthoring = true
 			ac.Behavior.Subagents = true
 			coder = ac
 		}
@@ -148,6 +152,241 @@ func workflowToolsFixture(t *testing.T, modelURL string) (runner *Runner, sess *
 		t.Fatal(err)
 	}
 	return runner, sess, coder
+}
+
+func TestPGManagement(t *testing.T) {
+	if os.Getenv("AGENTS_PG_TEST_DSN") == "" {
+		t.Skip("PostgreSQL not configured")
+	}
+	t.Run("workflow", TestManagementWorkflow)
+	t.Run("siblings", TestManagementSiblingDecisions)
+	t.Run("discard", TestDiscardManagement)
+}
+
+func TestDiscardManagement(t *testing.T) {
+	ctx := t.Context()
+	r, sess, a := workflowToolsFixture(t, "https://example.test")
+	for _, status := range []string{"expired", "invalidated", "cancelled"} {
+		run := store.NewID()
+		m := management.Run{RunID: run, Binding: &store.ManagementBinding{Owner: sess.OwnerID, Agent: a.ID, SessionID: sess.ID, Gen: sess.Gen}, Reviews: map[string]*management.Review{}}
+		for _, call := range []string{"pending", "approved", "committed"} {
+			rev := &management.Review{Digest: "digest", ApprovalID: store.NewID(), Preview: store.ManagementPreview{ID: store.NewID(), Resource: "workflows", Action: "create"}}
+			m.Reviews[call] = rev
+			if call != "pending" {
+				op := rev.Operation(m.Binding, run, call, true)
+				op.Status = call
+				if _, err := r.db.NewInsert().Model(op).Exec(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		state, err := json.Marshal(map[string]any{"extra": map[string]any{managementKey: &m}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &store.PendingApproval{RunID: run, SessionID: sess.ID, AgentConfigID: a.ID, State: string(state)}
+		if err := r.Deps.PendingApprovals.Save(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		p, err = r.Deps.PendingApprovals.Get(ctx, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.discardPause(ctx, p, status); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.discardPause(ctx, p, status); !errors.Is(err, store.ErrNotFound) {
+			t.Fatal("second claim", err)
+		}
+		for call, rev := range m.Reviews {
+			op := store.ManagementOperation{ID: rev.Preview.ID}
+			if err := r.db.NewSelect().Model(&op).WherePK().Scan(ctx); err != nil {
+				t.Fatal(err)
+			}
+			want := status
+			if call == "committed" {
+				want = call
+			}
+			if op.Status != want {
+				t.Fatalf("%s: got %q want %q", call, op.Status, want)
+			}
+		}
+	}
+}
+
+func TestManagementSiblingDecisions(t *testing.T) {
+	ctx := t.Context()
+	const key = "fake-credential-sibling"
+	model, srv := newRecordingModel(t, func(n int, _ []byte) []any {
+		if n == 1 {
+			return append(callOutput("sandbox", "configure_sandbox", `{"operation":"create","config":{"name":"external","type":"e2b","e2b":{"template_id":"workbench","auto_pause":true}}}`), callOutput("provider", "configure_provider", `{"operation":"create","config":{"name":"target","type":"chat_completions","base_url":"https://example.invalid"}}`)...)
+		}
+		return sayOutput("done")
+	})
+	r, sess, a := workflowToolsFixture(t, srv.URL)
+	if err := r.Deps.AgentConfigs.SetScope(ctx, a.ID, store.ScopePrivate, a.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	a.Scope = store.ScopePrivate
+	a.Skills = store.StringList{}
+	a.Behavior.Management = &authz.Grants{Enabled: true, Providers: []authz.Action{authz.Create}, Sandboxes: []authz.Action{authz.Create}}
+	if err := r.Deps.AgentConfigs.Update(ctx, a.ID, a, nil); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan *RunOutcome, 3)
+	finish := func(o *RunOutcome) { done <- o }
+	wait := func(pause bool) {
+		t.Helper()
+		select {
+		case o := <-done:
+			if o.Interrupted != pause || o.ErrCode != "" {
+				t.Fatal("unexpected segment", o.ErrCode, o.ErrMessage)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("no outcome")
+		}
+	}
+	run, err := r.StartRun(sess.ID, a.ID, "", RunInput{Direct: true, Text: "configure both"}, finish)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(true)
+	decide := func(id, secret string) (*store.PendingApproval, error) {
+		t.Helper()
+		p, call, err := r.Deps.PendingApprovals.FindCall(ctx, run, id)
+		if err != nil || call.ManagementPreview == nil || strings.Contains(p.State, key) {
+			t.Fatal("invalid saved pause", err)
+		}
+		owner := WithDecisionActor(ctx, protocol.UserInfo{ID: sess.OwnerID, Credential: "session"})
+		_, _, err = r.ResolveOwnedCall(WithManagementCredential(owner, secret), p, call, true, ApprovalOnce, "", finish)
+		return p, err
+	}
+	first, err := decide("sandbox", key)
+	if !errors.Is(err, ErrCredentialOrder) {
+		t.Fatal("lost a credential on a partial decision", err)
+	}
+	if _, err := decide("provider", ""); err != nil {
+		t.Fatal(err)
+	}
+	wait(true)
+	again, err := decide("sandbox", key)
+	if err != nil || !first.CreatedAt.Equal(again.CreatedAt) {
+		t.Fatal("sibling changed the expiry", err)
+	}
+	wait(false)
+	if strings.Contains(model.bodyOfCall(2), key) {
+		t.Fatal("credential reached the model")
+	}
+	n, err := r.db.NewSelect().Model((*store.ManagementOperation)(nil)).Where("run_id=? AND status='committed'", run).Count(ctx)
+	if err != nil || n != 2 {
+		t.Fatal("committed siblings", n, err)
+	}
+}
+
+func TestManagementWorkflow(t *testing.T) {
+	ctx := t.Context()
+	var actorID string
+	model, srv := newRecordingModel(t, func(n int, body []byte) []any {
+		if n == 1 {
+			return callOutput("call-workflow", "configure_workflow", fmt.Sprintf(`{"operation":"create","config":{"name":"review","description":"Inspect","steps":[{"agent_config_id":"%s","prompt":"inspect"}]}}`, actorID))
+		}
+		return sayOutput("done")
+	})
+	defer srv.Close()
+	r, sess, a := workflowToolsFixture(t, srv.URL)
+	actorID = a.ID
+	if err := r.Deps.AgentConfigs.SetScope(ctx, a.ID, store.ScopePrivate, a.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	a.Scope = store.ScopePrivate
+	a.Skills = store.StringList{}
+	a.Behavior.Management = &authz.Grants{Enabled: true, Workflows: []authz.Action{authz.Create}}
+	if err := r.Deps.AgentConfigs.Update(ctx, a.ID, a, nil); err != nil {
+		t.Fatal(err)
+	}
+	input := TextInput("create workflow")
+	input.Direct = true
+	done := make(chan *RunOutcome, 2)
+	run, err := r.StartRun(sess.ID, a.ID, "", input, func(o *RunOutcome) { done <- o })
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case outcome := <-done:
+		if !outcome.Interrupted {
+			t.Fatalf("expected interruption, got %+v tools %q", outcome, model.toolsOfCall(1))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no pause")
+	}
+	if slices.Contains(model.toolsOfCall(1), "workbench_list") {
+		t.Fatal("unexpected list")
+	}
+	p, call, err := r.Deps.PendingApprovals.FindCall(ctx, run, "call-workflow")
+	if err != nil || call.ManagementPreview == nil {
+		t.Fatal("review", err)
+	}
+	if rows, err := r.Deps.Workflows.List(ctx); err != nil || len(rows) != 0 {
+		t.Fatal("preview wrote a definition", err)
+	}
+	if err := r.Deps.AgentConfigs.SetScope(ctx, a.ID, store.ScopeGlobal, a.OwnerID); !errors.Is(err, store.ErrManagementAccess) {
+		t.Fatal(err)
+	}
+	decide := func(kind string) error {
+		u := protocol.UserInfo{ID: store.LocalUserID, Role: store.RoleAdmin, Credential: kind}
+		_, _, err := r.ResolveOwnedCall(WithDecisionActor(ctx, u), p, call, true, ApprovalOnce, "", func(o *RunOutcome) { done <- o })
+		return err
+	}
+	if err := decide("pat"); !errors.Is(err, store.ErrManagementAccess) {
+		t.Fatal(err)
+	}
+	original := call.ManagementPreview
+	changed := *original
+	changed.After = json.RawMessage(`{"name":"different"}`)
+	call.ManagementPreview = &changed
+	if err := decide("static"); !errors.Is(err, store.ErrManagementAccess) {
+		t.Fatal("approved a different preview with the same ID", err)
+	}
+	call.ManagementPreview = original
+	if _, _, err := r.ResolveOwnedCall(WithDecisionActor(ctx, protocol.UserInfo{ID: store.LocalUserID, Credential: "static"}), p, call, true, ApprovalAll, "", nil); !errors.Is(err, store.ErrManagementAccess) {
+		t.Fatal("standing approval", err)
+	}
+	if err := decide("static"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case outcome := <-done:
+		if outcome.FinalText != "done" {
+			t.Fatalf("%+v", outcome)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no resume")
+	}
+	rows, err := r.Deps.Workflows.List(ctx)
+	if err != nil || len(rows) != 1 || rows[0].Scope != store.ScopePrivate {
+		t.Fatalf("rows=%+v err=%v body=%s", rows, err, model.bodyOfCall(2))
+	}
+	if _, err := r.SessionSummary(ctx, sess.ID, sess.OwnerID, true); !errors.Is(err, store.ErrPrivateContext) {
+		t.Fatal("summary escaped the authorized chat", err)
+	}
+	if _, err := r.SessionNotes(ctx, sess.ID, sess.OwnerID, store.MemoryScopeUser); !errors.Is(err, store.ErrPrivateContext) {
+		t.Fatal("note generation copied protected data", err)
+	}
+	if _, err := r.DraftSkill(ctx, sess.OwnerID, a.ID, sess.ID, "draft"); !errors.Is(err, store.ErrPrivateContext) {
+		t.Fatal("draft used protected history", err)
+	}
+	if _, _, _, err := r.CompactSession(ctx, sess.ID); !errors.Is(err, store.ErrPrivateContext) {
+		t.Fatal("manual compaction used an unverified route", err)
+	}
+	if err := decide("static"); err == nil {
+		t.Fatal("approved twice")
+	}
+	if !store.Protected(ctx, r.db, sess.ID) {
+		t.Fatal("conversation unprotected")
+	}
+	if err := r.Deps.Sessions.SetOwner(ctx, sess.ID, store.LocalUserID); !errors.Is(err, store.ErrPrivateContext) {
+		t.Fatal(err)
+	}
 }
 
 func toolNamed(t *testing.T, tools []*agents.Tool, name string) *agents.Tool {
@@ -183,459 +422,5 @@ func runChat(t *testing.T, runner *Runner, sess *store.Session, ac *store.AgentC
 	case <-time.After(15 * time.Second):
 		t.Fatal("the chat run never finished")
 		return nil
-	}
-}
-
-const buildSpec = `{"name":"build","description":"Implement a feature end to end, with tests",
- "steps":[
-  {"name":"plan","agent":"planner","prompt":"Write a plan.","gate":false,"gate_pass":"","gate_fail":"","pause_before":false,"compact_before":false,"on_success":"","on_failure":""},
-  {"name":"exec","agent":"coder","prompt":"Carry out the plan.","gate":false,"gate_pass":"","gate_fail":"","pause_before":false,"compact_before":false,"on_success":"","on_failure":""},
-  {"name":"verify","agent":"reviewer","prompt":"Run the tests.","gate":true,"gate_pass":"","gate_fail":"","pause_before":false,"compact_before":true,"on_success":"end","on_failure":"exec"}],
- "budget":{"max_steps":0,"max_tokens":0,"max_minutes":0,"max_laps":2}}`
-
-// The pair is offered to a chat run of an agent that opted in, to no other
-// agent, and never to a background run — a step's agent may have opted in,
-// but a step is a task's run and nobody would answer its approval.
-func TestWorkflowAuthoringToolsAreOptInAndChatOnly(t *testing.T) {
-	ctx := context.Background()
-	model, srv := newRecordingModel(t, func(call int, _ []byte) []any {
-		if call == 1 {
-			return callOutput("call_1", SpawnToolName, `{"agent_name":"","workflow":"build","input":"go","label":""}`)
-		}
-		return sayOutput("ok")
-	})
-	runner, sess, coder := workflowToolsFixture(t, srv.URL)
-	// A one-step workflow whose step runs the opted-in agent.
-	wf := &store.Workflow{OwnerID: store.LocalUserID, Name: "build", Description: "Build it", Steps: store.WorkflowSteps{{AgentConfigID: coder.ID, Prompt: "Do it."}}}
-	if err := store.NormalizeWorkflow(wf); err != nil {
-		t.Fatal(err)
-	}
-	if err := runner.Deps.Workflows.Create(ctx, wf); err != nil {
-		t.Fatal(err)
-	}
-
-	runChat(t, runner, sess, coder, "start build")
-	chatTools := model.toolsOfCall(1)
-	for _, want := range []string{WorkflowGetToolName, WorkflowSaveToolName, SpawnToolName} {
-		if !slices.Contains(chatTools, want) {
-			t.Fatalf("chat run tools = %v, want %s", chatTools, want)
-		}
-	}
-	// The execution's step run is the request that carries the step's prompt
-	// (the chat run's own second turn, with the spawn result, comes first).
-	stepTools := model.toolsOfBody(t, "Do it.", 15*time.Second)
-	for _, gone := range []string{WorkflowGetToolName, WorkflowSaveToolName, SpawnToolName} {
-		if slices.Contains(stepTools, gone) {
-			t.Fatalf("background step tools = %v — %s must not be offered", stepTools, gone)
-		}
-	}
-	if len(stepTools) != 0 {
-		t.Fatalf("background step tools = %v, want none (no sandbox, no chat surface)", stepTools)
-	}
-
-	// The planner opted into neither authoring nor delegation.
-	planner, err := runner.agentConfigByName(ctx, "", "planner")
-	if err != nil {
-		t.Fatal(err)
-	}
-	other := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "chat 2"}
-	if err := runner.Deps.Sessions.Create(ctx, other); err != nil {
-		t.Fatal(err)
-	}
-	runChat(t, runner, other, planner, "hello planner")
-	// By content: the first session's wake-up run (the opted-in agent's) may
-	// still be arriving.
-	plannerTools := model.toolsOfBody(t, "hello planner", time.Second)
-	if len(plannerTools) != 0 {
-		t.Fatalf("planner tools = %v, want no tools by default", plannerTools)
-	}
-}
-
-// save_workflow creates by name and updates by name; agents and edges are
-// resolved from names to ids, and a step that keeps its name keeps its id.
-func TestSaveWorkflowCreatesAndUpdatesByName(t *testing.T) {
-	ctx := context.Background()
-	_, srv := newRecordingModel(t, func(int, []byte) []any { return sayOutput("ok") })
-	runner, _, _ := workflowToolsFixture(t, srv.URL)
-	// The one write to shared configuration that happens through a tool is
-	// audited, attributed to the session's owner.
-	var audited []protocol.AuditRecord
-	runner.Deps.RecordAudit = func(_ context.Context, r protocol.AuditRecord) { audited = append(audited, r) }
-	tools := runner.workflowTools(ctx, store.LocalUserID)
-	save := toolNamed(t, tools, WorkflowSaveToolName)
-	if !save.NeedsApproval || save.ReadOnly {
-		t.Fatalf("save_workflow: NeedsApproval=%v ReadOnly=%v, want an approval-gated writer", save.NeedsApproval, save.ReadOnly)
-	}
-	if !toolNamed(t, tools, WorkflowGetToolName).ReadOnly {
-		t.Fatal("get_workflow must be read-only")
-	}
-	if !strings.Contains(save.Description, "coder, planner, reviewer") {
-		t.Fatalf("description = %q, want the agents on offer", save.Description)
-	}
-
-	out := invokeText(t, save, buildSpec)
-	if out != `Created workflow "build" (3 steps).` {
-		t.Fatalf("create said %q", out)
-	}
-	list, err := runner.Deps.Workflows.List(ctx)
-	if err != nil || len(list) != 1 {
-		t.Fatalf("workflows = %d (%v), want 1", len(list), err)
-	}
-	stored := list[0]
-	if len(audited) != 1 || audited[0].Action != "workflow.save" || audited[0].Resource != stored.ID || audited[0].Actor.ID != store.LocalUserID || !strings.Contains(audited[0].Detail, "created") {
-		t.Fatalf("audit after a save = %+v, want workflow.save on the new id by the owner", audited)
-	}
-	if stored.Description != "Implement a feature end to end, with tests" || stored.Budget.MaxLaps != 2 || len(stored.Steps) != 3 {
-		t.Fatalf("stored = %+v", stored)
-	}
-	coder, _ := runner.agentConfigByName(ctx, "", "coder")
-	reviewer, _ := runner.agentConfigByName(ctx, "", "reviewer")
-	plan, exec, verify := stored.Steps[0], stored.Steps[1], stored.Steps[2]
-	if plan.ID == "" || exec.ID == "" || verify.ID == "" || plan.ID == exec.ID {
-		t.Fatalf("step ids not assigned: %+v", stored.Steps)
-	}
-	if exec.AgentConfigID != coder.ID || verify.AgentConfigID != reviewer.ID {
-		t.Fatalf("agents not resolved by name: %+v", stored.Steps)
-	}
-	if verify.OnSuccess != store.WorkflowStepEnd || verify.OnFailure != exec.ID || verify.Gate == nil || !verify.CompactBefore {
-		t.Fatalf("verify step = %+v, want gate, on_success end, on_failure → exec's id", verify)
-	}
-
-	// Update: verify's prompt changes and a fourth step lands; the three kept
-	// steps keep their ids, the new one gets its own, the row count stays one.
-	updated := strings.Replace(buildSpec, `"Run the tests."`, `"Run the tests and lint."`, 1)
-	updated = strings.Replace(updated, `"on_success":"end","on_failure":"exec"}],`,
-		`"on_success":"ship","on_failure":"exec"},
-  {"name":"ship","agent":"coder","prompt":"Commit.","gate":false,"gate_pass":"","gate_fail":"","pause_before":true,"compact_before":false,"on_success":"","on_failure":""}],`, 1)
-	out = invokeText(t, save, updated)
-	if !strings.HasPrefix(out, `Updated workflow "build" (3 → 4 steps)`) {
-		t.Fatalf("update said %q", out)
-	}
-	list, _ = runner.Deps.Workflows.List(ctx)
-	if len(list) != 1 || list[0].ID != stored.ID || len(list[0].Steps) != 4 {
-		t.Fatalf("after update: %d workflows, id %q, %d steps", len(list), list[0].ID, len(list[0].Steps))
-	}
-	now := list[0].Steps
-	if now[0].ID != plan.ID || now[1].ID != exec.ID || now[2].ID != verify.ID {
-		t.Fatalf("kept steps changed ids: %+v vs %+v", now, stored.Steps)
-	}
-	if now[3].ID == "" || now[3].ID == verify.ID || !now[3].PauseBefore || now[2].OnSuccess != now[3].ID || now[2].Prompt != "Run the tests and lint." {
-		t.Fatalf("new step / edge: %+v", now)
-	}
-}
-
-// A save that would not land is refused to the model as text, writes nothing,
-// and — the gate's half — needs no approval, so a person never reviews it.
-func TestSaveWorkflowRefusesWhatWouldNotSave(t *testing.T) {
-	ctx := context.Background()
-	_, srv := newRecordingModel(t, func(int, []byte) []any { return sayOutput("ok") })
-	runner, _, _ := workflowToolsFixture(t, srv.URL)
-	save := toolNamed(t, runner.workflowTools(ctx, store.LocalUserID), WorkflowSaveToolName)
-
-	cases := []struct{ name, spec, want string }{
-		{"unknown agent", strings.Replace(buildSpec, `"agent":"reviewer"`, `"agent":"tester"`, 1), `no agent named "tester" (available: coder, planner, reviewer)`},
-		{"duplicate step name", strings.Replace(buildSpec, `"name":"exec"`, `"name":"Plan"`, 1), `duplicate step name "Plan"`},
-		{"end as a step name", strings.Replace(buildSpec, `"name":"exec"`, `"name":"end"`, 1), `"end" is reserved`},
-		{"edge to nowhere", strings.Replace(buildSpec, `"on_failure":"exec"`, `"on_failure":"fix"`, 1), `on_failure names "fix"`},
-		{"no steps", `{"name":"x","description":"d","steps":[],"budget":{"max_steps":0,"max_tokens":0,"max_minutes":0,"max_laps":0}}`, "at least one step"},
-		{"no description", strings.Replace(buildSpec, `"description":"Implement a feature end to end, with tests"`, `"description":""`, 1), "description is required"},
-		{"gate words without a gate", strings.Replace(buildSpec, `"gate":false,"gate_pass":""`, `"gate":false,"gate_pass":"OK"`, 1), "gate_pass / gate_fail need gate true"},
-		{"same gate words", strings.Replace(buildSpec, `"gate":true,"gate_pass":"","gate_fail":""`, `"gate":true,"gate_pass":"ok","gate_fail":"OK"`, 1), "pass and fail words must differ"},
-	}
-	for _, tc := range cases {
-		out := invokeText(t, save, tc.spec)
-		if !strings.HasPrefix(out, "Nothing was saved: ") || !strings.Contains(out, tc.want) {
-			t.Errorf("%s: said %q, want a refusal mentioning %q", tc.name, out, tc.want)
-		}
-		needs, err := save.NeedsApprovalFunc(ctx, nil, tc.spec, "call")
-		if err != nil || needs {
-			t.Errorf("%s: NeedsApproval = %v (%v), want false — nobody reviews a save that cannot land", tc.name, needs, err)
-		}
-	}
-	if list, _ := runner.Deps.Workflows.List(ctx); len(list) != 0 {
-		t.Fatalf("refusals wrote %d workflows", len(list))
-	}
-	if needs, err := save.NeedsApprovalFunc(ctx, nil, buildSpec, "call"); err != nil || !needs {
-		t.Fatalf("a valid save: NeedsApproval = %v (%v), want true", needs, err)
-	}
-	// Malformed arguments are not a write either.
-	if needs, _ := save.NeedsApprovalFunc(ctx, nil, `{"name":`, "call"); needs {
-		t.Fatal("malformed arguments must not reach a person")
-	}
-}
-
-// get_workflow returns the definition in the save shape: a nameless step is
-// called by its position, edges and agents by name, and what it returns saves
-// back as the same sequence.
-func TestGetWorkflowRoundTrips(t *testing.T) {
-	ctx := context.Background()
-	_, srv := newRecordingModel(t, func(int, []byte) []any { return sayOutput("ok") })
-	runner, _, coder := workflowToolsFixture(t, srv.URL)
-	reviewer, _ := runner.agentConfigByName(ctx, "", "reviewer")
-	tools := runner.workflowTools(ctx, store.LocalUserID)
-	get := toolNamed(t, tools, WorkflowGetToolName)
-
-	if out := invokeText(t, get, `{"name":"build"}`); !strings.Contains(out, "no workflows yet") {
-		t.Fatalf("empty server said %q", out)
-	}
-	// Hub-style: nameless steps, edges by id, a gate with its own words.
-	review := store.WorkflowStep{ID: "s-review", AgentConfigID: reviewer.ID, Prompt: "Review.", Gate: &store.StepGate{Pass: "LGTM", Fail: "NOPE"}}
-	fix := store.WorkflowStep{ID: "s-fix", Name: "fix", AgentConfigID: coder.ID, Prompt: "Fix.", OnSuccess: "s-review"}
-	review.OnSuccess, review.OnFailure = store.WorkflowStepEnd, "s-fix"
-	wf := &store.Workflow{OwnerID: store.LocalUserID, Name: "review", Description: "Review then fix", Steps: store.WorkflowSteps{review, fix}, Budget: store.WorkflowBudget{MaxLaps: 5}}
-	if err := store.NormalizeWorkflow(wf); err != nil {
-		t.Fatal(err)
-	}
-	if err := runner.Deps.Workflows.Create(ctx, wf); err != nil {
-		t.Fatal(err)
-	}
-
-	out := invokeText(t, get, `{"name":"Review"}`)
-	var spec workflowSpec
-	if err := json.Unmarshal([]byte(out), &spec); err != nil {
-		t.Fatalf("get returned %q: %v", out, err)
-	}
-	if spec.Name != "review" || len(spec.Steps) != 2 || spec.Budget.MaxLaps != 5 {
-		t.Fatalf("spec = %+v", spec)
-	}
-	first, second := spec.Steps[0], spec.Steps[1]
-	if first.Name != "Step 1" || first.Agent != "reviewer" || !first.Gate || first.GatePass != "LGTM" || first.OnSuccess != "end" || first.OnFailure != "fix" {
-		t.Fatalf("first step = %+v", first)
-	}
-	if second.Name != "fix" || second.Agent != "coder" || second.OnSuccess != "Step 1" {
-		t.Fatalf("second step = %+v", second)
-	}
-	if out := invokeText(t, get, `{"name":"nope"}`); !strings.Contains(out, `No workflow named "nope". Available: review`) {
-		t.Fatalf("unknown name said %q", out)
-	}
-	if out := invokeText(t, get, `{"name":""}`); !strings.Contains(out, "Available: review") {
-		t.Fatalf("empty name said %q", out)
-	}
-
-	// Saving the read back keeps the ids of both steps: the same sequence,
-	// now with the nameless step named as it was read.
-	spec.Description = "Review, then fix what it finds"
-	back, _ := json.Marshal(spec)
-	if out := invokeText(t, toolNamed(t, tools, WorkflowSaveToolName), string(back)); !strings.HasPrefix(out, `Updated workflow "review" (2 → 2 steps)`) {
-		t.Fatalf("round-trip save said %q", out)
-	}
-	list, _ := runner.Deps.Workflows.List(ctx)
-	if len(list) != 1 || list[0].Steps[0].ID != "s-review" || list[0].Steps[1].ID != "s-fix" || list[0].Steps[0].Name != "Step 1" || list[0].Steps[1].OnSuccess != "s-review" {
-		t.Fatalf("after round trip: %+v", list[0].Steps)
-	}
-}
-
-// End to end: the model's save pauses the run on an approval, the decision
-// resumes it — the rebuilt agent carries the tool — and only then is the
-// definition written; an invalid save never pauses at all.
-func TestSaveWorkflowIsApprovedThenWritten(t *testing.T) {
-	ctx := context.Background()
-	model, srv := newRecordingModel(t, func(call int, _ []byte) []any {
-		switch call {
-		case 1:
-			return callOutput("call_1", WorkflowSaveToolName, buildSpec)
-		case 3: // the second conversation: an invalid save
-			return callOutput("call_2", WorkflowSaveToolName, strings.Replace(buildSpec, `"agent":"reviewer"`, `"agent":"tester"`, 1))
-		}
-		return sayOutput("saved")
-	})
-	runner, sess, coder := workflowToolsFixture(t, srv.URL)
-
-	first := runChat(t, runner, sess, coder, "save the build workflow")
-	if !first.Interrupted {
-		t.Fatalf("outcome = %+v, want a pause", first)
-	}
-	if list, _ := runner.Deps.Workflows.List(ctx); len(list) != 0 {
-		t.Fatalf("written before approval: %d workflows", len(list))
-	}
-	if pending, _, err := runner.Deps.PendingApprovals.FindCall(ctx, first.RunID, "call_1"); err != nil || pending.RunID != first.RunID {
-		t.Fatalf("pending approval = %+v (%v), want one on the run", pending, err)
-	}
-
-	resumed := make(chan *RunOutcome, 1)
-	runID, _, err := runner.resolveTestCall(ctx, first.RunID, "call_1", true, ApprovalOnce, "", func(o *RunOutcome) { resumed <- o })
-	if err != nil {
-		t.Fatalf("approve: %v", err)
-	}
-	if runID != first.RunID {
-		t.Fatalf("approval resumed %q, want %q", runID, first.RunID)
-	}
-	select {
-	case o := <-resumed:
-		if o.Interrupted || o.ErrMessage != "" || o.FinalText != "saved" {
-			t.Fatalf("resumed outcome = %+v", o)
-		}
-	case <-time.After(15 * time.Second):
-		t.Fatal("the resumed run never finished")
-	}
-	list, _ := runner.Deps.Workflows.List(ctx)
-	if len(list) != 1 || list[0].Name != "build" || len(list[0].Steps) != 3 {
-		t.Fatalf("after approval: %+v", list)
-	}
-	if !strings.Contains(model.bodyOfCall(2), `Created workflow \"build\"`) {
-		t.Fatalf("the model was not told the outcome: %s", model.bodyOfCall(2))
-	}
-
-	// The invalid save: no pause, the refusal goes straight back to the model.
-	other := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "chat 2"}
-	if err := runner.Deps.Sessions.Create(ctx, other); err != nil {
-		t.Fatal(err)
-	}
-	second := runChat(t, runner, other, coder, "save a broken workflow")
-	if second.Interrupted || second.ErrMessage != "" {
-		t.Fatalf("invalid save outcome = %+v, want no pause and no error", second)
-	}
-	if !strings.Contains(model.bodyOfCall(4), `Nothing was saved: step 3 (verify): no agent named`) {
-		t.Fatalf("the model was not told why: %s", model.bodyOfCall(4))
-	}
-	if list, _ := runner.Deps.Workflows.List(ctx); len(list) != 1 {
-		t.Fatalf("the invalid save wrote: %d workflows", len(list))
-	}
-}
-
-// Everyone carries save_workflow now: a member's save lands in their own
-// private set, and editing a GLOBAL definition through the tool stays the
-// admin's act (decisions §5.29).
-func TestSaveWorkflowScopes(t *testing.T) {
-	ctx := context.Background()
-	model, srv := newRecordingModel(t, func(int, []byte) []any { return sayOutput("ok") })
-	runner, _, coder := workflowToolsFixture(t, srv.URL)
-	users := store.NewUserStore(runner.db)
-	runner.Deps.Users = users
-	if _, err := users.EnsureLocalUser(ctx); err != nil {
-		t.Fatal(err)
-	}
-	member := &store.User{ID: store.NewID(), Email: "m@example.com", Role: store.RoleMember}
-	if _, err := runner.db.NewInsert().Model(member).Exec(ctx); err != nil {
-		t.Fatal(err)
-	}
-
-	theirs := &store.Session{OwnerID: member.ID, ID: store.NewID(), Name: "member chat"}
-	if err := runner.Deps.Sessions.Create(ctx, theirs); err != nil {
-		t.Fatal(err)
-	}
-	runChat(t, runner, theirs, coder, "member asks")
-	memberTools := model.toolsOfBody(t, "member asks", time.Second)
-	if !slices.Contains(memberTools, WorkflowSaveToolName) || !slices.Contains(memberTools, WorkflowGetToolName) {
-		t.Fatalf("member run tools = %v, want both workflow tools", memberTools)
-	}
-
-	// A member's save creates a PRIVATE definition owned by them.
-	spec := workflowSpec{Name: "member-flow", Description: "when the member asks",
-		Steps: []workflowStep{{Name: "one", Agent: "coder", Prompt: "do it"}}}
-	if _, err := runner.saveWorkflow(ctx, member.ID, spec); err != nil {
-		t.Fatalf("member save: %v", err)
-	}
-	list, err := runner.Deps.Workflows.List(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved *store.Workflow
-	for i := range list {
-		if list[i].Name == "member-flow" {
-			saved = &list[i]
-		}
-	}
-	if saved == nil || saved.Scope != store.ScopePrivate || saved.OwnerID != member.ID {
-		t.Fatalf("member save landed as %+v, want private owned by the member", saved)
-	}
-
-	// A definition somebody ELSE authored refuses the member's edit through the
-	// tool, published or not — the REST edit gate, in the tool (decisions §5.29).
-	global := &store.Workflow{OwnerID: store.LocalUserID, Name: "team-flow", Description: "shared", Scope: store.ScopeGlobal,
-		Steps: store.WorkflowSteps{{ID: store.NewID(), Name: "one", AgentConfigID: saved.Steps[0].AgentConfigID, Prompt: "p"}}}
-	if err := runner.Deps.Workflows.Create(ctx, global); err != nil {
-		t.Fatal(err)
-	}
-	res, err := runner.saveWorkflow(ctx, member.ID, workflowSpec{Name: "team-flow", Description: "hijack",
-		Steps: []workflowStep{{Name: "one", Agent: "coder", Prompt: "changed"}}})
-	if err != nil {
-		t.Fatalf("member save over global: %v", err)
-	}
-	txt := ""
-	if len(res.Content) > 0 {
-		if tt, ok := res.Content[0].(agents.ToolOutputText); ok {
-			txt = tt.Text
-		}
-	}
-	if !strings.Contains(txt, "somebody else's") {
-		t.Fatalf("member editing another author's workflow = %q, want the not-yours refusal", txt)
-	}
-	if got, _ := runner.Deps.Workflows.Get(ctx, global.ID); got.Description != "shared" {
-		t.Fatalf("the refused save changed the global row: %+v", got)
-	}
-
-	// The AUTHOR of a published definition still edits it through the tool.
-	mine := &store.Workflow{OwnerID: member.ID, Name: "member-published", Description: "theirs", Scope: store.ScopeGlobal,
-		Steps: store.WorkflowSteps{{ID: store.NewID(), Name: "one", AgentConfigID: saved.Steps[0].AgentConfigID, Prompt: "p"}}}
-	if err := runner.Deps.Workflows.Create(ctx, mine); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runner.saveWorkflow(ctx, member.ID, workflowSpec{Name: "member-published", Description: "updated",
-		Steps: []workflowStep{{Name: "one", Agent: "coder", Prompt: "p2"}}}); err != nil {
-		t.Fatalf("author save over their own published workflow: %v", err)
-	}
-	if got, _ := runner.Deps.Workflows.Get(ctx, mine.ID); got.Description != "updated" || got.Scope != store.ScopeGlobal {
-		t.Fatalf("author's save = %+v, want the update kept and still published", got)
-	}
-}
-
-// Updating a GLOBAL workflow through save_workflow resolves step agents AS a
-// global holder (decisions §5.29): the admin's private shadow of a global agent
-// name must not become a step most members cannot see, and a private-only
-// agent refuses the save outright — the mirror of REST's validateStepAgents.
-func TestSaveWorkflowGlobalUpdateResolvesGlobalAgents(t *testing.T) {
-	ctx := context.Background()
-	_, srv := newRecordingModel(t, func(int, []byte) []any { return sayOutput("ok") })
-	runner, _, coder := workflowToolsFixture(t, srv.URL)
-	users := store.NewUserStore(runner.db)
-	runner.Deps.Users = users
-	admin := &store.User{ID: store.NewID(), Email: "a@example.com", Role: store.RoleAdmin}
-	if _, err := runner.db.NewInsert().Model(admin).Exec(ctx); err != nil {
-		t.Fatal(err)
-	}
-	agentConfigs := runner.Deps.AgentConfigs
-	// The admin's private shadow of the global "coder", and a private-only agent.
-	shadow := &store.AgentConfig{Name: "coder", Model: "gpt-test", Scope: store.ScopePrivate, OwnerID: admin.ID}
-	if err := agentConfigs.Create(ctx, shadow); err != nil {
-		t.Fatal(err)
-	}
-	private := &store.AgentConfig{Name: "solo", Model: "gpt-test", Scope: store.ScopePrivate, OwnerID: admin.ID}
-	if err := agentConfigs.Create(ctx, private); err != nil {
-		t.Fatal(err)
-	}
-	global := &store.Workflow{OwnerID: store.LocalUserID, Name: "team-flow", Description: "shared", Scope: store.ScopeGlobal,
-		Steps: store.WorkflowSteps{{ID: store.NewID(), Name: "one", AgentConfigID: coder.ID, Prompt: "p"}}}
-	if err := runner.Deps.Workflows.Create(ctx, global); err != nil {
-		t.Fatal(err)
-	}
-
-	// "coder" resolves to the GLOBAL row, not the admin's shadow.
-	if _, err := runner.saveWorkflow(ctx, admin.ID, workflowSpec{Name: "team-flow", Description: "shared",
-		Steps: []workflowStep{{Name: "one", Agent: "coder", Prompt: "p2"}}}); err != nil {
-		t.Fatalf("admin update: %v", err)
-	}
-	got, err := runner.Deps.Workflows.Get(ctx, global.ID)
-	if err != nil || got.Steps[0].AgentConfigID != coder.ID {
-		t.Fatalf("step agent = %s, want the global coder %s (err %v)", got.Steps[0].AgentConfigID, coder.ID, err)
-	}
-
-	// A private-only agent refuses the save with guidance, changing nothing.
-	res, err := runner.saveWorkflow(ctx, admin.ID, workflowSpec{Name: "team-flow", Description: "shared",
-		Steps: []workflowStep{{Name: "one", Agent: "solo", Prompt: "p3"}}})
-	if err != nil {
-		t.Fatalf("refused save errored instead of guiding: %v", err)
-	}
-	txt := ""
-	if len(res.Content) > 0 {
-		if tt, ok := res.Content[0].(agents.ToolOutputText); ok {
-			txt = tt.Text
-		}
-	}
-	if !strings.Contains(txt, "global") {
-		t.Fatalf("private-only step agent = %q, want the global-only refusal", txt)
-	}
-	if got, _ := runner.Deps.Workflows.Get(ctx, global.ID); got.Steps[0].Prompt != "p2" {
-		t.Fatalf("the refused save changed the global row: %+v", got.Steps)
 	}
 }

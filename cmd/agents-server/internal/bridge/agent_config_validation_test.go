@@ -40,7 +40,8 @@ func TestBuildFullAgentFailsOnBadCriticalConfig(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "a-" + tc.name, Model: "gpt-test"}
 			tc.mutate(ac)
-			if err := s.Create(ctx, ac); err != nil {
+			// Seed invalid legacy rows directly, including a missing guardrail.
+			if _, err := db.NewInsert().Model(ac).Exec(ctx); err != nil {
 				t.Fatalf("create: %v", err)
 			}
 			_, err := runner.BuildFullAgent(ctx, ac.ID, "", store.LocalUserID)

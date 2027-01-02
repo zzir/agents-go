@@ -27,7 +27,7 @@ export function agentRows(definitions: IMDefinition[], accounts: Account[], user
   const connected = new Set<string>();
   const rows: IMRow[] = accounts.map(account => {
     const key = 'account:' + account.id;
-    if (!account.owned) return { key, account, name: 'Another admin’s connection (' + account.id?.slice(0, 8) + ')' };
+    if (!account.owned) return { key, account, name: 'Another user’s connection (' + account.id?.slice(0, 8) + ')' };
     const source = sources.get(account.definition_id || '');
     if (source) connected.add(source.id);
     return { key, account, source, name: account.name! };

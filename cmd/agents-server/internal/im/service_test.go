@@ -57,6 +57,22 @@ func fakeOutput(w http.ResponseWriter, output []any) {
 	send("response.completed", 1, data)
 }
 
+func TestReconnectChecksRevocationBeforeSlack(t *testing.T) {
+	ctx := t.Context()
+	svc := Attach(bridgetest.NewRunner(t, testdb.New(t)), "")
+	var calls atomic.Int32
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = io.WriteString(w, `{"ok":false,"error":"invalid_auth"}`)
+	}))
+	defer remote.Close()
+	c := &connection{account: store.IMAccount{ID: store.NewID(), Version: 1, Enabled: true}, client: slack.NewTestClient("test", "app", remote.URL)}
+	svc.connect(ctx, c)
+	if calls.Load() != 0 || c.status != "error" {
+		t.Fatalf("removed connection: %d calls, %s", calls.Load(), c.status)
+	}
+}
+
 func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 	ctx := t.Context()
 	db := testdb.New(t)
@@ -285,6 +301,40 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 		if err != nil || len(history) != 2 || history[0].Source != "slack" || history[1].Source != "schedule" || history[0].ThreadTS != "101.007" {
 			t.Fatal(history, err)
 		}
+	}
+}
+
+func TestIMStartupFencesIneligibleOwner(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	runner := bridgetest.NewRunner(t, db)
+	st := runner.Deps.Stores
+	if _, err := st.Users.EnsureLocalUser(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "helper", Model: "test", Memory: store.MemoryGroup{Tools: true}}
+	if err := st.AgentConfigs.Create(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	account := store.IMAccount{OwnerID: store.LocalUserID, Name: "bot", AgentConfigID: a.ID, Enabled: true, BotToken: "test-bot", AppToken: "test-app", Members: store.StringList{"U1"}}
+	if err := testdb.CreateIMAccount(ctx, st.IM, &account, "********"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.IM.DisableVersion(ctx, account.ID, account.Version-1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.NewUpdate().Model((*store.User)(nil)).Set("disabled_at=?", time.Now().UTC()).Where("id=?", store.LocalUserID).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	svc := Attach(runner, "")
+	svc.client = func(string, string) *slack.Client { t.Fatal("ineligible owner reached connector"); return nil }
+	if err := svc.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Close()
+	stopped, err := st.IM.GetAccount(ctx, account.ID)
+	if err != nil || stopped.Enabled || stopped.Verified || stopped.Version != account.Version+1 {
+		t.Fatal("pending installation was not fenced", err)
 	}
 }
 

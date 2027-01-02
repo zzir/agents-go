@@ -25,6 +25,7 @@ import { JsonField } from '@/lib/JsonField';
 import { numberDraft, parseWholeNumber } from '@/lib/numericField';
 import { toast } from '@/lib/toast';
 import { Disclosure } from '@/components/Disclosure';
+import { GrantEditor, type Grants } from './GrantEditor';
 import { CheckboxRow } from '@/components/CheckboxRow';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { ScopeHint, collidingNames } from '@/components/AgentPicker';
@@ -42,7 +43,7 @@ import { decisionModel, readyForChat, supportsDecisions, EFFORT_OPTIONS, extraBo
 // objects. The form state stays flat, so flattenConfig lifts a loaded config's
 // group keys to the top level and nestConfig folds them back before saving.
 export const CONFIG_GROUPS: Record<string, string[]> = {
-  behavior: ['purpose', 'max_turns', 'handoff_description', 'tool_choice_reset', 'stop_at_tools', 'handoff_input_filter', 'max_tool_concurrency', 'tool_not_found_behavior', 'tool_loop', 'reasoning_item_id_policy', 'workflow_authoring', 'checklist', 'background_commands', 'subagents', 'vision', 'override_system_prompt'],
+  behavior: ['purpose', 'max_turns', 'handoff_description', 'tool_choice_reset', 'stop_at_tools', 'handoff_input_filter', 'max_tool_concurrency', 'tool_not_found_behavior', 'tool_loop', 'reasoning_item_id_policy', 'management', 'checklist', 'background_commands', 'subagents', 'vision', 'override_system_prompt'],
   resilience: ['retry_enabled', 'retry_policy', 'fallback_models'],
   guardrails: ['guardrails', 'output_schema'],
   session: ['history_limit', 'session_tools'],
@@ -282,7 +283,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
       // New agents default to a bounded fan-out; an existing agent keeps its
       // stored value (0 = unlimited) via the spread below.
       handoff_input_filter: '', max_tool_concurrency: initial ? '' : '8',
-      tool_not_found_behavior: '', tool_loop: '', reasoning_item_id_policy: '', workflow_authoring: false, checklist: false, background_commands: false, subagents: false, vision: false, override_system_prompt: false,
+      tool_not_found_behavior: '', tool_loop: '', reasoning_item_id_policy: '', management: undefined as Grants | undefined, checklist: false, background_commands: false, subagents: false, vision: false, override_system_prompt: false,
       compaction_enabled: false, compaction_threshold_tokens: '',
       compaction_window: '', compaction_model: '', compaction_prompt: '', compaction_mode: '',
       memory_tools: false, memory_agent_write: false, memory_user_write: false, history_tools: false,
@@ -414,7 +415,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
     form.subagents ? 'Subagents on' : 'Subagents off',
     memorySummary, handoffSummary,
     countLabel(selectedMcp.length, 'MCP server'), countLabel(effectiveSkills.length, 'skill'),
-    form.vision && 'Images', form.workflow_authoring && 'Workflow editing',
+    form.vision && 'Images', form.management?.enabled && 'Management',
     form.checklist && 'Checklist', form.background_commands && 'Background commands',
   );
   const compactionMode = summaryMode ? 'Summary' : form.compaction_mode === 'reset' ? 'Reset' : 'Hybrid';
@@ -460,7 +461,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
         <SettingsGroup title="Tools & access" summary={toolSummary}>
           <DetailList values={{
             'Image input': form.vision,
-            'Workflow editing': form.workflow_authoring,
+            'Workbench management': form.management?.enabled ?? false,
             Checklist: form.checklist,
             'Background commands': form.background_commands,
             'Subagents & background tasks': form.subagents,
@@ -601,8 +602,6 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
           <div className="agent-capabilities">
             <CheckboxRow label="Accept image input" checked={form.vision || false} onChange={v => set('vision', v)}
               description="Requires a vision model and storage under Server settings → Image uploads." />
-            <CheckboxRow label="Author workflows from a session" checked={form.workflow_authoring || false} onChange={v => set('workflow_authoring', v)}
-              description="Let the agent read and edit workflows. Each save needs your approval." />
             <CheckboxRow label="Keep a checklist" checked={form.checklist || false} onChange={v => set('checklist', v)}
               description="Let the agent list steps and mark them complete." />
             <CheckboxRow label="Run long commands in the background" checked={form.background_commands || false} onChange={v => set('background_commands', v)}
@@ -610,6 +609,12 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
             <CheckboxRow label="Spawn subagents & background tasks" checked={form.subagents} onChange={v => set('subagents', v)}
               description="Let the agent delegate tasks. You can still run /workflow when this is off." />
           </div>
+
+          {me && !decision && (!initial?.id || (initial.scope === 'private' && initial.owner_id === meId)) && (
+            <GrantEditor user={me} value={form.management} onChange={management => {
+              setForm(prev => ({ ...prev, management, skills: management && !prev.skills ? [] : prev.skills }));
+            }} />
+          )}
 
           <AgentOptionSection title="Memory & sessions" summary={memorySummary || 'Off'}>
             <CheckboxRow label="Memory tools" checked={resetImplied || form.memory_tools || false} disabled={resetImplied} onChange={v => set('memory_tools', v)}
@@ -984,7 +989,7 @@ export function AgentConfigPanel() {
   // sheds scope/owner (the copy lands private, the caller's) and suffixes the name.
   const forkSeed = () => {
     const { id: _id, scope: _scope, owner_id: _owner, ...rest } = forkOf!;
-    return { ...rest, name: forkOf!.name + '-fork' };
+    return { ...rest, behavior: { ...rest.behavior, management: undefined }, name: forkOf!.name + '-fork' };
   };
   const form = adding ? <AgentForm key={forkOf ? 'fork-' + forkOf.id : 'blank'} saving={saving}
       newDecision={!forkOf && newDecision} initial={forkOf ? forkSeed() : undefined}

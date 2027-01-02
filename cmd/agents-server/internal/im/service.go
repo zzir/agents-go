@@ -249,10 +249,26 @@ func (s *Service) Sync(ctx context.Context, id string) error {
 		}
 	}
 	s.runner.CancelIMTasks(ctx, id)
-	if !a.Enabled || !a.ValidAccess() {
+	if !a.Enabled {
 		return nil
 	}
-	a, err = s.db.Credentials(ctx, id, a.Version)
+	version := a.Version
+	a, err = s.db.Credentials(ctx, id, version)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if errors.Is(err, store.ErrIMAccess) {
+		if err := s.db.DisableVersion(ctx, id, version); err != nil {
+			return err
+		}
+		for _, run := range runs {
+			if run.Version == version {
+				s.runner.CancelIMRun(ctx, run.ID)
+			}
+		}
+		s.runner.CancelIMTasks(ctx, id)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -332,7 +348,17 @@ func (s *Service) broadcastChanged(ctx context.Context, id, sid, tickID string) 
 func (s *Service) connect(ctx context.Context, c *connection) {
 	delay := time.Second
 	for ctx.Err() == nil {
-		socket, err := c.client.Connect(ctx)
+		var socket *slack.Socket
+		err := s.db.ConnectionAccess(ctx, c.account.ID, c.account.Version)
+		if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) {
+			if err := s.db.DisableVersion(ctx, c.account.ID, c.account.Version); err == nil {
+				s.setStatus(c, "error", "access_revoked")
+				return
+			}
+		}
+		if err == nil {
+			socket, err = c.client.Connect(ctx)
+		}
 		if err == nil {
 			a := c.account
 			i := socket.Identity

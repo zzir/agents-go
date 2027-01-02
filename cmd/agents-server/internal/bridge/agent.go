@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/management"
+
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/guardrails"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
@@ -36,7 +38,7 @@ type AgentDeps struct {
 	SandboxManager    *sandboxes.Manager
 	ChatGPTOAuth      *providers.ChatGPTOAuth
 	// RecordAudit records the acts a run performs on shared configuration (a
-	// save_workflow), attributed to the session's owner.
+	// configuration operation), attributed to the session owner.
 	RecordAudit protocol.AuditFunc
 }
 
@@ -68,8 +70,9 @@ func (d *AgentDeps) validate() error {
 
 // BuildResult contains the built agent and its resolved model provider.
 type BuildResult struct {
-	Agent    *agents.Agent
-	Provider agents.ModelProvider
+	management *management.Run
+	Agent      *agents.Agent
+	Provider   agents.ModelProvider
 
 	// AgentIDs identifies the exact built agents for approvals and live events.
 	// Names can repeat across scopes. Set only on the entry build.
@@ -157,6 +160,9 @@ func (r *Runner) buildFullAgent(ctx context.Context, agentConfigID, workspaceID 
 func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID string, background bool, ownerID string, im *imExecution) (*BuildResult, error) {
 	if agentConfigID == "" {
 		return nil, fmt.Errorf("agent_config_id is required")
+	}
+	if im != nil && workspaceID != "" && workspaceID != im.account.WorkspaceID {
+		return nil, store.ErrIMAccess
 	}
 	deps := r.Deps
 	bc := &agentBuildCtx{
@@ -248,10 +254,6 @@ func (r *Runner) attachChatTools(ctx context.Context, b *BuildResult, ownerID st
 			a.Tools = append(a.Tools, r.imTaskTools(im)...)
 		}
 		mark = bucketToolsSince(a, mark, store.ToolSourceTasks, &b.Profile)
-	}
-	if im == nil && cfg.Behavior.WorkflowAuthoring {
-		a.Tools = append(a.Tools, r.workflowTools(ctx, ownerID)...)
-		mark = bucketToolsSince(a, mark, store.ToolSourceWorkflows, &b.Profile)
 	}
 
 	reset := cfg.Compaction.Enabled && cfg.Compaction.ResetMode()
@@ -406,6 +408,10 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 		}
 		ac.Behavior.BackgroundCommands = ac.Behavior.BackgroundCommands && bc.backgroundCommand != nil
 		ac.Handoffs = nil
+		if ac.Skills == nil {
+			ac.Skills = store.StringList{}
+		}
+		ctx = withIMOwner(ctx, bc.im.account.OwnerID)
 	}
 	agent := &agents.Agent{
 		Name:                   ac.Name,

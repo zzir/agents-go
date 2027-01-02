@@ -243,6 +243,97 @@ components:
       - VerbosityLow
       - VerbosityMedium
       - VerbosityHigh
+    authz.Action:
+      enum:
+      - list
+      - read
+      - create
+      - update
+      - delete
+      - publish
+      - unpublish
+      - transfer
+      - execute
+      - connect
+      - disconnect
+      - enable
+      - disable
+      - import
+      - sync
+      - test
+      type: string
+      x-enum-varnames:
+      - List
+      - Read
+      - Create
+      - Update
+      - Delete
+      - Publish
+      - Unpublish
+      - Transfer
+      - Execute
+      - Connect
+      - Disconnect
+      - Enable
+      - Disable
+      - Import
+      - Sync
+      - Test
+    authz.Grants:
+      properties:
+        agents:
+          items:
+            $ref: '#/components/schemas/authz.Action'
+          type: array
+          uniqueItems: false
+        enabled:
+          type: boolean
+        guardrails:
+          items:
+            $ref: '#/components/schemas/authz.Action'
+          type: array
+          uniqueItems: false
+        im_connections:
+          items:
+            $ref: '#/components/schemas/authz.Action'
+          type: array
+          uniqueItems: false
+        im_definitions:
+          items:
+            $ref: '#/components/schemas/authz.Action'
+          type: array
+          uniqueItems: false
+        mcp:
+          items:
+            $ref: '#/components/schemas/authz.Action'
+          type: array
+          uniqueItems: false
+        memory:
+          items:
+            $ref: '#/components/schemas/authz.Action'
+          type: array
+          uniqueItems: false
+        providers:
+          items:
+            $ref: '#/components/schemas/authz.Action'
+          type: array
+          uniqueItems: false
+        sandboxes:
+          items:
+            $ref: '#/components/schemas/authz.Action'
+          type: array
+          uniqueItems: false
+        skills:
+          items:
+            $ref: '#/components/schemas/authz.Action'
+          type: array
+          uniqueItems: false
+        workflows:
+          items:
+            $ref: '#/components/schemas/authz.Action'
+          type: array
+          uniqueItems: false
+      type: object
     bridge.DecisionSample:
       properties:
         elapsed_ms:
@@ -819,6 +910,21 @@ components:
           description: Summary reports the latest run and unresolved deliveries across
             the session when run_ids is set.
       type: object
+    handler.IMIntervention:
+      properties:
+        action:
+          enum:
+          - suspend
+          - lift
+          - release
+          type: string
+        id:
+          type: string
+        reason:
+          type: string
+        version:
+          type: integer
+      type: object
     handler.IMMemoryDecision:
       properties:
         approve:
@@ -846,6 +952,15 @@ components:
           type: boolean
         memory_pending:
           type: integer
+        policy:
+          $ref: '#/components/schemas/store.IMSitePolicy'
+        remaining:
+          type: integer
+        suspensions:
+          items:
+            $ref: '#/components/schemas/store.IMSuspension'
+          type: array
+          uniqueItems: false
         uncertain:
           type: integer
       type: object
@@ -1224,6 +1339,10 @@ components:
       type: object
     handler.approveReq:
       properties:
+        management_credential:
+          description: ManagementCredential supplies a fresh key only for a preview
+            requesting it.
+          type: string
         memory_scope:
           description: MemoryScope is required for a choice of destinations and for
             any IM agent write.
@@ -2196,10 +2315,18 @@ components:
         avatar_url:
           description: AvatarURL is the login provider's picture, when it gave one.
           type: string
+        capabilities:
+          additionalProperties:
+            items:
+              type: string
+            type: array
+          type: object
         email:
           type: string
         id:
           type: string
+        management_approval:
+          type: boolean
         name:
           type: string
         role:
@@ -2508,6 +2635,8 @@ components:
           type: string
         handoff_input_filter:
           type: string
+        management:
+          $ref: '#/components/schemas/authz.Grants'
         max_tool_concurrency:
           type: integer
         max_turns:
@@ -2549,11 +2678,6 @@ components:
         vision:
           description: Vision admits image attachments on this agent's runs; off by
             default.
-          type: boolean
-        workflow_authoring:
-          description: |-
-            WorkflowAuthoring gives the agent's chat runs get_workflow /
-            save_workflow; off by default.
           type: boolean
       type: object
     store.CompactionGroup:
@@ -3171,6 +3295,32 @@ components:
         updated_at:
           type: string
         user_id:
+          type: string
+        version:
+          type: integer
+      type: object
+    store.IMSitePolicy:
+      properties:
+        hours:
+          type: integer
+        limit:
+          type: integer
+        providers:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        teams:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        version:
+          type: integer
+      type: object
+    store.IMSuspension:
+      properties:
+        account_id:
           type: string
         version:
           type: integer
@@ -5840,6 +5990,49 @@ paths:
       summary: Get common emoji for Slack conversations
       tags:
       - im
+  /im/intervention:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.IMIntervention'
+              description: Reviewed action and reason
+              summary: intervention
+        description: Reviewed action and reason
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Suspend or release an installation or lift a suspension
+      tags:
+      - im
   /im/manifest:
     post:
       requestBody:
@@ -5949,6 +6142,43 @@ paths:
       security:
       - BearerAuth: []
       summary: Approve or reject an IM memory change
+      tags:
+      - im
+  /im/policy:
+    put:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/store.IMSitePolicy'
+              description: Current version and new restrictions
+              summary: policy
+        description: Current version and new restrictions
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Set member Slack workspace and provider policy
       tags:
       - im
   /im/sessions/{id}:
@@ -7641,7 +7871,8 @@ paths:
         previous page) continues after it. q matches the name, first user message,
         IM agent or place, case-insensitively. Without limit the whole list is returned.
       parameters:
-      - description: Every owner's non-IM sessions (admin only)
+      - description: Every owner's ordinary chat sessions, excluding IM and protected
+          management chats (admin only)
         in: query
         name: all
         schema:

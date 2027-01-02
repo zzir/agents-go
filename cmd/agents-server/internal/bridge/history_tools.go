@@ -14,6 +14,29 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
+// Recheck after reading. A direct run can protect a session after resolution.
+type sharedHistory struct {
+	history.Source
+	db *bun.DB
+	id string
+}
+
+func (h sharedHistory) SearchHistory(ctx context.Context, q session.HistoryQuery) ([]session.Entry, bool, error) {
+	rows, more, err := h.Source.SearchHistory(ctx, q)
+	if store.Protected(ctx, h.db, h.id) {
+		return nil, false, errSessionTarget
+	}
+	return rows, more, err
+}
+
+func (h sharedHistory) Entry(ctx context.Context, key string) (*session.Entry, error) {
+	e, err := h.Source.Entry(ctx, key)
+	if store.Protected(ctx, h.db, h.id) {
+		return nil, errSessionTarget
+	}
+	return e, err
+}
+
 // historyTools builds history_search / history_read for a chat run; the
 // session is opened per call after checking the task or session scope.
 func (r *Runner) historyTools(im *imExecution, agent string, sessions bool) []*agents.Tool {
@@ -38,10 +61,10 @@ func (r *Runner) historyTools(im *imExecution, agent string, sessions bool) []*a
 				return nil, err
 			}
 			other, err := r.Deps.Sessions.Get(ctx, target)
-			if err != nil || !src.CanReadSession(other) {
+			if err != nil || !src.CanReadSession(other) || store.Protected(ctx, r.db, target) {
 				return nil, errSessionTarget
 			}
-			return session.NewSession(store.NewEntryStoreFor(r.db, other.Ref())), nil
+			return sharedHistory{session.NewSession(store.NewEntryStoreFor(r.db, other.Ref())), r.db, target}, nil
 		}
 		scope = strings.TrimPrefix(scope, "task:")
 		if im != nil && sid != im.run.SessionID {

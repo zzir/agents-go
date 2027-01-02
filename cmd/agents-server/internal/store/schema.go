@@ -29,6 +29,9 @@ var schemaModels = []any{
 	(*IMCardUpdate)(nil),
 	(*IMDefinition)(nil),
 	(*IMAccount)(nil),
+	(*IMSitePolicy)(nil),
+	(*IMSuspension)(nil),
+	(*imBudget)(nil),
 	(*imConnectionSnapshot)(nil),
 	(*imAutomaticPromotion)(nil),
 	(*imFileOption)(nil),
@@ -70,6 +73,8 @@ var schemaModels = []any{
 	(*ContextProfile)(nil),
 	(*Attachment)(nil),
 	(*User)(nil),
+	(*authorityVersion)(nil),
+	(*ManagementOperation)(nil), (*managementSession)(nil), (*managementRead)(nil),
 	(*Identity)(nil),
 	(*AuthToken)(nil),
 	(*AuditEvent)(nil),
@@ -105,7 +110,10 @@ func CreateSchema(ctx context.Context, db *bun.DB) error {
 			return fmt.Errorf("creating index %s: %w", ix.name, err)
 		}
 	}
-	return verifyIndexes(ctx, db, indexes)
+	if err := verifyIndexes(ctx, db, indexes); err != nil {
+		return err
+	}
+	return retireAuthoring(ctx, db)
 }
 
 // schemaIndex is one supporting index, created IF NOT EXISTS and, when

@@ -163,15 +163,16 @@ include other members' rows. Team controls are under **Administration**. See
 
 Under **IM → Agents**, members can
 [create private IM agents and duplicate global ones](workbench-im-slack.md#create-and-share-an-im-agent).
-Admins can publish an agent's behavior and manage their own Slack connections.
-Other admins see a connection's status and can disable it in an emergency.
+Both roles can manage their own Slack connections. Only admins can publish
+behavior, set site limits, suspend installations and release abandoned bindings.
 Sharing an IM agent gives its author no access to another user's installation.
 
 **Switching auth modes preserves ownership.** Sessions from the other mode
 stay with accounts that can no longer sign in. Admins can find ordinary
 sessions in the Sessions panel (`GET /sessions?all=true`) and transfer them
 with `PUT /sessions/:id/owner` after all runs and tasks stop. If a workspace
-is bound, the new owner must own it. Slack sessions cannot change owners.
+is bound, the new owner must own it. Slack and protected management chats
+stay with their owners and are omitted from the cross-owner listing.
 
 ### Audit log
 
@@ -196,7 +197,7 @@ reads. Manual trigger starts use the ordinary API request record.
 | `ws.approval` | Connection user | Tool call ID | Verdict, scope and tool |
 | `terminal.open` | Connection user | Workspace ID | Workspace name and owner ID |
 | `workspace.host`, `workspace.export` | Requesting user | Workspace ID | Workspace name |
-| `workflow.save` | Session owner | Workflow ID | Whether `save_workflow` created or updated it |
+| `management.<resource>.<operation>` | Session owner | Target ID when known | Operation, agent, run and decision or outcome |
 | `trigger.fire` | Session owner | Trigger ID | Source and started run or task ID |
 | `trigger.im.fire` | Schedule owner | Schedule ID | Execution ID and initial status |
 

@@ -13,7 +13,7 @@ import (
 )
 
 // IMStore owns the transitions between receipts, sessions and physical posts.
-type IMStore struct{ db *bun.DB }
+type IMStore struct{ db bun.IDB }
 
 // ErrIMConflict refuses a stale configuration or state transition.
 var ErrIMConflict = errors.New("IM state changed. Refresh before retrying")
@@ -86,6 +86,13 @@ func (s *IMStore) IMAccounts(ctx context.Context) ([]IMAccount, error) {
 	return rows, err
 }
 
+// OwnedAccounts scopes the query before loading any connection data.
+func (s *IMStore) OwnedAccounts(ctx context.Context, owner string) ([]IMAccount, error) {
+	var rows []IMAccount
+	err := selectAccounts(s.db, &rows).Where("im_accounts.owner_id=?", owner).OrderExpr("name ASC").Scan(ctx)
+	return rows, err
+}
+
 // GetAccount loads policy only. Credentials are available to the connector separately.
 func (s *IMStore) GetAccount(ctx context.Context, id string) (*IMAccount, error) {
 	if !IsID(id) {
@@ -138,6 +145,23 @@ func (a *IMAccount) openTokens() error {
 
 // Credentials opens the two tokens only for the current connection.
 func (s *IMStore) Credentials(ctx context.Context, id string, version int) (*IMAccount, error) {
+	a, err := s.connectionAccount(ctx, id, version)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.openTokens(); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// ConnectionAccess checks the current installation before each socket attempt.
+func (s *IMStore) ConnectionAccess(ctx context.Context, id string, version int) error {
+	_, err := s.connectionAccount(ctx, id, version)
+	return err
+}
+
+func (s *IMStore) connectionAccount(ctx context.Context, id string, version int) (*IMAccount, error) {
 	a, err := s.GetAccount(ctx, id)
 	if err != nil {
 		return nil, err
@@ -145,7 +169,7 @@ func (s *IMStore) Credentials(ctx context.Context, id string, version int) (*IMA
 	if !a.Enabled || a.Version != version || !a.ValidAccess() || a.DefinitionID == "" {
 		return nil, ErrIMAccess
 	}
-	if err := a.openTokens(); err != nil {
+	if err := installationAccess(ctx, s.db, a); err != nil {
 		return nil, err
 	}
 	return a, nil
@@ -189,12 +213,8 @@ func (s *IMStore) checkAccount(ctx context.Context, id string, version int) (*IM
 	if !a.Enabled || !a.Verified || a.Version != version || !a.ValidAccess() {
 		return nil, nil, ErrIMAccess
 	}
-	u, err := getByID[User](ctx, s.db, "user", a.OwnerID)
-	if err != nil {
+	if err := installationAccess(ctx, s.db, a); err != nil {
 		return nil, nil, err
-	}
-	if u.Role != RoleAdmin || !u.DisabledAt.IsZero() {
-		return nil, nil, ErrIMAccess
 	}
 	agent, err := getByID[AgentConfig](ctx, s.db, "agent", a.AgentConfigID)
 	if err != nil {
@@ -207,7 +227,12 @@ func (s *IMStore) checkAccount(ctx context.Context, id string, version int) (*IM
 }
 
 func allowsIMAgent(owner string, agent *AgentConfig) bool {
-	return agent.Behavior.Purpose == "" && Visible(agent.Scope, agent.OwnerID, owner, false) && (agent.Memory.Tools || (agent.Compaction.Enabled && agent.Compaction.ResetMode()))
+	return agent.SupportsIM() && Visible(agent.Scope, agent.OwnerID, owner, false)
+}
+
+// SupportsIM reports whether an agent can retain Slack bindings.
+func (agent *AgentConfig) SupportsIM() bool {
+	return agent.Behavior.Purpose == "" && (agent.Memory.Tools || (agent.Compaction.Enabled && agent.Compaction.ResetMode()))
 }
 
 // ValidAccess admits only the explicit member and workspace policies.
@@ -228,7 +253,7 @@ func (a *IMAccount) checkReferences(ctx context.Context, tx bun.Tx) error {
 	if err := shareRow(ctx, tx, &u, "id = ?", a.OwnerID); err != nil {
 		return err
 	}
-	if u.Role != RoleAdmin || !u.DisabledAt.IsZero() {
+	if !activeOwner(&u) {
 		return ErrIMAccess
 	}
 	var agent AgentConfig
@@ -290,6 +315,14 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 		if err := prev.checkPeers(ctx, tx, a.Peers); err != nil {
 			return err
 		}
+		if err := a.checkReferences(ctx, tx); err != nil {
+			return err
+		}
+		if a.Enabled {
+			if err := installationAccess(ctx, tx, prev); err != nil {
+				return err
+			}
+		}
 		if err := prev.openTokens(); err != nil {
 			return err
 		}
@@ -301,9 +334,6 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 		}
 		if a.Enabled && (a.AgentConfigID == "" || a.BotToken == "" || a.AppToken == "") {
 			return fmt.Errorf("%w: both tokens and an agent are required to connect", ErrIMAccess)
-		}
-		if err := a.checkReferences(ctx, tx); err != nil {
-			return err
 		}
 		if err := a.checkTaskTargets(ctx, tx); err != nil {
 			return err
@@ -333,18 +363,38 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 	})
 }
 
-// Disable is also the emergency stop available to other administrators.
+// Disable invalidates pending work on an internal stop.
 func (s *IMStore) Disable(ctx context.Context, id string) error {
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error { return disableConnection(ctx, tx, id) })
+}
+
+// DisableVersion stops a stale installation without touching a concurrent reconfiguration.
+func (s *IMStore) DisableVersion(ctx context.Context, id string, version int) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		res, err := tx.NewUpdate().Model((*IMAccount)(nil)).Set("enabled = FALSE").Set("verified = FALSE").Set("version = version + 1").Set("updated_at = ?", time.Now().UTC()).Where("id = ?", id).Exec(ctx)
+		var a IMAccount
+		err := lockRow(ctx, tx, &a, "id=?", id)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
-		if err := requireRows(res); err != nil {
-			return err
+		if !a.Enabled || a.Version != version {
+			return nil
 		}
-		return fenceIMVersion(ctx, tx, id)
+		return disableConnection(ctx, tx, id)
 	})
+}
+
+func disableConnection(ctx context.Context, tx bun.Tx, id string) error {
+	res, err := tx.NewUpdate().Model((*IMAccount)(nil)).Set("enabled = FALSE").Set("verified = FALSE").Set("version = version + 1").Set("updated_at = ?", time.Now().UTC()).Where("id = ?", id).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if err := requireRows(res); err != nil {
+		return err
+	}
+	return fenceIMVersion(ctx, tx, id)
 }
 
 func fenceIMVersion(ctx context.Context, tx bun.Tx, id string) error {
@@ -383,13 +433,32 @@ func (s *IMStore) Verify(ctx context.Context, a *IMAccount) error {
 	if a.TeamID == "" || a.AppID == "" || a.BotID == "" || a.BotUserID == "" {
 		return ErrIMAccess
 	}
-	res, err := s.db.NewUpdate().Model(a).Set("verified = TRUE").Set("team_id = ?", a.TeamID).Set("app_id = ?", a.AppID).Set("bot_id = ?", a.BotID).Set("bot_user_id = ?", a.BotUserID).
-		Where("id = ? AND version = ? AND enabled = TRUE", a.ID, a.Version).
-		Where("(app_id = '' OR (app_id = ? AND team_id = ? AND bot_id = ? AND bot_user_id = ?))", a.AppID, a.TeamID, a.BotID, a.BotUserID).Exec(ctx)
+	denied := false
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		var row IMAccount
+		if err := lockRow(ctx, tx, &row, "id=?", a.ID); err != nil {
+			return err
+		}
+		if !row.Enabled || row.Version != a.Version || row.AppID != "" && (row.TeamID != a.TeamID || row.AppID != a.AppID || row.BotID != a.BotID || row.BotUserID != a.BotUserID) {
+			return ErrIMAccess
+		}
+		row.TeamID, row.AppID = a.TeamID, a.AppID
+		if err := installationAccess(ctx, tx, &row); err != nil {
+			if !errors.Is(err, ErrIMAccess) {
+				return err
+			}
+			// Commit the fence before reporting a denied first installation.
+			denied = true
+			return disableConnection(ctx, tx, row.ID)
+		}
+		row.Verified, row.BotID, row.BotUserID = true, a.BotID, a.BotUserID
+		_, err := tx.NewUpdate().Model(&row).Column("verified", "team_id", "app_id", "bot_id", "bot_user_id").WherePK().Exec(ctx)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	if err := requireRows(res); err != nil {
+	if denied {
 		return ErrIMAccess
 	}
 	a.Verified = true

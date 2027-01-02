@@ -78,7 +78,7 @@ var ErrRevisionConflict = errors.New("the record changed concurrently; re-read a
 // key with created_at/updated_at columns; entity stores embed it and export
 // one of its writes only as a forwarder (invariant 103).
 type CrudStore[T any] struct {
-	db    *bun.DB
+	db    bun.IDB
 	label string // human-readable name for error messages, e.g. "agent config"
 	// seal/open transform the entity's credential fields around the database
 	// (withSecrets); the caller's value is plaintext before and after every call.
@@ -87,7 +87,7 @@ type CrudStore[T any] struct {
 }
 
 // NewCrudStore returns a CrudStore for T using label in error messages.
-func NewCrudStore[T any](db *bun.DB, label string) *CrudStore[T] {
+func NewCrudStore[T any](db bun.IDB, label string) *CrudStore[T] {
 	return &CrudStore[T]{db: db, label: label}
 }
 
@@ -177,25 +177,6 @@ func getByID[T any](ctx context.Context, db bun.IDB, label, id string) (*T, erro
 		return nil, fmt.Errorf("getting %s %s: %w", label, id, err)
 	}
 	return m, nil
-}
-
-// update overwrites every column of the row except id and created_at.
-// Returns an ErrNotFound-wrapping error when the row doesn't exist.
-func (s *CrudStore[T]) update(ctx context.Context, id string, m *T) error {
-	err := s.sealedWrite(m, func() error {
-		res, err := s.db.NewUpdate().Model(m).
-			ExcludeColumn("id", "created_at").
-			Where("id = ?", id).
-			Exec(ctx)
-		if err != nil {
-			return err
-		}
-		return requireRows(res)
-	})
-	if err != nil {
-		return fmt.Errorf("updating %s %s: %w", s.label, id, err)
-	}
-	return nil
 }
 
 // lockRow reads the row matching where into model inside tx — SELECT ... FOR
@@ -314,7 +295,7 @@ var pruneBatchSize = 5000
 
 // deleteInBatches deletes the rows of model that match where, batch by
 // batch until none match, and returns the count.
-func deleteInBatches(ctx context.Context, db *bun.DB, model any, where func(*bun.SelectQuery) *bun.SelectQuery) (int64, error) {
+func deleteInBatches(ctx context.Context, db bun.IDB, model any, where func(*bun.SelectQuery) *bun.SelectQuery) (int64, error) {
 	var total int64
 	for {
 		ids := where(db.NewSelect().Model(model).Column("id")).Limit(int64(pruneBatchSize))

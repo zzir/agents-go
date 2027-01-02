@@ -107,6 +107,9 @@ func newBridge(ctx, bgCtx context.Context, db *bun.DB, st *stores, audit protoco
 	}
 	svc.Scheduler = bridge.NewTriggerScheduler(svc.Runner, st.Triggers)
 	svc.IM = im.Attach(svc.Runner, baseURL)
+	if err := svc.Runner.RecoverManagement(ctx); err != nil {
+		return nil, err
+	}
 	svc.IM.OnScheduleChanged = svc.Scheduler.SyncIM
 	go mcpservers.ConnectEnabled(bgCtx, svc.Mcp, st.McpServers, svc.OAuth)
 	go bridge.RunTraceRetention(bgCtx, st.SettingReader, st.Traces)
@@ -136,6 +139,7 @@ type handlers struct {
 func newHandlers(st *stores, svc *services, audit protocol.AuditFunc, baseURL string, info handler.ServerInfo) *handlers {
 	terminal := handler.NewTerminalHandler(st.Sandboxes, st.Workspaces, svc.Sandboxes, st.SettingReader)
 	terminal.Audit = audit
+	svc.Runner.CloseTerminals = terminal.CloseWorkspaceTerminals
 	ws := handler.NewWSHandler(svc.Runner, st.Sessions, st.PendingApprovals)
 	svc.IM.OnAccountChanged = ws.IMChanged
 	svc.Scheduler.EnableIMSchedules(ws.IMChanged, svc.IM.Wake)
@@ -244,6 +248,7 @@ func newServer(ctx context.Context, log *slog.Logger, authSvc *authn.Service, au
 	}
 	authHandler := handler.NewAuthHandler(authSvc, st.AuthTokens, st.Users, st.Audit)
 	authHandler.Conns = srv.Conns
+	authHandler.IM = hs.API.IM
 	hs.API.Auth = authHandler
 	srv.RegisterAPI(hs.API.Register)
 	srv.RegisterWS(hs.WS.Handle, hs.Terminal.Handle)

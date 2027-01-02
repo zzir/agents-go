@@ -133,7 +133,7 @@ func newSessionView(sess store.Session, st bridge.SessionState) sessionView {
 //	@Description	Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (a session id from the previous page) continues after it. q matches the name, first user message, IM agent or place, case-insensitively. Without limit the whole list is returned.
 //	@Tags			sessions
 //	@Produce		json
-//	@Param			all			query		bool	false	"Every owner's non-IM sessions (admin only)"
+//	@Param			all			query		bool	false	"Every owner's ordinary chat sessions, excluding IM and protected management chats (admin only)"
 //	@Param			attention	query		bool	false	"Only sessions requiring action or reporting failure"
 //	@Param			origin		query		string	false	"Session origin, including pinned sessions (default all)"	Enums(all, chat, im)
 //	@Param			limit		query		int		false	"Unpinned sessions per page (0 = all)"

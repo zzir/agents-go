@@ -478,7 +478,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
             {composerWorkspaceRows(workspaces, machines).map(({ workspace, sandboxName }) => (
               <Select.Option key={workspace.id} value={workspace.id}>{workspaceLabel(workspace.name, sandboxName)}</Select.Option>
             ))}
-          </Select>, 'New threads share this workspace. Existing threads keep theirs. Changes require approval.')}
+          </Select>, 'Use a dedicated workspace. Threads bound to a different workspace cannot use it. Commands and writes need your workbench approval.')}
           {!!machines?.length && <div><Button size="small" onClick={() => setCreatingWorkspace(true)}>New workspace…</Button></div>}
           {creatingWorkspace && !!machines?.length && <NewWorkspaceDialog sandboxes={machines} initialSandboxId={machines[0].id}
             onClose={() => setCreatingWorkspace(false)} onCreated={w => {

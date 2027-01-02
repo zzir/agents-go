@@ -10,6 +10,7 @@ import { useApi, invalidate } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
 import { HubNav } from '@/components/HubNav';
 import { HubPages } from '@/components/HubPages';
+import { IMPolicy } from './IMPolicy';
 import { IMAgents } from './IMAgents';
 import { IMMemoryProposals } from './IMMemoryProposals';
 import { agentRows } from './imAgent';
@@ -72,23 +73,11 @@ function IMViews({ userId, admin, ...props }: HubProps & { userId: string; admin
     hidden: props.tab !== 'im', notice, refreshing: query.loading || agents.loading,
     onChanged: () => { invalidate(/^im:definitions:/); invalidate('agents'); },
   };
-  if (admin) return <AdminHub {...props} userId={userId} library={library} />;
-  return (
-    <div className="hub im-hub">
-      <HubNav label="IM" active={props.tab} onChange={props.onTabChange}
-        items={[agentsTab(query.data && !query.error ? library.definitions.length : undefined)]} />
-      <div className="hub-body">
-        <IMAgents {...library} ready={!notice} rows={agentRows(library.definitions, [], userId)} />
-        {props.tab !== 'im' && <HubPages hidden={false}>
-          <Flash variant="warning">Only admins can manage schedules.</Flash>
-          <div><Button size="small" onClick={() => props.onTabChange('im')}>View agents</Button></div>
-        </HubPages>}
-      </div>
-    </div>
-  );
+  return <Connections {...props} userId={userId} library={library} />;
 }
 
-function AdminHub({ tab, onTabChange, openSession, userId, library }: HubProps & { userId: string; library: Library }) {
+function Connections({ tab, onTabChange, openSession, userId, library }: HubProps & { userId: string; library: Library }) {
+  const { me } = useMe();
   // Preserve each view's drafts and scroll position across switches.
   const [scheduledMounted, setScheduledMounted] = useState(tab === 'im/scheduled');
   useEffect(() => { if (tab === 'im/scheduled') setScheduledMounted(true); }, [tab]);
@@ -104,7 +93,7 @@ function AdminHub({ tab, onTabChange, openSession, userId, library }: HubProps &
     {loading && !data ? <Loading kind="list" /> : error && <LoadError what="IM connections" error={error} onRetry={reload} />}
     {pauseNotice}
   </>;
-  const accounts = data?.accounts || [];
+  const accounts = (data?.accounts || []).filter(a => a.owned || me?.role === 'admin');
   const owned = accounts.filter(a => a.owned);
   const scheduleQuery = useIMSchedules();
   const ownedIds = new Set(owned.map(a => a.id));
@@ -123,6 +112,8 @@ function AdminHub({ tab, onTabChange, openSession, userId, library }: HubProps &
           approvals={tab === 'im' && <>
             {!!owned.length && !error && <IMMemoryProposals accounts={owned} openSession={openSession} />}
             {approvals}
+            {me?.role === 'admin' && data?.policy && <IMPolicy key={data.policy.version} policy={data.policy} accounts={accounts} holds={data.suspensions || []} />}
+            {me?.role === 'member' && data?.remaining != null && <p className="im-caption">Shared provider requests remaining for your bots: {data.remaining}</p>}
           </>} ready={!!data && !error && !library.notice}
           onChanged={() => {
             invalidate('im:approvals');

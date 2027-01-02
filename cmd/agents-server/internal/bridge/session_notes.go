@@ -39,6 +39,12 @@ func (r *Runner) SessionNotes(ctx context.Context, id, owner, scope string) (Not
 	if err != nil {
 		return v, err
 	}
+	if store.Protected(ctx, r.db, id) {
+		if scope != "" {
+			return v, store.ErrPrivateContext
+		}
+		return v, nil
+	}
 	binding, err := r.Deps.systemBinding(ctx, settings.KeyMemoryAgent)
 	if err != nil {
 		return v, err
@@ -96,6 +102,9 @@ func (r *Runner) SessionNotes(ctx context.Context, id, owner, scope string) (Not
 	entries, err := es.NoteEntries(ctx, batch.Cursor)
 	if err != nil {
 		return v, err
+	}
+	if store.Protected(ctx, r.db, id) {
+		return v, store.ErrPrivateContext
 	}
 	messages, err := noteMessages(entries, &batch)
 	if err != nil {
@@ -177,6 +186,9 @@ func (r *Runner) DecideNotes(ctx context.Context, id, owner, proposalID, scope s
 		return err
 	}
 	if approve {
+		if store.Protected(ctx, r.db, id) {
+			return store.ErrPrivateContext
+		}
 		if err := r.sessionIdle(ctx, id); err != nil {
 			return err
 		}

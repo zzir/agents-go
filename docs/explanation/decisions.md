@@ -920,12 +920,55 @@ with their durable run record.
 
 [Rule 32](workbench-invariants.md#tasks-and-workflows)
 
+### 5.208 Bind management authority to a direct conversation
+
+Use fixed role limits and explicit independent permissions on private agents.
+A global admin bypass or automatic conversion of the workflow switch would
+grant authority without consent. Require a separate owner decision and
+revalidate the frozen change inside the write transaction. Stamp the
+conversation before it receives management data. This costs a new chat
+after revocation and extra storage and locking for decisions. PostgreSQL
+serializes short management writes against configuration changes to
+protect dependency sets. Never perform remote calls while holding them.
+
+[Rule 39](workbench-invariants.md#tasks-and-workflows) · [Contract](../reference/protocol.md#workbench-management)
+
+### 5.209 Separate configuration proposals from remote access
+
+Expose a typed writer per resource and use the same local transaction for
+validation in preview and at commit. A generic forwarding tool would make
+publish, activation, installation and network operations reachable through
+an ordinary update. Keep them separate. Reject changes to a credentialed
+provider or MCP destination. Disconnected MCP servers stay disabled until
+the owner reviews credentials and trust. E2B requires a key at creation,
+so its owner supplies one directly when approving the displayed destination.
+
+This costs another manual step for remote services and requires a new
+proposal when dependencies change. Runtime synchronization happens after
+commit so retries cannot replay the configuration write.
+
+[Rule 39](workbench-invariants.md#tasks-and-workflows) · [Contract](../reference/protocol.md#workbench-management)
+
+### 5.210 Keep reviews bound to the configuration the owner saw
+
+A tool name or a resource ID can survive changes to ownership, routing
+and dependencies. Match the saved preview and the resumed call, retain
+the first pause deadline across sibling decisions, and recheck the
+affected callers and selections inside the write transaction. A change
+that would stop a bot requires the owner to resolve its bindings first.
+Require a fresh site grant after a shared provider changes hands or moves.
+
+This adds row locks to human edits and can require a second review. It
+avoids accepting stale requests after a handoff, silently redirecting
+member traffic or persisting a key while waiting for another decision.
+
+[Rule 39](workbench-invariants.md#tasks-and-workflows) · [Rule 102](workbench-invariants.md#storage-and-concurrency)
+
 ### 5.58 Saving a model-authored workflow requires approval
 
-An agent with workflow authoring enabled proposes a named workflow through
-`save_workflow`. Approval covers the resolved configuration. Letting the model
-choose step IDs could break retries that refer to existing steps. The server
-preserves those IDs, and even a small valid change requires review.
+Retired the name-based authoring pair in favor of explicit, ID-bound
+management operations. Existing definitions and executions keep their step IDs.
+Even a small valid change requires review. See the management decision below.
 
 [Rule 39](workbench-invariants.md#tasks-and-workflows) · [§5.29](#529-configuration-rows-are-private-or-global)
 
@@ -1857,12 +1900,13 @@ prefixes and attachment placeholders therefore remain visible as saved.
 
 [Session search and display](../reference/protocol.md#sessions--apiv1sessions)
 
-### 5.125 One administrator owns each Slack installation
+### 5.125 One account owns each Slack installation
 
-One administrator owns each Slack installation and its sessions. Local turns
-keep Slack restrictions. A shared inbox would expose private messages to
-unrelated staff. Personal accounts could bring private tools and grants into
-public conversations. Members need to know [who can read their DMs](#5154-explain-dm-privacy-before-members-use-the-app).
+The installation owner can be a member or an admin. Local turns keep Slack
+restrictions. The previous admin-only gate prevented private member bots.
+A shared inbox would expose private messages to unrelated staff. Give
+operators versioned suspension and release controls instead. This requires
+separate member quotas, explicit skills and owner review of sensitive tools. Members need to know [who can read their DMs](#5154-explain-dm-privacy-before-members-use-the-app).
 
 [Rules 114 and 115](workbench-invariants.md#slack-and-im) · [IM connections](../reference/protocol.md#im-connections-and-thread-delivery)
 
@@ -1999,7 +2043,7 @@ Use the [configuration visibility rules](#529-configuration-rows-are-private-or-
 for IM definitions. A definition shares the bot's name, description,
 response mode and agent reference. Sharing a whole connection would give
 other users access to Slack identities, grants and conversations. Keep the
-[installation owner](#5125-one-administrator-owns-each-slack-installation)
+[installation owner](#5125-one-account-owns-each-slack-installation)
 responsible for credentials and access. A new connection starts disabled
 with no members or grants. Resolve peer names and relay limits within
 that owner's Slack workspace.
@@ -2007,7 +2051,7 @@ that owner's Slack workspace.
 Following the latest definition automatically would let a change to active
 mode send channel messages to a model without the operator's review. Pin
 a copy and check both versions when the owner applies changes. Unpublishing
-a definition cannot stop installed copies. Administrators can disable a
+a definition cannot stop installed copies. Administrators can suspend a
 connection directly. The cost is a separate review per installation.
 
 The copy keeps a live reference to the chosen agent. Duplicating agent

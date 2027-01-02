@@ -87,7 +87,7 @@ func imCall(t *testing.T, e *gin.Engine, method, path, body string, want int) st
 func TestIMEmoji(t *testing.T) {
 	st := store.NewStores(testdb.New(t))
 	svc := &imTestService{}
-	imCall(t, imEngine(st, svc, memberUser), http.MethodGet, "/emoji", "", http.StatusForbidden)
+	imCall(t, imEngine(st, svc, memberUser), http.MethodGet, "/emoji", "", http.StatusOK)
 	res := doJSON(t, imEngine(st, svc, adminUser), http.MethodGet, server.APIPrefix+"/im/emoji", "")
 	var codes map[string]string
 	if res.Code != http.StatusOK || res.Header().Get("Cache-Control") == "" || json.Unmarshal(res.Body.Bytes(), &codes) != nil ||
@@ -141,9 +141,9 @@ func TestIMAccountOwnerAndEmergencyStop(t *testing.T) {
 	foreign := imEngine(st, svc, adminUser)
 	member := imEngine(st, svc, memberUser)
 	const draft = `{"name":"Private bot","description":"Workspace notes","owner_id":"fake","bot_token":"xoxb-secret","app_token":"xapp-secret","team_id":"T2","verified":true,"members":["U1"]}`
-	imCall(t, member, http.MethodPost, "/accounts", draft, 403)
-	imCall(t, member, http.MethodGet, "/accounts", "", 403)
-	imCall(t, member, http.MethodPost, "/manifest", draft, 403)
+	imCall(t, member, http.MethodPost, "/accounts", draft, 400)
+	imCall(t, member, http.MethodGet, "/accounts", "", 200)
+	imCall(t, member, http.MethodPost, "/manifest", draft, 400)
 	imCall(t, owner, http.MethodPost, "/accounts", `{"name":"invalid","enabled":true}`, 400)
 	imCall(t, owner, http.MethodPost, "/manifest", `{"name":"invalid"}`, 400)
 	imCall(t, owner, http.MethodPost, "/accounts", `{"name":"invalid","response_mode":"other"}`, 400)
@@ -195,7 +195,7 @@ func TestIMAccountOwnerAndEmergencyStop(t *testing.T) {
 	}
 	imCall(t, foreign, http.MethodPut, path, updated, 404)
 	imCall(t, foreign, http.MethodDelete, path+"?version=3", "", 404)
-	imCall(t, member, http.MethodPost, path+"/disable", "", 403)
+	imCall(t, member, http.MethodPost, path+"/disable", "", 404)
 	redacted := imCall(t, foreign, http.MethodGet, "/accounts", "", 200)
 	var result struct {
 		Accounts            []map[string]any
@@ -208,13 +208,45 @@ func TestIMAccountOwnerAndEmergencyStop(t *testing.T) {
 	if len(r) != 5 || r["id"] != row.ID || r["owned"] != false || r["version"] != float64(3) || r["enabled"] != false || r["status"] != "disabled" {
 		t.Fatal("unexpected foreign projection", redacted)
 	}
-	imCall(t, foreign, http.MethodPost, path+"/disable", "", 204)
+	imCall(t, foreign, http.MethodPost, path+"/disable", "", 404)
+	if got := imCall(t, member, http.MethodGet, "/accounts", "", 200); strings.Contains(got, row.ID) {
+		t.Fatal("member listed another installation")
+	}
+	imCall(t, owner, http.MethodPost, path+"/disable", "", 204)
 	if len(svc.synced) != 3 || svc.synced[2] != row.ID {
 		t.Fatal("missed synchronization", svc.synced)
 	}
 	imCall(t, owner, http.MethodDelete, path+"?version=3", "", 409)
 	imCall(t, owner, http.MethodDelete, path+"?version=4", "", 204)
 	imCall(t, owner, http.MethodGet, path, "", 404)
+}
+
+func TestIMMemberInstallation(t *testing.T) {
+	ctx := t.Context()
+	st := store.NewStores(testdb.New(t))
+	u, err := st.Users.ResolveOAuthLogin(ctx, store.OAuthIdentity{Provider: "google", Subject: "member", Email: "member@example.test"}, "admin@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &imTestService{}
+	member := imEngine(st, svc, protocol.UserInfo{ID: u.ID, Role: store.RoleMember})
+	administrator, err := st.Users.ResolveOAuthLogin(ctx, store.OAuthIdentity{Provider: "google", Subject: "admin", Email: "admin@example.test"}, "admin@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := imEngine(st, svc, protocol.UserInfo{ID: administrator.ID, Role: administrator.Role})
+	row := imDraft(t, st, member, u.ID, "Private bot", "Answers", "")
+	path := "/accounts/" + row.ID
+	imCall(t, member, http.MethodGet, path, "", 200)
+	request := imJSON(t, IMIntervention{ID: row.ID, Version: 1, Action: "suspend", Reason: "offboarding"})
+	imCall(t, member, http.MethodPost, "/intervention", request, 403)
+	stale := imEngine(st, svc, protocol.UserInfo{ID: u.ID, Role: store.RoleAdmin})
+	imCall(t, stale, http.MethodPost, "/intervention", request, 403)
+	imCall(t, admin, http.MethodPost, "/intervention", request, 204)
+	imCall(t, admin, http.MethodPost, "/intervention", request, 409)
+	imCall(t, admin, http.MethodGet, path, "", 404)
+	imCall(t, admin, http.MethodPost, "/intervention", strings.Replace(request, "suspend", "lift", 1), 204)
+	imCall(t, member, http.MethodDelete, path+"?version=2", "", 204)
 }
 
 func TestIMApplyReviewedDefinition(t *testing.T) {
@@ -238,7 +270,7 @@ func TestIMApplyReviewedDefinition(t *testing.T) {
 	path := "/accounts/" + row.ID + "/apply-definition"
 	req := imJSON(t, IMDefinitionRevision{Version: row.Version, DefinitionVersion: d.Version})
 	imCall(t, imEngine(st, svc, adminUser), "POST", path, req, 404)
-	imCall(t, imEngine(st, svc, memberUser), "POST", path, req, 403)
+	imCall(t, imEngine(st, svc, memberUser), "POST", path, req, 404)
 	imCall(t, owner, "POST", path, strings.TrimSuffix(req, "}")+`,"enabled":true}`, 400)
 	if len(svc.synced) != 0 {
 		t.Fatal("unauthorized synchronization")

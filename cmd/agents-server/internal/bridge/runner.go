@@ -8,6 +8,8 @@ import (
 	"runtime/debug"
 	"sync"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/management"
+
 	"github.com/uptrace/bun"
 
 	"github.com/zzir/agents-go/agents"
@@ -26,6 +28,8 @@ type EventSink func(env *protocol.Envelope)
 // Runner executes streamed agent runs; lifecycle, cancellation, buffering and
 // fan-out are the hub's, so a run outlives the connection that started it.
 type Runner struct {
+	// CloseTerminals retires workspace terminals after a reviewed sandbox change.
+	CloseTerminals func(string, int64)
 	// IM is attached once at startup, before recovery or any launch.
 	IM   IMRuntime
 	db   *bun.DB
@@ -454,7 +458,17 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	built := spec.built
 	if built == nil {
 		var err error
+		var m *management.Run
+		ctx, m, err = r.prepareManagement(ctx, sessionID, ownerID, agentConfigID, runID, spec.fresh && task == nil && im == nil && spec.input.Direct, nil)
+		if err != nil {
+			return failTurn("", protocol.CodeConfigError, err, "", "")
+		}
 		built, err = r.buildForRun(ctx, agentConfigID, workspaceID, task != nil, ownerID, im)
+		if err == nil {
+			if err = r.attachManagement(ctx, built, m); err != nil {
+				built.Release()
+			}
+		}
 		if err != nil {
 			return failTurn("", protocol.CodeConfigError, err, "", "")
 		}
@@ -464,6 +478,12 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// The session THIS run writes: a task's is its own, not the parent's the
 	// run context names (trustSessionID).
 	built.runSessionID = sessionID
+	// Secondary requests, including guardrail checks on resume, use the same authority.
+	if built.management != nil {
+		ctx = context.WithValue(ctx, managementRoute{}, built.management.Binding)
+	} else if im != nil {
+		ctx = withIMOwner(ctx, im.account.OwnerID)
+	}
 	freshChat := spec.fresh && task == nil && im == nil
 	if freshChat && spec.input.Direct {
 		built.selectSkill(spec.input.Text)
@@ -516,6 +536,9 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 
 	opts := runOptionsFor(built, runSession, provider, tracer, trustSessionID(sessionID, task), logging.Ctx(ctx),
 		contextBudget(ctx, built, sa))
+	if built.management != nil {
+		opts.Log.SensitiveData = false
+	}
 	if im.readsImage() {
 		// Resolve again after an approval, before the SDK may execute
 		// even the first previously approved call.
@@ -553,7 +576,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 		return failTurn(agent.Model, spec.failCode, err, streamedReasoning, streamedText)
 	}
 
-	if personal {
+	if personal && built.management == nil {
 		go r.maybeGenerateTitle(r.hub.rootCtx, sess, built.Config.ID, spec.input.Text, sendEvent)
 	}
 
@@ -663,7 +686,7 @@ func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, workspace
 				ToolCallID:            item.CallID,
 				ToolName:              item.ToolName,
 				Arguments:             item.Arguments,
-				NeedsApproval:         true, MemoryPreview: preview, CommandReview: built.commandReview, OnceOnly: built.onceOnly(item),
+				NeedsApproval:         true, ManagementPreview: built.management.Wire(item.CallID), MemoryPreview: preview, CommandReview: built.commandReview, OnceOnly: built.onceOnly(item),
 			})
 		}
 		// Terminal for this segment; the decision reopens this run id.

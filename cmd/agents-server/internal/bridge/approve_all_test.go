@@ -119,10 +119,10 @@ func TestApproveAllResumesOnce(t *testing.T) {
 
 	// A pause made only of a workflow: refused, the row kept.
 	var workflowRaw agents.OutputItem
-	if err := json.Unmarshal([]byte(`{"type":"function_call","call_id":"call-workflow","name":"`+WorkflowSaveToolName+`","arguments":"{}"}`), &workflowRaw); err != nil {
+	if err := json.Unmarshal([]byte(`{"type":"function_call","call_id":"call-workflow","name":"`+"configure_workflow"+`","arguments":"{}"}`), &workflowRaw); err != nil {
 		t.Fatal(err)
 	}
-	workflowPause := pausedOn(t, runner, sess, ac, ws, nil, &agents.ToolApprovalItem{Agent: &agents.Agent{Name: ac.Name}, ToolName: WorkflowSaveToolName, CallID: "call-workflow", Raw: workflowRaw})
+	workflowPause := pausedOn(t, runner, sess, ac, ws, nil, &agents.ToolApprovalItem{Agent: &agents.Agent{Name: ac.Name}, ToolName: "configure_workflow", CallID: "call-workflow", Raw: workflowRaw})
 	if _, _, err := runner.ApproveAll(ctx, sess.ID, workflowPause, nil); !errors.Is(err, ErrNothingToApproveAll) {
 		t.Fatalf("approve-all on a workflow-only pause: err = %v, want ErrNothingToApproveAll", err)
 	}

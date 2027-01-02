@@ -102,17 +102,20 @@ Hidden resources return `404`. Unauthorized changes to visible ones return
 
 [IM definitions](#im-definitions) use the same visibility and edit rules.
 Creation is always private. Scope changes use a versioned `PATCH`.
-Only administrators can create private Slack connections.
+Members and admins can create private Slack connections.
 
 **Session content** belongs to the owner. Runs, tasks, approvals and
 triggers follow session access. Other users get `404`. Events reach only
 the owner's connections. Workflow and trigger starts require an owned session.
 
 Admins can list (`GET /sessions?all=true`), delete and reassign other users'
-non-IM sessions while their contents remain private. `PUT /sessions/:id/owner`
+ordinary chats while their contents remain private. Cross-owner lists, search
+and cursors exclude IM and protected management chats. An administrator
+can still delete a known non-IM session. `PUT /sessions/:id/owner`
 returns `409` for a live session or task run or if the recipient lacks
-ownership of the bound workspace. IM sessions cannot change owner. Only
-their owner can delete them after the session and its tasks stop.
+ownership of the bound workspace. Protected management and IM sessions
+cannot change owner. Only an IM session's owner can delete it after the
+session and its tasks stop.
 
 **Site configuration** includes sandboxes, [settings](#settings--apiv1settings),
 guardrails and global memory. Members can read and use it except for
@@ -121,6 +124,95 @@ Users approve their own calls. [Memory access](#memories--apiv1memories)
 depends on scope. Members can access only their own
 [workspaces](#workspaces--apiv1workspaces) and
 [terminals](#terminal-endpoint--get-wsterminal). Admins can open any terminal.
+
+### Workbench management
+
+`GET /auth/me` reports `capabilities`, the resource/action ceiling for an enabled
+caller, and `management_approval`, whether this credential can decide an
+individual change. Refresh on reconnect. Account and resource checks still
+apply to each request. The bearer and credential kind stay server-side.
+
+`behavior.management` is optional. For example,
+`{"enabled":true,"workflows":["list","read","create","update"]}`
+enables four independent permissions. `delete` must be granted separately.
+There are no implicit permissions. An empty or disabled grant offers no tool.
+Only a private, runnable agent owned by the caller can receive grants.
+Select skills explicitly. Every model route must belong to the owner or
+be a global provider managed by an active admin. Disable grants before
+publication or transfer. The copy form clears them. Demotion strips site grants.
+
+Only a direct owner chat gets these tools. Invocations from IM, delegated
+messages, background tasks, workflow steps and scheduled work get none.
+A protected conversation retains its owner, generation, agent, permissions
+and authorization versions. It cannot be forked or reassigned. A change
+of authority or loss of access requires a new conversation. The owner
+retains the transcript. Sensitive model logging and tracing are disabled.
+Cross-session history, delegated messages, manual compaction and separate
+title, summary, note and skill drafting requests cannot reuse this context.
+In-run compaction retains the original provider restrictions.
+
+`workbench_list` takes `resource` and optional `search`, `offset` and `limit`
+(default 20, maximum 50). It searches visible summary names only.
+Imported skills use their repository-qualified names.
+`workbench_get` takes `resource` and `id` and requires `read`.
+`workbench_inspect` uses the same inputs and checks `list` for each
+collection it expands. The queries never contact external services.
+
+Each proposal takes `operation=create` with `config`, `update` with `id`
+and a partial `changes` object, or `delete` with `id`. Arrays replace
+the selected list. Use the IDs returned by the query tools. A name
+collision never authorizes replacement. Shared rows remain read-only
+for delegated changes, including for owners and administrators. Duplicate
+JSON keys are invalid. The server checks affected agents through handoff
+chains and refuses indirect changes to a management agent.
+
+Agent and workflow saves, transfers and publication recheck referenced
+rows under lock. A removed or newly inaccessible selection can return
+`409`. Remove stale IDs before saving. Withdrawing a shared agent or
+provider also checks that the owner has not changed.
+
+| Resource | Tool | Scope and constraints |
+| --- | --- | --- |
+| `workflows` | `configure_workflow` | Private graph. Keep step IDs on rename and reorder. An unnamed replacement cannot silently take over a removed step. Reference agents by ID. |
+| `agents` | `configure_agent` | Private runnable agents. Excludes management grants, managing agents, decision agents and publication. |
+| `skills` | `configure_skill` | Complete private `SKILL.md`. An edit to an imported body detaches it from sync. |
+| `providers` | `configure_provider` | Private routing metadata. Authenticate separately. |
+| `mcp` | `configure_mcp` | Private, disabled and disconnected HTTP servers. Review tools and trust separately. |
+| `im_definitions` | `configure_im_definition` | Private definitions. Installed copies retain their pinned revision. |
+| `im_connections` | `configure_im_connection` | Own disabled Slack installations. Supply `definition_id` and `definition_version` on creation. |
+| `guardrails` | `configure_guardrail` | Admin only. Members may list names for references. Built-ins are immutable. |
+| `memory` | `configure_memory` | Admin only. Use `global/path` or `agent/<private-agent-id>/path` as `config.path` on create and as `id` thereafter. Include `content` explicitly on create and update. A directory deletion checks every descendant and version. |
+| `sandboxes` | `configure_sandbox` | Admin only. Docker or E2B. The review pins the sandbox revision and each workspace ID, owner, revision and runtime generation. Identity changes and removal require an unbound configuration. |
+
+A destination with saved credentials cannot be redirected through a
+provider or MCP proposal. Clear or replace credentials manually. Keep
+secrets out of every tool argument. For E2B, when `management_preview.credential`
+requests a fresh key, include `management_credential` only in the individual
+REST or WebSocket approval. Resolve the other calls in that pause first
+(`409` if another call is pending). The review contains the field label. The key
+is excluded from model input, pause state and operation records. A rejected
+or stale change cannot update the saved key. See the
+[operator guide](../howto/workbench-management.md) for manual steps.
+
+The REST pending call and WebSocket `run.tool_call` carry the same
+`management_preview` with operation ID, action, resource, scope, target,
+before and after values and effects as applicable. Show it to the owner
+without re-resolving names. Each write requires an explicit, unexpired
+one-time decision. Bulk approval, Slack, command trust and model review
+cannot decide it. A PAT can start the turn. Use an OAuth session for
+decisions. In static-token mode all clients share a single identity.
+Tool output contains only the outcome and ID of a successful write.
+
+The server claims the exact pause and records the decision together.
+Approval binds the actor, conversation, agent, run, call, full preview,
+input and dependency versions. A repeated pause for a sibling preserves the
+original review time. A shorter approval lifetime applies at decision time.
+Increasing or disabling the limit cannot extend a saved deadline. The transaction repeats the checks and stores
+a unique receipt and audit entry. Expiry and cancellation end outstanding
+operations without overwriting any committed sibling. A conflict requires
+a fresh proposal.
+Restart invalidates claimed but uncommitted operations and preserves
+completed receipts. Synchronization is separate from the saved change.
 
 ### Sessions — `/api/v1/sessions`
 
@@ -346,7 +438,7 @@ once, in any order.
 }
 ```
 
-Decide `save_workflow`, memory changes, IM calls, task calls
+Decide management writes, memory changes, IM calls, task calls
 and unversioned pauses individually. Never apply a previous decision to a
 new version, even when the call IDs match.
 
@@ -601,7 +693,7 @@ The following agent options are off by default.
 |---|---|
 | `behavior.subagents` | Adds `spawn_task`, `task_status`, `task_retry` and `task_stop` to ordinary chat. IM also requires [task grants](#im-tasks-and-local-session-tools). |
 | `behavior.checklist` | Adds `todo_write` to chat and background runs. Accepted lists go to `checklist.md` in session memory. |
-| `behavior.workflow_authoring` | Adds `get_workflow` and `save_workflow` to ordinary chat. |
+| `behavior.management` | Explicit permissions on a private entry agent. See [management](#workbench-management). |
 | `behavior.background_commands` | Allows `exec_command` with `background: true` in chat. IM also requires [a grant](#im-tasks-and-local-session-tools). |
 | `behavior.override_system_prompt` | Omits the shared `system_prompt`, even when the agent's own `instructions` are empty. |
 
@@ -1341,18 +1433,20 @@ replays. A one-time check preserves its separate IANA `time_zone` label.
 
 ### Private Slack connections
 
-Only administrators can use `/accounts`. Only the connection owner can
+Both roles can use `/accounts`. Only the connection owner can
 read its configuration, edit it or use its Slack credentials. Each
 Slack workspace and app pair identifies one installation.
 
 | Request | Body and result |
 |---|---|
 | `POST /accounts` | Only `name`, `definition_id` and the current `definition_version`. Use a global definition or your own private one. Returns `201` with a disabled connection at `version: 1`, no tokens or grants, an empty member list and concurrency 4. |
-| `GET /accounts` | The `accounts` list includes only `id`, `owned: false`, `enabled`, `version` and `status` for another admin's connection. |
+| `GET /accounts` | Members get their own rows and remaining shared-provider requests. Admins also get policy, suspensions and only `id`, `owned: false`, `enabled`, `version` and `status` for another owner's connection. |
 | `GET /accounts/{id}` | Owner view with installed behavior and masked tokens. Another owner gets `404`. |
 | `PUT /accounts/{id}` | Replace settings with the current `version`. Echo `definition_id`, `definition_name`, `definition_version`, `description`, `response_mode` and `agent_config_id` unchanged. Send `********` to keep a configured token or an empty string to remove it. |
 | `POST /accounts/{id}/apply-definition` | Only `version` and `definition_version`. Apply the latest accessible, newer revision of the same definition. Returns the updated connection. |
-| `POST /accounts/{id}/disable` | Any admin can stop the connection. Returns `204`. |
+| `POST /accounts/{id}/disable` | Only the owner can stop the connection. Returns `204`. |
+| `PUT /policy` | Admin only. Send `version`, `teams`, `providers`, `limit` and `hours`. Each member shares a request budget across all their bots and approved global providers. |
+| `POST /intervention` | Admin only. Send `id`, `version`, `reason` and `action`. Use `suspend` or `release` with the connection version. Use `lift` with the suspension version. Returns `204`. |
 
 Editing or deleting a connection requires its current version. Applying an
 update also checks the source version. A stale version returns `409`.
@@ -1370,6 +1464,12 @@ private with an empty `agent_config_id` and a new version. Affected
 connections lose their agent binding and are disabled. Removing admin
 access from the connection owner or disabling that user also disables
 their connections. Restoring eligibility never automatically enables them.
+A rejected first verification due to team policy or suspension disables
+that version too. Every reconnect checks the installation before contacting
+Slack. Changes to shared provider ownership, destination, type, authentication
+mode or withdrawal revoke its member IM grant and advance the site policy
+version if the provider was selected. Model guardrail requests, including
+native decisions, use the member's shared provider budget.
 
 `POST /manifest` and `GET /accounts/{id}/manifest` return credential-free
 manifests. A manifest requires a description. The preview accepts only
@@ -1425,7 +1525,7 @@ available for reading and deletion. For a detached session,
 `GET /api/v1/im/sessions/{id}` returns `404`. Read the transcript at
 `GET /api/v1/sessions/{id}/messages`.
 
-Admins can cache `GET /emoji`, a built-in Slack shortcode map. Unknown
+Users can cache `GET /emoji`, a built-in Slack shortcode map. Unknown
 codes stay literal. Names and emoji leave `input`, `original` and
 delivery text unchanged.
 
@@ -1614,7 +1714,7 @@ creation, including time spent waiting for delivery. A site-wide pause
 discards pending proposals. Changing or disabling a connection invalidates
 its proposals, including when applying an updated definition.
 
-Only the admin who owns the connection can use the proposal API.
+Only the connection owner can use the proposal API.
 A designated Slack reviewer with `unified_approvals`, permission to ask
 and current channel membership can decide eligible proposals by DM.
 Thread approvers and bulk approvals have no authority over this queue.
@@ -1636,7 +1736,6 @@ decision resumes the model or sends another reply. The server updates
 the owner's list and edits any confirmed review card in place.
 
 - `400` indicates an invalid request or a violation of memory rules.
-- `403` means the caller lacks admin access.
 - `404` covers missing, expired, decided or inaccessible proposals.
 - `409` indicates a conflict such as a changed file or missing audience.
   A conflict on one file leaves the other reviewed destination available.

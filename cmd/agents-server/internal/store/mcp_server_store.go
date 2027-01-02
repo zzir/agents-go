@@ -17,7 +17,7 @@ type McpServerStore struct {
 
 // NewMcpServerStore returns an McpServerStore backed by db. Names are unique
 // per scope (partial indexes, decisions §5.29); a duplicate is a UNIQUE error.
-func NewMcpServerStore(db *bun.DB) *McpServerStore {
+func NewMcpServerStore(db bun.IDB) *McpServerStore {
 	return &McpServerStore{NewCrudStore[McpServerConfig](db, "mcp server config").withSecrets(sealMcpServer, openMcpServer)}
 }
 
@@ -58,7 +58,7 @@ func (s *McpServerStore) Create(ctx context.Context, m *McpServerConfig) error {
 
 // DeleteOwnedBy removes the server config while it still belongs to expectOwner.
 func (s *McpServerStore) DeleteOwnedBy(ctx context.Context, id, expectOwner string) error {
-	return deleteOwnedBy[McpServerConfig](ctx, s.db, s.label, id, expectOwner)
+	return removeUnreferenced(ctx, s.CrudStore, "mcp", id, expectOwner)
 }
 
 // SetScope moves the server config between global and private; expectOwner is the

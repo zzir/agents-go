@@ -13,13 +13,13 @@ export interface IMNotice {
 
 type StatusProps = { children: (notice: IMNotice) => ReactNode };
 
-// Only admins can read connection status. Keep it live while the account menu is closed.
+// Keep the owner’s connection status live while the account menu is closed.
 export function IMStatus({ children }: StatusProps) {
   const { me } = useMe();
-  return me?.role === 'admin' ? <AdminStatus>{children}</AdminStatus> : children({});
+  return me ? <ConnectionStatus>{children}</ConnectionStatus> : children({});
 }
 
-function AdminStatus({ children }: StatusProps) {
+function ConnectionStatus({ children }: StatusProps) {
   const { data, error } = useApi(api.im.overview, [], 'im:accounts');
   useEffect(() => {
     const next = Math.min(...(data?.accounts ?? []).filter(a => a.owned && a.memory_expires_at)

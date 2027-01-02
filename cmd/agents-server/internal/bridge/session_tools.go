@@ -39,7 +39,7 @@ func (r *Runner) toolSession(ctx context.Context, tc *agents.ToolContext, agent 
 			src.AgentConfigID = info.AgentConfigID
 		}
 	}
-	if err != nil || !src.CanReadSession(src) || src.AgentConfigID != agent || src.IsIM() != (im != nil) {
+	if err != nil || !src.CanReadSession(src) || store.Protected(ctx, r.db, sid) || src.AgentConfigID != agent || src.IsIM() != (im != nil) {
 		return nil, errSessionTarget
 	}
 	cfg, err := r.Deps.AgentConfigs.Runnable(ctx, agent)

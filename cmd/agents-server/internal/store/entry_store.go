@@ -86,7 +86,7 @@ type appendPointRow struct {
 // EntryStore persists ONE session's entries, display and provenance included,
 // and serves them to the SDK as a session.Storage — invariant 106.
 type EntryStore struct {
-	db    *bun.DB
+	db    bun.IDB
 	ref   session.Ref
 	runID string
 	// The run's replay target (invariant 88). A model name can occur on several providers.
@@ -95,7 +95,7 @@ type EntryStore struct {
 
 // NewEntryStoreFor returns storage addressed by ref; the generation is never
 // resolved a second time.
-func NewEntryStoreFor(db *bun.DB, ref session.Ref) *EntryStore {
+func NewEntryStoreFor(db bun.IDB, ref session.Ref) *EntryStore {
 	return &EntryStore{db: db, ref: ref}
 }
 
@@ -847,7 +847,7 @@ func onPath(rows []entryRow, leaf string) map[string]bool {
 
 // selectBranchRows reads each tree and its tip in one statement. A concurrent append
 // could otherwise move the tip beyond the rows in hand — invariant 26.
-func selectBranchRows(db *bun.DB) *bun.SelectQuery {
+func selectBranchRows(db bun.IDB) *bun.SelectQuery {
 	return db.NewSelect().Model((*entryRow)(nil)).
 		Column("entry_id", "parent_id").
 		ColumnExpr("ap.leaf_entry_id").
@@ -1081,6 +1081,9 @@ func (s *EntryStore) ForkSession(ctx context.Context, dst *Session, upToID strin
 		var parent Session
 		if err := shareRow(ctx, tx, &parent, "id = ?", src.ID); err != nil {
 			return fmt.Errorf("fork source check: %w", err)
+		}
+		if Protected(ctx, tx, src.ID) {
+			return ErrPrivateContext
 		}
 		if parent.Gen != src.Gen || parent.Detached() {
 			return ErrNotFound

@@ -86,8 +86,10 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		definitions.DELETE("/:id", wrap(h.IM.DeleteDefinition))
 	}
 	{
-		accounts := api.Group("/im/accounts", admin)
+		accounts := api.Group("/im/accounts")
 		accounts.GET("", wrap(h.IM.List))
+		api.PUT("/im/policy", admin, wrap(h.IM.Policy))
+		api.POST("/im/intervention", admin, wrap(h.IM.Intervene))
 		accounts.POST("", wrap(h.IM.Create))
 		accounts.GET("/:id", wrap(h.IM.Get))
 		accounts.PUT("/:id", wrap(h.IM.Update))
@@ -97,10 +99,10 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		accounts.GET("/:id/manifest", wrap(h.IM.Manifest))
 		accounts.GET("/:id/deliveries", wrap(h.IM.Deliveries))
 		accounts.POST("/:id/deliveries/:message_id", wrap(h.IM.Resolve))
-		api.GET("/im/memory-proposals", admin, wrap(h.IM.MemoryProposals))
-		api.POST("/im/memory-proposals/:id/decision", admin, wrap(h.IM.DecideMemoryProposal))
-		api.POST("/im/manifest", admin, wrap(h.IM.Preview))
-		api.GET("/im/emoji", admin, wrap(h.IM.Emoji))
+		api.GET("/im/memory-proposals", wrap(h.IM.MemoryProposals))
+		api.POST("/im/memory-proposals/:id/decision", wrap(h.IM.DecideMemoryProposal))
+		api.POST("/im/manifest", wrap(h.IM.Preview))
+		api.GET("/im/emoji", wrap(h.IM.Emoji))
 		api.GET("/im/sessions/:id", h.Authz.sessionGate(), wrap(h.IM.History))
 	}
 	{
@@ -257,7 +259,7 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		// the handler — the session id rides the body).
 		workflows.POST("/:id/runs", wrap(h.Workflows.Run))
 		h.registerTriggers(api)
-		schedules := api.Group("/triggers/im", admin)
+		schedules := api.Group("/triggers/im")
 		schedules.GET("", wrap(h.IMSchedules.List))
 		schedules.POST("", wrap(h.IMSchedules.Create))
 		schedules.GET("/:id", wrap(h.IMSchedules.Get))

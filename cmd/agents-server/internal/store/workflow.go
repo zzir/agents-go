@@ -592,29 +592,88 @@ type WorkflowStore struct {
 
 // NewWorkflowStore returns a WorkflowStore backed by db. Names are unique
 // per scope, case-insensitively (partial indexes, decisions §5.29).
-func NewWorkflowStore(db *bun.DB) *WorkflowStore {
+func NewWorkflowStore(db bun.IDB) *WorkflowStore {
 	return &WorkflowStore{NewCrudStore[Workflow](db, "workflow")}
 }
 
 // Create inserts the definition.
-func (s *WorkflowStore) Create(ctx context.Context, m *Workflow) error { return s.create(ctx, m) }
+func (s *WorkflowStore) Create(ctx context.Context, m *Workflow) error {
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := m.lockSteps(ctx, tx); err != nil {
+			return err
+		}
+		return NewWorkflowStore(tx).create(ctx, m)
+	})
+}
+
+func (m *Workflow) lockSteps(ctx context.Context, tx bun.Tx) error {
+	for _, step := range m.Steps {
+		if err := checkAgentLink(ctx, tx, step.AgentConfigID, m.Scope, m.OwnerID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // SetScope moves the definition between global and private; expectOwner is
 // the owner the caller authorized against.
 func (s *WorkflowStore) SetScope(ctx context.Context, id, scope, expectOwner string) error {
-	return setScopeOf(ctx, s.CrudStore, id, scope, expectOwner)
+	return s.preserveGrants(ctx, id, func(tx bun.Tx) error {
+		return setScopeOf(ctx, NewWorkflowStore(tx).CrudStore, id, scope, expectOwner)
+	})
 }
 
 // SetOwner transfers the definition to another user.
 func (s *WorkflowStore) SetOwner(ctx context.Context, id, ownerID string) error {
-	return setOwnerOf(ctx, s.CrudStore, id, ownerID)
+	return s.preserveGrants(ctx, id, func(tx bun.Tx) error {
+		return setOwnerOf(ctx, NewWorkflowStore(tx).CrudStore, id, ownerID)
+	})
 }
 
 // Update overwrites the definition in one transaction that reads the stored row
 // (locked) and hands it to prepare (nil to skip), the shape every scoped entity
 // uses.
 func (s *WorkflowStore) Update(ctx context.Context, id string, m *Workflow, prepare func(prev *Workflow) error) error {
-	return s.updateInTx(ctx, id, m, prepare)
+	return s.preserveGrants(ctx, id, func(tx bun.Tx) error {
+		return s.updateFrom(ctx, tx, id, m, prepare)
+	})
+}
+
+// ActiveWorkflowGrants lists installations that rely on this workflow's task permissions.
+func ActiveWorkflowGrants(ctx context.Context, tx bun.Tx, id string) ([]IMAccount, error) {
+	var rows []IMAccount
+	err := tx.NewSelect().Model(&rows).Column("id", "name", "owner_id", "version", "task_agents", "task_workflows").
+		Where("enabled").Order("id").Scan(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(rows, func(a IMAccount) bool { return !slices.Contains(a.TaskWorkflows, id) }), nil
+}
+
+// The write owns the workflow row. New grants take a shared lock on it.
+func (s *WorkflowStore) preserveGrants(ctx context.Context, id string, write func(bun.Tx) error) error {
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := write(tx); err != nil {
+			return err
+		}
+		var current Workflow
+		if err := tx.NewSelect().Model(&current).Where("id=?", id).Scan(ctx); err != nil {
+			return err
+		}
+		if err := current.lockSteps(ctx, tx); err != nil {
+			return err
+		}
+		accounts, err := ActiveWorkflowGrants(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		for _, account := range accounts {
+			if err := account.checkTaskTargets(ctx, tx); err != nil {
+				return ErrReferenced
+			}
+		}
+		return nil
+	})
 }
 
 // DeleteOwnedBy removes the definition, while it still belongs to expectOwner,
@@ -623,6 +682,13 @@ func (s *WorkflowStore) DeleteOwnedBy(ctx context.Context, id, expectOwner strin
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if err := deleteOwnedBy[Workflow](ctx, tx, s.label, id, expectOwner); err != nil {
 			return err
+		}
+		accounts, err := ActiveWorkflowGrants(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if len(accounts) != 0 {
+			return ErrReferenced
 		}
 		if _, err := tx.NewDelete().Model((*Trigger)(nil)).Where("workflow_id = ?", id).Exec(ctx); err != nil {
 			return fmt.Errorf("deleting triggers of workflow %s: %w", id, err)

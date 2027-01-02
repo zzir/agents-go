@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/management"
+
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
@@ -13,6 +15,9 @@ import (
 var commandSchema = verdictSchema("command_review", "allow", "ask", "block")
 
 func (b *BuildResult) onceOnly(item *agents.ToolApprovalItem) bool {
+	if management.Writer(item.ToolName) {
+		return true
+	}
 	if item.ToolName != execCommandToolName {
 		return false
 	}
@@ -24,7 +29,7 @@ func (b *BuildResult) onceOnly(item *agents.ToolApprovalItem) bool {
 // no access to the run state and cannot widen a host decision.
 func (r *Runner) reviewCommand(ctx context.Context, b *BuildResult, res *agents.RunResult, ctrl *agents.RunControl, input, sid, runID, owner string) bool {
 	mode := b.Config.Approval.CommandReview
-	if (mode != "assist" && mode != "auto") || res == nil || res.State == nil || len(res.Interruptions) != 1 || input == "" {
+	if b.management != nil || (mode != "assist" && mode != "auto") || res == nil || res.State == nil || len(res.Interruptions) != 1 || input == "" {
 		return false
 	}
 	item := res.Interruptions[0]

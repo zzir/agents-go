@@ -82,7 +82,7 @@ func (r *Runner) RunApprovalReaper(ctx context.Context) {
 					// Cancellations owe no wake-up (dropped in the same write).
 					r.AnnounceTask(ctx, task.ID)
 				}
-			} else if derr := approvals.Claim(ctx, &p); derr == nil {
+			} else if derr := r.discardPause(ctx, &p, "expired"); derr == nil {
 				claimed = true
 			} else if !errors.Is(derr, store.ErrNotFound) {
 				log.Warn("expiring an approval; kept for the next round", "error", derr, "run_id", p.RunID)

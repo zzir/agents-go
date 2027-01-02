@@ -94,7 +94,7 @@ func (s *SessionStore) List(ctx context.Context, ownerID string) ([]Session, err
 	if ownerID != EveryOwner {
 		q = q.Where("owner_id = ?", ownerID)
 	} else {
-		q = q.Where("origin <> 'im'")
+		q = q.Where("origin <> 'im'").Where("NOT EXISTS (SELECT 1 FROM management_sessions AS ms WHERE ms.session_id=s.id)")
 	}
 	if err := q.OrderExpr("updated_at DESC").Scan(ctx); err != nil {
 		return nil, fmt.Errorf("listing sessions: %w", err)
@@ -136,6 +136,9 @@ func (s *SessionStore) ListPage(ctx context.Context, ownerID string, page Sessio
 		}
 		if page.IDs != nil {
 			q = q.Where("s.id IN (?)", bun.List(page.IDs))
+		}
+		if ownerID == EveryOwner || page.Within != nil {
+			q = q.Where("NOT EXISTS (SELECT 1 FROM management_sessions AS ms WHERE ms.session_id=s.id)")
 		}
 		if src := page.Within; src != nil {
 			if src.IsIM() {
@@ -188,6 +191,20 @@ func (s *SessionStore) ListPage(ctx context.Context, ownerID string, page Sessio
 			matches, err := s.searchSessions(ctx, ownerID, page, batch)
 			if err != nil {
 				return err
+			}
+			// History was searched after the first visibility check.
+			if ownerID == EveryOwner || page.Within != nil {
+				var protected []string
+				ids := make([]string, 0, len(batch))
+				for _, row := range batch {
+					ids = append(ids, row.ID)
+				}
+				if err := s.db.NewSelect().Model((*managementSession)(nil)).Column("session_id").Where("session_id IN (?)", bun.List(ids)).Scan(ctx, &protected); err != nil {
+					return err
+				}
+				for _, id := range protected {
+					delete(matches, id)
+				}
 			}
 			for _, row := range batch {
 				if matches[row.ID] {
@@ -393,6 +410,14 @@ func (s *SessionStore) SetOwner(ctx context.Context, id, ownerID string) error {
 		if err != nil {
 			return err
 		}
+		for _, sid := range tree {
+			if err := lockRow(ctx, tx, &Session{}, "id=?", sid); err != nil {
+				return err
+			}
+			if Protected(ctx, tx, sid) {
+				return ErrPrivateContext
+			}
+		}
 		res, err := tx.NewUpdate().Model((*Session)(nil)).
 			Set("owner_id = ?", ownerID).Where("origin <> 'im'").
 			Where("id IN (?)", bun.List(tree)).
@@ -476,6 +501,7 @@ func deleteSessionRows(ctx context.Context, tx bun.Tx, id string, mustExist bool
 	for _, model := range []any{
 		(*SessionSummary)(nil), (*SessionNoteProposal)(nil), (*noteProgress)(nil), (*entryRow)(nil), (*appendPointRow)(nil), (*TraceEvent)(nil), (*TraceBlob)(nil),
 		(*PendingApproval)(nil), (*ContextProfile)(nil), (*Trigger)(nil), (*Wakeup)(nil),
+		(*managementRead)(nil), (*managementSession)(nil),
 	} {
 		if _, err := tx.NewDelete().Model(model).
 			Where("session_id = ?", id).

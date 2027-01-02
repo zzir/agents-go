@@ -371,12 +371,11 @@ const (
 	ToolSourceSandbox = "sandbox"
 	ToolSourceSkills  = "skills"
 	ToolSourceTasks   = "tasks"
-	// ToolSourceWorkflows is the workflow-authoring pair, get_workflow and
-	// save_workflow (workbench invariant 39).
-	ToolSourceWorkflows = "workflows"
-	ToolSourceContext   = "context"
-	ToolSourceIM        = "Slack"
-	ToolSourceChecklist = "checklist"
+
+	ToolSourceContext    = "context"
+	ToolSourceIM         = "Slack"
+	ToolSourceChecklist  = "checklist"
+	ToolSourceManagement = "management"
 	// ToolSourceMCP is a prefix: "mcp:<server name>".
 	ToolSourceMCP = "mcp:"
 )
@@ -615,10 +614,11 @@ const (
 // PendingToolCall is one tool call awaiting approval, projected from a run's
 // interruptions for the approvals listing.
 type PendingToolCall struct {
-	ApprovalID    string         `json:"approval_id,omitempty"`
-	MemoryPreview *MemoryPreview `json:"memory_preview,omitempty"`
-	CommandReview string         `json:"command_review,omitempty"`
-	OnceOnly      bool           `json:"once_only,omitempty"`
+	ManagementPreview *ManagementPreview `json:"management_preview,omitempty"`
+	ApprovalID        string             `json:"approval_id,omitempty"`
+	MemoryPreview     *MemoryPreview     `json:"memory_preview,omitempty"`
+	CommandReview     string             `json:"command_review,omitempty"`
+	OnceOnly          bool               `json:"once_only,omitempty"`
 	// These are set by the server from the validated follow-up, never by the model.
 	FollowupAt            *time.Time `json:"followup_at,omitempty"`
 	RequesterConfirmation bool       `json:"requester_confirmation,omitempty"`

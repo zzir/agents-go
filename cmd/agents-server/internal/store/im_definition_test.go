@@ -114,7 +114,7 @@ func TestIMDefinitionAgentRevoked(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := st.AgentConfigs.SetScope(ctx, agent.ID, ScopePrivate); err != nil {
+				if err := st.AgentConfigs.SetScope(ctx, agent.ID, ScopePrivate, agent.OwnerID); err != nil {
 					t.Fatal(err)
 				}
 				if same, err := st.IM.Definitions().Get(ctx, own.ID); err != nil || same.Version != own.Version || same.AgentConfigID != agent.ID {

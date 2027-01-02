@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/uptrace/bun"
 )
 
 func TestIMScheduleReceiptBeforeMapping(t *testing.T) {
@@ -227,7 +229,7 @@ func TestIMPauseFencesUnsentWork(t *testing.T) {
 			queued = tick
 		}
 	}
-	settings := NewSettingStore(db.db)
+	settings := NewSettingStore(db.db.(*bun.DB))
 	for _, value := range []string{"true", "false"} {
 		if err := settings.Set(ctx, "im_pause_proactive", value); err != nil {
 			t.Fatal(err)

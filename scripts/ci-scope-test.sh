@@ -26,6 +26,7 @@ check_scope "frontend" "$web/src/app.tsx" "$web/src/lib/apiTypes.gen.ts" docs/RE
 check_scope "frontend" "$web/src/a file"$'\n'"with whitespace.ts"
 check_scope "server" "$internal/handler/provider.go" "$internal/docs/swagger.yaml"
 check_scope "server postgres" "$internal/store/models.go"
+check_scope "server postgres server_race" "$internal/management/operation.go"
 check_scope "server server_race" "$internal/server/ws.go"
 check_scope "sdk server" models/openai/convert.go
 check_scope "sdk server postgres" sessions/sql.go

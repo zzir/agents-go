@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/authz"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
@@ -356,7 +358,7 @@ func ownershipGuard[T any](scope, owner string, scopeOf func(*T) (string, string
 // treating foreign private rows as absent in validation messages too.
 func callerSees(c *gin.Context, scope, rowOwner string) bool {
 	u, ok := server.CurrentUser(c)
-	return ok && store.Visible(scope, rowOwner, u.ID, u.Role == store.RoleAdmin)
+	return ok && (authz.Actor{ID: u.ID, Role: u.Role}).Scoped(authz.Read, scope, rowOwner)
 }
 
 // refRefusal says why a holder may not reference the row (kind, name), or ""
@@ -389,7 +391,7 @@ func runnableRow(c *gin.Context, scope, rowOwner string) error {
 // as absent, never as forbidden (ownership is not an oracle for existence).
 func visibleRow(c *gin.Context, scope, rowOwner string) error {
 	u, ok := server.CurrentUser(c)
-	if !ok || !store.Visible(scope, rowOwner, u.ID, u.Role == store.RoleAdmin) {
+	if !ok || !(authz.Actor{ID: u.ID, Role: u.Role}).Scoped(authz.Read, scope, rowOwner) {
 		return errNotFound
 	}
 	return nil
@@ -402,13 +404,10 @@ func editableRow(c *gin.Context, scope, rowOwner string) error {
 		return err
 	}
 	u, _ := server.CurrentUser(c)
-	if rowOwner == u.ID {
+	if (authz.Actor{ID: u.ID, Role: u.Role}).Scoped(authz.Update, scope, rowOwner) {
 		return nil
 	}
 	if scope == store.ScopeGlobal {
-		if u.Role == store.RoleAdmin {
-			return nil
-		}
 		return forbidden("only an admin or the owner may modify global configuration")
 	}
 	return forbidden("this configuration belongs to another user")

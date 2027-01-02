@@ -77,7 +77,7 @@ func TestIMRelayOwnerIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AgentConfigs.SetScope(ctx, d.AgentConfigID, ScopeGlobal); err != nil {
+	if err := st.AgentConfigs.SetScope(ctx, d.AgentConfigID, ScopeGlobal, d.OwnerID); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.SetDefinitionScope(ctx, d, ScopeGlobal); err != nil {

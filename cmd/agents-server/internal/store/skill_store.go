@@ -44,12 +44,12 @@ func (m *Skill) QualifiedName() string {
 // SkillStore persists SKILL.md documents.
 type SkillStore struct {
 	*CrudStore[Skill]
-	db *bun.DB
+	db bun.IDB
 }
 
 // NewSkillStore returns a SkillStore backed by db. Names are unique per scope
 // (partial indexes, decisions §5.29); a duplicate is a UNIQUE error.
-func NewSkillStore(db *bun.DB) *SkillStore {
+func NewSkillStore(db bun.IDB) *SkillStore {
 	return &SkillStore{CrudStore: NewCrudStore[Skill](db, "skill"), db: db}
 }
 
@@ -58,7 +58,7 @@ func (s *SkillStore) Create(ctx context.Context, m *Skill) error { return s.crea
 
 // DeleteOwnedBy removes the skill while it still belongs to expectOwner.
 func (s *SkillStore) DeleteOwnedBy(ctx context.Context, id, expectOwner string) error {
-	return deleteOwnedBy[Skill](ctx, s.db, s.label, id, expectOwner)
+	return removeUnreferenced(ctx, s.CrudStore, "skills", id, expectOwner)
 }
 
 // SetScope moves the skill between global and private; expectOwner is the

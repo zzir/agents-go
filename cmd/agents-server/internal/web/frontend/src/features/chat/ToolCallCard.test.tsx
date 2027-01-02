@@ -17,13 +17,15 @@ vi.mock('@primer/react', () => {
   return {
     ActionList, ActionMenu,
     Spinner: () => null,
-    Button: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
+    Button: ({ children, onClick, disabled }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" disabled={disabled} onClick={onClick}>{children}</button>,
     ButtonGroup: ({ children }: { children?: ReactNode }) => <>{children}</>,
     IconButton: ({ 'aria-label': label, onClick }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" aria-label={label} onClick={onClick} />,
     Label: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
     Textarea: ({ block: _block, resize: _resize, ...rest }: { block?: boolean; resize?: string } & TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) => <textarea {...rest} />,
   };
 });
+const access = vi.hoisted(() => ({ management_approval: true }));
+vi.mock('@/lib/me', () => ({ useMe: () => ({ me: access }) }));
 vi.mock('@/lib/markdown', () => ({ useHighlightedCode: () => '', useAsyncMarkdown: () => '' }));
 vi.mock('@/features/chat/WorkflowSpecBody', () => ({ WorkflowSpecBody: () => null }));
 import { ProcessTimeline } from './ProcessTimeline';
@@ -342,6 +344,41 @@ describe('ToolCallCard approval', () => {
     m.unmount();
   });
 
+  it('withholds management decisions and the key field from a token-only client', () => {
+    access.management_approval = false;
+    try {
+      const card = mount({ ...pending('configure_sandbox', {}), management_preview: {
+        id: 'o', action: 'create', resource: 'sandboxes', scope: 'site', credential: 'E2B API key',
+      } });
+      expect(card.buttons()).toHaveLength(0);
+      expect(card.host.querySelector('input[type=password]')).toBeNull();
+      expect(card.host.textContent).toContain('Sign in as the conversation owner');
+      card.unmount();
+    } finally {
+      access.management_approval = true;
+    }
+  });
+
+  it('keeps the E2B credential out of the preview and sends it only with this decision', () => {
+    const preview = {
+      resource: 'sandboxes', id: 'operation', scope: 'site', action: 'create',
+      after: { name: 'demo', type: 'e2b' }, credential: 'E2B API key',
+    };
+    const card = mount({ ...pending('configure_sandbox', { operation: 'create' }), management_preview: preview });
+    const field = card.host.querySelector<HTMLInputElement>('input[type=password]')!;
+    expect(field.getAttribute('aria-label')).toBe('E2B API key');
+    expect(card.buttons()[0].disabled).toBe(true);
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'test-only-key');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(card.host.textContent).not.toContain('test-only-key');
+    expect(JSON.stringify(preview)).not.toContain('test-only-key');
+    card.click('Approve once');
+    expect(card.approve.mock.calls).toEqual([['c1', 'once', { ...identity, management_credential: 'test-only-key' }]]);
+    card.unmount();
+  });
+
   it('offers any other tool one approve, named for what it does', () => {
     const a = mount({ ...pending('memory_write', { path: 'agent/k', text: 't' }), memory_preview: { path: 'agent/k', after: 't', version: 'v123' } });
     expect(a.host.textContent).toContain('Version v123');
@@ -360,8 +397,10 @@ describe('ToolCallCard approval', () => {
     act(() => { box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
     expect(b.reject.mock.calls).toEqual([['c1', 'split step 2', identity]]);
     b.unmount();
-    const c = mount(pending('save_workflow', { name: 'w' }));
-    expect(c.buttons()[0].textContent).toBe('Save workflow');
+    const c = mount({ ...pending('configure_workflow', { operation: 'create' }), management_preview: {
+      resource: 'workflows', id: 'o', scope: 'private', action: 'create', after: { name: 'w', steps: [] },
+    } });
+    expect(c.buttons()[0].textContent).toBe('Approve once');
     c.unmount();
   });
 

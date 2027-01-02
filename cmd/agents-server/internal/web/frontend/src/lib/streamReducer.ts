@@ -206,6 +206,7 @@ export function appendToolCall(msgs: Msgs, tc: ToolCall, flushed: string): Msgs 
     ...(tc.command_review && { command_review: tc.command_review }),
     ...(tc.once_only && { once_only: true }),
     ...(tc.requester_confirmation && { requester_confirmation: true }),
+    ...(tc.management_preview && { management_preview: tc.management_preview }),
     ...(tc.memory_preview && { memory_preview: tc.memory_preview }),
   }, tc.approvalRunId);
   if (patched) return patched;

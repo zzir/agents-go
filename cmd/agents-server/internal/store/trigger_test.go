@@ -84,7 +84,11 @@ func TestTriggerAgentTargetIsChecked(t *testing.T) {
 func seedRefs(t *testing.T, db *bun.DB) (*Workflow, *Session) {
 	t.Helper()
 	ctx := context.Background()
-	wf := &Workflow{Name: NewID()[:8], Description: "d", OwnerID: NewID(), Steps: WorkflowSteps{{ID: "a", AgentConfigID: "x", Prompt: "p"}}}
+	ac := &AgentConfig{Name: "worker", OwnerID: NewID()}
+	if err := NewAgentConfigStore(db).Create(ctx, ac); err != nil {
+		t.Fatal(err)
+	}
+	wf := &Workflow{Name: NewID()[:8], Description: "d", OwnerID: ac.OwnerID, Steps: WorkflowSteps{{ID: "a", AgentConfigID: ac.ID, Prompt: "p"}}}
 	if err := NewWorkflowStore(db).Create(ctx, wf); err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +311,11 @@ func TestTriggersAreDeletedWithTheirWorkflowAndSession(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t)
 	workflows, sessions, triggers := NewWorkflowStore(db), NewSessionStore(db), NewTriggerStore(db)
-	wf := &Workflow{Name: "w", Description: "d", OwnerID: NewID(), Steps: WorkflowSteps{{ID: "a", AgentConfigID: "x", Prompt: "p"}}}
+	a := &AgentConfig{Name: "worker", OwnerID: NewID()}
+	if err := NewAgentConfigStore(db).Create(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	wf := &Workflow{Name: "w", Description: "d", OwnerID: a.OwnerID, Steps: WorkflowSteps{{ID: "a", AgentConfigID: a.ID, Prompt: "p"}}}
 	if err := workflows.Create(ctx, wf); err != nil {
 		t.Fatal(err)
 	}

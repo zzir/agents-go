@@ -136,7 +136,11 @@ func TestSessionSubtreesAreTheOwnersAlone(t *testing.T) {
 	if err := approvals.Save(ctx, pending); err != nil {
 		t.Fatal(err)
 	}
-	wf := &store.Workflow{Name: "build", OwnerID: memberUser.ID, Steps: store.WorkflowSteps{{Prompt: "do"}}}
+	ac := &store.AgentConfig{OwnerID: memberUser.ID, Name: "worker"}
+	if err := store.NewAgentConfigStore(db).Create(ctx, ac); err != nil {
+		t.Fatal(err)
+	}
+	wf := &store.Workflow{Name: "build", OwnerID: memberUser.ID, Steps: store.WorkflowSteps{{Prompt: "do", AgentConfigID: ac.ID}}}
 	if err := store.NewWorkflowStore(db).Create(ctx, wf); err != nil {
 		t.Fatal(err)
 	}

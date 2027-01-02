@@ -22,6 +22,9 @@ func (r *Runner) CompactSession(ctx context.Context, sessionID string) (compacte
 	if err != nil {
 		return false, 0, 0, err // store.ErrNotFound flows through to a 404
 	}
+	if store.Protected(ctx, r.db, sessionID) {
+		return false, 0, 0, store.ErrPrivateContext
+	}
 	if sess.IsIM() {
 		if sess.Hidden {
 			return false, 0, 0, ErrIMBinding
@@ -30,6 +33,7 @@ func (r *Runner) CompactSession(ctx context.Context, sessionID string) (compacte
 		if err != nil {
 			return false, 0, 0, err
 		}
+		ctx = withIMOwner(ctx, im.account.OwnerID)
 		sess.AgentConfigID = im.account.AgentConfigID
 	}
 	if sess.AgentConfigID == "" {
