@@ -19,7 +19,7 @@ import { numberDraft, parseOptionalPositive } from '@/lib/numericField';
 
 // config travels as a JSON object in both directions (the API-wide contract
 // for config blobs) — never as a stringified JSON payload.
-interface GuardrailConfig {
+type GuardrailConfig = {
   policy?: string;
   input_scope?: string;
   pattern?: string;
@@ -27,6 +27,7 @@ interface GuardrailConfig {
 }
 
 interface Guardrail {
+  revision?: string;
   id: string;
   name: string;
   description: string;

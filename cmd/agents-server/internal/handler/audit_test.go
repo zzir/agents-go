@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -49,10 +50,10 @@ func TestAuditLogRecordsMutations(t *testing.T) {
 	// create leaves one line naming the created resource — the member's own
 	// (private) create included, which is the point of auditing them.
 	serve(engine, as(adminUser, http.MethodGet, "/api/v1/agents", ""))
-	if rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/agents", `{"name":"a1","model":"m","scope":"global"}`)); rec.Code != http.StatusForbidden {
+	if rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/agents", `{"skills":[],"name":"a1","model":"m","scope":"global"}`)); rec.Code != http.StatusForbidden {
 		t.Fatalf("member global create = %d, want 403", rec.Code)
 	}
-	rec := serve(engine, as(adminUser, http.MethodPost, "/api/v1/agents", `{"name":"a1","model":"m"}`))
+	rec := serve(engine, as(adminUser, http.MethodPost, "/api/v1/agents", `{"skills":[],"name":"a1","model":"m"}`))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
 	}
@@ -76,7 +77,7 @@ func TestAuditLogRecordsMutations(t *testing.T) {
 	}
 
 	// An update names the resource from the path.
-	if rec := serve(engine, as(adminUser, http.MethodPut, "/api/v1/agents/"+id, `{"name":"a2","model":"m"}`)); rec.Code != http.StatusOK {
+	if rec := serve(engine, withSnapshot(engine, as(adminUser, http.MethodPut, "/api/v1/agents/"+id, `{"skills":[],"name":"a2","model":"m"}`))); rec.Code != http.StatusOK {
 		t.Fatalf("update = %d %s", rec.Code, rec.Body.String())
 	}
 	got = recorded(2)
@@ -84,7 +85,7 @@ func TestAuditLogRecordsMutations(t *testing.T) {
 		t.Fatalf("audit for update = %+v", last)
 	}
 	// A scope flip says which way it went: the path alone does not.
-	if rec := serve(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+id+"/scope", `{"scope":"global"}`)); rec.Code != http.StatusNoContent {
+	if rec := serve(engine, withSnapshot(engine, as(adminUser, http.MethodPost, "/api/v1/agents/"+id+"/scope", `{"scope":"global"}`))); rec.Code != http.StatusNoContent {
 		t.Fatalf("publish = %d %s", rec.Code, rec.Body.String())
 	}
 	got = recorded(3)
@@ -134,7 +135,7 @@ func TestAuditLogNamesImportsAndRepoScopeFlips(t *testing.T) {
 		}
 	}
 
-	if rec := serve(engine, as(adminUser, http.MethodPost, "/api/v1/skill-imports", `{"url":"https://github.com/o/r"}`)); rec.Code != http.StatusOK {
+	if rec := serve(engine, as(adminUser, http.MethodPost, "/api/v1/skill-imports", `{"expected":[],"url":"https://github.com/o/r"}`)); rec.Code != http.StatusOK {
 		t.Fatalf("import = %d %s", rec.Code, rec.Body.String())
 	}
 	got := recorded(1)
@@ -142,7 +143,11 @@ func TestAuditLogNamesImportsAndRepoScopeFlips(t *testing.T) {
 		got[0].Detail != "created=1 updated=0 unchanged=0 skipped=0" {
 		t.Fatalf("audit for import = %+v, want the repository and the counts", got)
 	}
-	if rec := serve(engine, as(adminUser, http.MethodPost, "/api/v1/skill-repos/scope", `{"repo":"https://github.com/o/r","scope":"global"}`)); rec.Code != http.StatusNoContent {
+	var skills []store.Skill
+	if err := json.Unmarshal(serve(engine, as(adminUser, "GET", "/api/v1/skills", "")).Body.Bytes(), &skills); err != nil || len(skills) != 1 {
+		t.Fatal(err, skills)
+	}
+	if rec := serve(engine, as(adminUser, http.MethodPost, "/api/v1/skill-repos/scope", `{"expected":[{"id":"`+skills[0].ID+`","revision":"`+skills[0].Revision+`"}],"repo":"https://github.com/o/r","scope":"global"}`)); rec.Code != http.StatusNoContent {
 		t.Fatalf("repo publish = %d %s", rec.Code, rec.Body.String())
 	}
 	got = recorded(2)

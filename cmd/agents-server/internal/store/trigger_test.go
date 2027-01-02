@@ -263,7 +263,7 @@ func (h *triggerLockBarrier) BeforeQuery(ctx context.Context, e *bun.QueryEvent)
 		case <-ctx.Done():
 		}
 	}
-	if e.Operation() == "SELECT" && strings.Contains(e.Query, "DISTINCT") && strings.Contains(e.Query, "triggers") {
+	if e.Operation() == "SELECT" && strings.Contains(e.Query, "DISTINCT") && strings.Contains(e.Query, "triggers") && strings.Contains(e.Query, "workflow_id") {
 		close(h.deleting)
 	}
 	return ctx

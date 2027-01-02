@@ -36,7 +36,16 @@ func requireReview(c *gin.Context, id string, version int64, set string) error {
 }
 
 func reviewScoped(c *gin.Context, row any, deleting bool) error {
-	if r, ok := row.(*store.Workflow); ok {
+	switch r := row.(type) {
+	case *store.Skill:
+		return requireReview(c, r.ID, r.EditVersion, "")
+	case *store.AgentConfig:
+		set := ""
+		if deleting {
+			set = r.SetRevision
+		}
+		return requireReview(c, r.ID, r.EditVersion, set)
+	case *store.Workflow:
 		set := ""
 		if deleting {
 			set = r.SetRevision

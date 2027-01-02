@@ -497,6 +497,15 @@ func deleteSessionRows(ctx context.Context, tx bun.Tx, id string, mustExist bool
 	if err != nil {
 		return err
 	}
+	var agentIDs []string
+	if err := tx.NewSelect().Model((*Trigger)(nil)).Column("agent_config_id").Distinct().Where("session_id = ? AND agent_config_id IS NOT NULL", id).Order("agent_config_id").Scan(ctx, &agentIDs); err != nil {
+		return err
+	}
+	for _, aid := range agentIDs {
+		if err := rotateAgentSet(ctx, tx, aid); err != nil {
+			return err
+		}
+	}
 	var workflows []string
 	if err := tx.NewSelect().Model((*Trigger)(nil)).Column("workflow_id").Distinct().Where("session_id = ? AND workflow_id IS NOT NULL", id).Order("workflow_id").Scan(ctx, &workflows); err != nil {
 		return err

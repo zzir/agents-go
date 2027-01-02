@@ -35,7 +35,9 @@ describe('flattenConfig / nestConfig', () => {
       for (const k of keys) expect(flat[k]).toBe(`${group}.${k}`);
     }
     expect(flat.name).toBe('coder');
-    expect(nestConfig(flat)).toEqual(nested);
+    const saved = nestConfig(flat);
+    expect(saved).not.toHaveProperty('id');
+    expect({ ...saved, id: 'a1' }).toEqual(nested);
   });
 
   it('names each key in exactly one group', () => {

@@ -1,8 +1,8 @@
 package handler
 
 import (
+	"encoding/json"
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -59,7 +59,7 @@ func validateGuardrail(g *store.Guardrail) error {
 //	@Tags			guardrails
 //	@Accept			json
 //	@Produce		json
-//	@Param			guardrail	body		store.Guardrail	true	"Guardrail definition"
+//	@Param			guardrail	body		GuardrailInput	true	"Guardrail definition"
 //	@Success		201			{object}	store.Guardrail
 //	@Failure		400			{object}	ErrorResponse
 //	@Failure		500			{object}	ErrorResponse
@@ -67,14 +67,19 @@ func validateGuardrail(g *store.Guardrail) error {
 //	@ID				createGuardrail
 //	@Router			/guardrails [post]
 func (h *GuardrailHandler) Create(c *gin.Context) error {
-	var g store.Guardrail
-	if err := c.ShouldBindJSON(&g); err != nil {
+	if err := rejectCreateReview(c); err != nil {
+		return err
+	}
+	var input GuardrailInput
+	if err := decodeObject(c, &input, "name", "mode", "stages"); err != nil {
 		return badRequest(err.Error())
 	}
+	g := input.row()
+
 	if err := validateGuardrail(&g); err != nil {
 		return err
 	}
-	g.ID, g.CreatedAt = "", time.Time{} // server-owned
+
 	if err := h.store.Create(c.Request.Context(), &g); err != nil {
 		return err // duplicate (type, name) -> 409
 	}
@@ -110,19 +115,31 @@ func (h *GuardrailHandler) Get(c *gin.Context) error {
 //	@Accept		json
 //	@Produce	json
 //	@Param		id			path		string			true	"Guardrail ID"
-//	@Param		guardrail	body		store.Guardrail	true	"Guardrail definition"
+//	@Param		guardrail	body		GuardrailInput	true	"Guardrail definition"
 //	@Success	200			{object}	store.Guardrail
 //	@Failure	400			{object}	ErrorResponse
 //	@Failure	404			{object}	ErrorResponse
 //	@Failure	500			{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID			replaceGuardrail
 //	@Router		/guardrails/{id} [put]
 func (h *GuardrailHandler) Update(c *gin.Context) error {
-	var g store.Guardrail
-	if err := c.ShouldBindJSON(&g); err != nil {
+	cur, err := h.store.Get(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		return err
+	}
+	if err := requireReview(c, cur.ID, cur.EditVersion, ""); err != nil {
+		return err
+	}
+	var input GuardrailInput
+	if err := decodeObject(c, &input, "name", "mode", "stages"); err != nil {
 		return badRequest(err.Error())
 	}
+	g := input.row()
+
 	if err := validateGuardrail(&g); err != nil {
 		return err
 	}
@@ -131,11 +148,7 @@ func (h *GuardrailHandler) Update(c *gin.Context) error {
 	if err := h.store.Update(ctx, id, &g); err != nil {
 		return err // duplicate (type, name) -> 409, not-found -> 404
 	}
-	updated, err := h.store.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	c.JSON(http.StatusOK, updated)
+	c.JSON(http.StatusOK, g)
 	return nil
 }
 
@@ -148,12 +161,41 @@ func (h *GuardrailHandler) Update(c *gin.Context) error {
 //	@Failure	404	{object}	ErrorResponse
 //	@Failure	500	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID			deleteGuardrail
 //	@Router		/guardrails/{id} [delete]
 func (h *GuardrailHandler) Delete(c *gin.Context) error {
+	cur, err := h.store.Get(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		return err
+	}
+	if err := requireReview(c, cur.ID, cur.EditVersion, ""); err != nil {
+		return err
+	}
 	if err := h.store.Delete(c.Request.Context(), c.Param("id")); err != nil {
 		return err
 	}
 	c.Status(http.StatusNoContent)
 	return nil
+}
+
+// GuardrailInput accepts only editable fields.
+type GuardrailInput struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Stages      []string        `json:"stages"`
+	Mode        string          `json:"mode"`
+	Config      json.RawMessage `json:"config,omitempty" swaggertype:"object"`
+}
+
+func (in GuardrailInput) row() store.Guardrail {
+	return store.Guardrail{
+		Name:        in.Name,
+		Description: in.Description,
+		Stages:      in.Stages,
+		Mode:        in.Mode,
+		Config:      in.Config,
+	}
 }

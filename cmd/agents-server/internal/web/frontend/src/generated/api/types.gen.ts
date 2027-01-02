@@ -373,10 +373,10 @@ export type BridgeRunInfo = {
 export type BridgeRunStatus = 'running' | 'interrupted' | 'completed' | 'error' | 'cancelled';
 
 export type BridgeSkillCommand = {
-    command?: string;
-    description?: string;
-    id?: string;
-    name?: string;
+    command: string;
+    description: string;
+    id: string;
+    name: string;
 };
 
 export type BridgeSummaryView = {
@@ -439,7 +439,30 @@ export type GuardrailsDef = {
     id?: string;
     mode?: string;
     name?: string;
+    revision?: string;
     stages?: Array<string>;
+};
+
+export type HandlerAgentInput = {
+    approval?: StoreApprovalGroup;
+    avatar?: string;
+    behavior?: HandlerAgentBehavior;
+    compaction?: StoreCompactionGroup;
+    context_window?: number;
+    description?: string;
+    error_handlers?: string;
+    guardrails?: StoreGuardrailGroup;
+    handoffs?: Array<string>;
+    instructions?: string;
+    memory?: StoreMemoryGroup;
+    model: string;
+    model_settings?: string;
+    name: string;
+    provider_id?: string;
+    resilience?: StoreResilienceGroup;
+    session?: StoreSessionGroup;
+    skills: Array<string> | null;
+    tools?: Array<string>;
 };
 
 export type HandlerApproveAllRequest = {
@@ -456,6 +479,16 @@ export type HandlerCompactResponse = {
 
 export type HandlerErrorResponse = {
     error: ProtocolApiError;
+};
+
+export type HandlerGuardrailInput = {
+    config?: {
+        [key: string]: unknown;
+    };
+    description?: string;
+    mode: string;
+    name: string;
+    stages: Array<string>;
 };
 
 export type HandlerImAccount = {
@@ -698,27 +731,27 @@ export type HandlerImScheduleView = {
 };
 
 export type HandlerMemoryFile = {
-    content?: string;
+    content: string;
     created_at?: string;
-    id?: string;
+    id: string;
     /**
      * Key is unique within the scope; a session memory's key is path-like.
      */
-    key?: string;
+    key: string;
     metadata?: string;
     /**
      * OwnerID is the user who wrote it: the caller, or the session's owner when
      * the model did.
      */
     owner_id?: string;
+    revision: string;
     scope_id?: string;
     /**
      * ScopeKind is global, user, agent, im_agent, chat or session.
      * ScopeID identifies the user, agent, Slack connection, place or session. Global files have no scope ID.
      */
-    scope_kind?: string;
+    scope_kind: string;
     updated_at?: string;
-    version?: string;
     /**
      * WrittenBy is user or model.
      */
@@ -726,9 +759,9 @@ export type HandlerMemoryFile = {
 };
 
 export type HandlerMemoryPage = {
-    can_delete?: boolean;
-    can_write?: boolean;
-    files?: Array<HandlerSessionMemoryInfo>;
+    can_delete: boolean;
+    can_write: boolean;
+    files: Array<HandlerSessionMemoryInfo>;
     /**
      * Next is the after cursor for the next page, absent on the last page.
      */
@@ -740,13 +773,13 @@ export type HandlerMemoryScope = {
     account_name?: string;
     agent_scope?: string;
     avatar?: string;
-    can_delete?: boolean;
-    can_write?: boolean;
+    can_delete: boolean;
+    can_write: boolean;
     channel_id?: string;
     dm?: boolean;
-    name?: string;
-    scope_id?: string;
-    scope_kind?: string;
+    name: string;
+    scope_id: string;
+    scope_kind: string;
 };
 
 export type HandlerNewImConnection = {
@@ -791,12 +824,12 @@ export type HandlerSessionApproval = {
 };
 
 export type HandlerSessionMemoryInfo = {
-    bytes?: number;
-    id?: string;
-    key?: string;
-    updated_at?: string;
-    version?: string;
-    written_by?: string;
+    bytes: number;
+    id: string;
+    key: string;
+    revision: string;
+    updated_at: string;
+    written_by: string;
 };
 
 export type HandlerSetOwnerRequest = {
@@ -891,6 +924,84 @@ export type HandlerWorkflowInput = {
     description: string;
     name: string;
     steps: Array<StoreWorkflowStep>;
+};
+
+export type HandlerAgentBehavior = {
+    /**
+     * BackgroundCommands lets exec_command run a command in the background,
+     * as a task of kind command, on the agent's chat runs; off by default.
+     */
+    background_commands?: boolean;
+    /**
+     * Checklist gives the agent's chat runs the todo_write checklist tool; off
+     * by default.
+     */
+    checklist?: boolean;
+    handoff_description?: string;
+    handoff_input_filter?: string;
+    management?: AuthzGrants;
+    max_tool_concurrency?: number;
+    max_turns?: number;
+    /**
+     * OverrideSystemPrompt sends this agent's instructions alone, empty
+     * included; the global system prompt is not prepended.
+     */
+    override_system_prompt?: boolean;
+    /**
+     * Purpose is empty for a runnable agent or "decision" for a native reviewer.
+     */
+    purpose?: string;
+    /**
+     * ReasoningItemIDPolicy is "" / "preserve" (keep reasoning-item ids across
+     * turns) or "omit".
+     */
+    reasoning_item_id_policy?: string;
+    /**
+     * StopAtTools is a comma-separated list of tool names the run ends after;
+     * empty lets the model decide.
+     */
+    stop_at_tools?: string;
+    /**
+     * Subagents controls whether the model can start and manage tasks in chat. It defaults to false.
+     */
+    subagents?: boolean;
+    /**
+     * ToolChoiceReset resets a pinned tool_choice after a tool runs; nil/true = on.
+     */
+    tool_choice_reset?: boolean;
+    /**
+     * ToolLoop is what a stalled tool loop does: "" warns the model, then gives
+     * it one closing turn without tools; "abort" ends the run; "off" runs on.
+     */
+    tool_loop?: string;
+    tool_not_found_behavior?: string;
+    /**
+     * Vision admits image attachments on this agent's runs; off by default.
+     */
+    vision?: boolean;
+};
+
+export type HandlerAgentCreate = {
+    approval?: StoreApprovalGroup;
+    avatar?: string;
+    behavior?: HandlerAgentBehavior;
+    compaction?: StoreCompactionGroup;
+    context_window?: number;
+    description?: string;
+    error_handlers?: string;
+    guardrails?: StoreGuardrailGroup;
+    handoffs?: Array<string>;
+    instructions?: string;
+    memory?: StoreMemoryGroup;
+    model: string;
+    model_settings?: string;
+    name: string;
+    provider_id?: string;
+    resilience?: StoreResilienceGroup;
+    scope?: string;
+    session?: StoreSessionGroup;
+    skills: Array<string> | null;
+    tools?: Array<string>;
 };
 
 export type HandlerApprovalResultResp = {
@@ -1091,6 +1202,7 @@ export type HandlerMcpServerListItem = {
     id?: string;
     name?: string;
     owner_id?: string;
+    revision?: string;
     /**
      * Scope/OwnerID: row visibility and its permanent creator.
      */
@@ -1156,25 +1268,21 @@ export type HandlerMemoryDeleteReq = {
     /**
      * Expected must enumerate every file under Key at its confirmed version.
      */
-    expected?: Array<MemoryVersion>;
+    expected: Array<HandlerMemoryReview>;
     /**
      * Key is a directory ending in /. A connection owner may use / to clear a chat or IM agent.
      */
-    key?: string;
+    key: string;
     scope_id?: string;
-    scope_kind?: string;
+    scope_kind: string;
 };
 
 export type HandlerMemoryReq = {
-    content?: string;
-    /**
-     * CreateOnly refuses an existing key on POST.
-     */
-    create_only?: boolean;
+    content: string;
     /**
      * Key is a relative path of at most 200 characters.
      */
-    key?: string;
+    key: string;
     metadata?: string;
     /**
      * ScopeID identifies the agent, Slack connection, place or session. Omit it for global or personal memory.
@@ -1183,11 +1291,12 @@ export type HandlerMemoryReq = {
     /**
      * ScopeKind is global, user, agent, im_agent, chat or session.
      */
-    scope_kind?: string;
-    /**
-     * Version pins the current file, required for a rename.
-     */
-    version?: string;
+    scope_kind: string;
+};
+
+export type HandlerMemoryReview = {
+    key: string;
+    revision: string;
 };
 
 export type HandlerNoteDecision = {
@@ -1340,6 +1449,7 @@ export type HandlerRejectReq = {
 };
 
 export type HandlerRepoScopeReq = {
+    expected: Array<StoreSkillReview>;
     owner_id?: string;
     repo: string;
     scope: string;
@@ -1513,7 +1623,7 @@ export type HandlerSetSettingReq = {
 };
 
 export type HandlerSkillDraft = {
-    content?: string;
+    content: string;
 };
 
 export type HandlerSkillDraftRequest = {
@@ -1525,6 +1635,7 @@ export type HandlerSkillDraftRequest = {
 };
 
 export type HandlerSkillImportReq = {
+    expected: Array<StoreSkillReview>;
     /**
      * OwnerID names WHICH group this import refreshes (an admin syncing a
      * member's published repo); empty means the caller's own.
@@ -1546,12 +1657,21 @@ export type HandlerSkillImportResp = {
     updated?: Array<string>;
 };
 
+export type HandlerSkillOwnerReq = {
+    expected: Array<StoreSkillReview>;
+    user_id: string;
+};
+
 export type HandlerSkillReq = {
     content: string;
     /**
      * Scope on create only: "global" (admin) or the "private" default.
      */
     scope?: string;
+};
+
+export type HandlerSkillUpdate = {
+    content: string;
 };
 
 export type HandlerStorageReq = {
@@ -1651,11 +1771,6 @@ export type HandlerWorkspaceReq = {
      * SandboxID is what the workspace runs on — the machine and the image.
      */
     sandbox_id: string;
-};
-
-export type MemoryVersion = {
-    key?: string;
-    version?: string;
 };
 
 export type ProtocolApiError = {
@@ -1803,10 +1918,10 @@ export type StoreAgentConfig = {
      * Handoffs lists the ids of the agents this one can hand off to.
      */
     handoffs?: Array<string>;
-    id?: string;
+    id: string;
     instructions?: string;
     memory?: StoreMemoryGroup;
-    model?: string;
+    model: string;
     /**
      * ModelSettings is a JSON object of model parameters (temperature,
      * reasoning, extra_body, ...).
@@ -1820,11 +1935,13 @@ export type StoreAgentConfig = {
      */
     provider_id?: string;
     resilience?: StoreResilienceGroup;
+    revision: string;
     /**
      * Scope/OwnerID: row visibility and its permanent creator.
      */
     scope?: string;
     session?: StoreSessionGroup;
+    set_revision: string;
     /**
      * Skills lists the ids of the skills the agent may read; null means every
      * skill its scope can see, [] none.
@@ -2068,17 +2185,18 @@ export type StoreGuardrail = {
     };
     created_at?: string;
     description?: string;
-    id?: string;
+    id: string;
     /**
      * regex | max_length | model
      */
-    mode?: string;
-    name?: string;
+    mode: string;
+    name: string;
+    revision: string;
     /**
      * Stages are the run stages this guardrail inspects: input, output,
      * tool_input, tool_output.
      */
-    stages?: Array<string>;
+    stages: Array<string>;
     updated_at?: string;
 };
 
@@ -2509,6 +2627,7 @@ export type StoreProvider = {
     id?: string;
     name?: string;
     owner_id?: string;
+    revision?: string;
     /**
      * Scope/OwnerID: row visibility and its permanent creator.
      */
@@ -2642,17 +2761,18 @@ export type StoreSkill = {
      * Detached marks an imported skill edited here; a re-import skips it.
      */
     detached?: boolean;
-    id?: string;
+    id: string;
     /**
      * unique per scope
      */
-    name?: string;
+    name: string;
     owner_id?: string;
     /**
      * RepoLabel is SourceRepo reduced to the prefix the unique name indexes key
      * on ("owner/repo" or the host), derived on write.
      */
     repo_label?: string;
+    revision: string;
     /**
      * Scope/OwnerID: row visibility and its permanent creator.
      */
@@ -2665,6 +2785,11 @@ export type StoreSkill = {
     source_repo?: string;
     source_sha?: string;
     updated_at?: string;
+};
+
+export type StoreSkillReview = {
+    id: string;
+    revision: string;
 };
 
 export type StoreStepGate = {
@@ -2966,7 +3091,7 @@ export type CreateAgentData = {
     /**
      * Agent configuration
      */
-    body: StoreAgentConfig;
+    body: HandlerAgentCreate;
     path?: never;
     query?: never;
     url: '/agents';
@@ -3000,6 +3125,16 @@ export type CreateAgentResponse = CreateAgentResponses[keyof CreateAgentResponse
 
 export type DeleteAgentData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+        /**
+         * Reviewed dependency set
+         */
+        'Expected-Set-Revision': string;
+    };
     path: {
         /**
          * Agent ID
@@ -3012,13 +3147,25 @@ export type DeleteAgentData = {
 
 export type DeleteAgentErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -3078,7 +3225,13 @@ export type ReplaceAgentData = {
     /**
      * Agent configuration
      */
-    body: StoreAgentConfig;
+    body: HandlerAgentInput;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Agent ID
@@ -3099,9 +3252,17 @@ export type ReplaceAgentErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -3210,6 +3371,12 @@ export type SetAgentOwnerData = {
      * The new owner
      */
     body: HandlerSetOwnerRequest;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Agent ID
@@ -3230,7 +3397,15 @@ export type SetAgentOwnerErrors = {
      */
     401: HandlerErrorResponse;
     /**
-     * name collision in the target owner's namespace
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -3255,6 +3430,12 @@ export type SetAgentScopeData = {
      * global or private
      */
     body: HandlerScopeReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Agent ID
@@ -3275,7 +3456,15 @@ export type SetAgentScopeErrors = {
      */
     401: HandlerErrorResponse;
     /**
-     * name collision in the target scope
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -4362,7 +4551,7 @@ export type CreateGuardrailData = {
     /**
      * Guardrail definition
      */
-    body: StoreGuardrail;
+    body: HandlerGuardrailInput;
     path?: never;
     query?: never;
     url: '/guardrails';
@@ -4396,6 +4585,12 @@ export type CreateGuardrailResponse = CreateGuardrailResponses[keyof CreateGuard
 
 export type DeleteGuardrailData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Guardrail ID
@@ -4408,13 +4603,25 @@ export type DeleteGuardrailData = {
 
 export type DeleteGuardrailErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -4474,7 +4681,13 @@ export type ReplaceGuardrailData = {
     /**
      * Guardrail definition
      */
-    body: StoreGuardrail;
+    body: HandlerGuardrailInput;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Guardrail ID
@@ -4495,9 +4708,17 @@ export type ReplaceGuardrailErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -6073,22 +6294,27 @@ export type CreateMemoryResponse = CreateMemoryResponses[keyof CreateMemoryRespo
 
 export type DeleteMemoryData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Memory ID
          */
         id: string;
     };
-    query?: {
-        /**
-         * Refuse a changed file
-         */
-        version?: string;
-    };
+    query?: never;
     url: '/memories/{id}';
 };
 
 export type DeleteMemoryErrors = {
+    /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
     /**
      * Unauthorized
      */
@@ -6102,7 +6328,7 @@ export type DeleteMemoryErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Conflict
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -6165,6 +6391,12 @@ export type ReplaceMemoryData = {
      * Memory
      */
     body: HandlerMemoryReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Memory ID
@@ -6193,7 +6425,7 @@ export type ReplaceMemoryErrors = {
      */
     404: HandlerErrorResponse;
     /**
-     * Conflict
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -8795,6 +9027,12 @@ export type CreateSkillResponse = CreateSkillResponses[keyof CreateSkillResponse
 
 export type DeleteSkillData = {
     body?: never;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Skill id
@@ -8807,13 +9045,25 @@ export type DeleteSkillData = {
 
 export type DeleteSkillErrors = {
     /**
+     * Bad Request
+     */
+    400: HandlerErrorResponse;
+    /**
      * Unauthorized
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
+     */
+    409: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -8873,7 +9123,13 @@ export type ReplaceSkillData = {
     /**
      * SKILL.md content
      */
-    body: HandlerSkillReq;
+    body: HandlerSkillUpdate;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Skill id
@@ -8894,11 +9150,15 @@ export type ReplaceSkillErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
     /**
-     * Conflict
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -8922,7 +9182,13 @@ export type SetSkillOwnerData = {
     /**
      * The new owner
      */
-    body: HandlerSetOwnerRequest;
+    body: HandlerSkillOwnerReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Skill id
@@ -8943,7 +9209,15 @@ export type SetSkillOwnerErrors = {
      */
     401: HandlerErrorResponse;
     /**
-     * name collision in the target owner's namespace
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**
@@ -8968,6 +9242,12 @@ export type SetSkillScopeData = {
      * global or private
      */
     body: HandlerScopeReq;
+    headers: {
+        /**
+         * Original configuration revision
+         */
+        'Expected-Revision': string;
+    };
     path: {
         /**
          * Skill id
@@ -8988,7 +9268,15 @@ export type SetSkillScopeErrors = {
      */
     401: HandlerErrorResponse;
     /**
-     * name collision in the target scope
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
+     * Not Found
+     */
+    404: HandlerErrorResponse;
+    /**
+     * revision_conflict for an expired review, conflict for a business refusal.
      */
     409: HandlerErrorResponse;
     /**

@@ -46,6 +46,9 @@ func (s *GuardrailStore) Delete(ctx context.Context, id string) error {
 		if err := lockRow(ctx, tx, &old, "id=?", id); err != nil {
 			return err
 		}
+		if err := checkEdited(ctx, id, &old); err != nil {
+			return err
+		}
 		if err := checkRemoval(ctx, tx, "guardrails", old.Name); err != nil {
 			return err
 		}

@@ -37,9 +37,9 @@ export function useDeleteMemory(scope: MemoryScopeRef, files: MemoryFile[], onDe
         confirmButtonType: 'danger',
       })) return;
       if (directory) {
-        await api.memories.deleteDirectory(scope, path, targets.map(({ key, version }) => ({ key, version })));
+        await api.memories.deleteDirectory(scope, path, targets.map(({ key, revision }) => ({ key, revision })));
       } else {
-        await api.memories.delete(targets[0].id, targets[0].version);
+        await api.memories.delete(targets[0].id, targets[0].revision);
       }
       onDeleted(targets.map(t => t.key));
     } catch (e) {

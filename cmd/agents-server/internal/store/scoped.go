@@ -77,20 +77,22 @@ var ErrSameScope = errors.New("the row is already in that scope")
 // unchanged (decisions §5.29); a transfer since the caller's check is
 // ErrOwnershipChanged. A store whose scope flip is no more than this forwards it.
 func setScopeOf[T any](ctx context.Context, s *CrudStore[T], id, scope, expectOwner string) error {
-	res, err := s.db.NewUpdate().Model((*T)(nil)).
-		Set("scope = ?", scope).
-		Set("updated_at = ?", time.Now().UTC()).
-		Where("id = ?", id).
-		Where("scope != ?", scope).
-		Where("owner_id = ?", expectOwner).
-		Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("setting %s %s scope: %w", s.label, id, err)
-	}
-	if n, aerr := res.RowsAffected(); aerr == nil && n == 0 {
-		return fmt.Errorf("setting %s %s scope: %w", s.label, id, scopeRefusal(ctx, s, id, scope, expectOwner))
-	}
-	return nil
+	return changeScoped(ctx, s, id, func(s *CrudStore[T]) error {
+		res, err := s.db.NewUpdate().Model((*T)(nil)).
+			Set("scope = ?", scope).
+			Set("updated_at = ?", time.Now().UTC()).
+			Where("id = ?", id).
+			Where("scope != ?", scope).
+			Where("owner_id = ?", expectOwner).
+			Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("setting %s %s scope: %w", s.label, id, err)
+		}
+		if n, aerr := res.RowsAffected(); aerr == nil && n == 0 {
+			return fmt.Errorf("setting %s %s scope: %w", s.label, id, scopeRefusal(ctx, s, id, scope, expectOwner))
+		}
+		return nil
+	})
 }
 
 // scopeRefusal tells apart the three reasons a conditional scope write
@@ -158,21 +160,23 @@ func deleteOwnedBy[T any](ctx context.Context, db bun.IDB, label, id, expectOwne
 // setOwnerOf transfers one scoped row to another user (admin). Scope is
 // untouched; a name collision in the target namespace is a UNIQUE violation.
 func setOwnerOf[T any](ctx context.Context, s *CrudStore[T], id, ownerID string) error {
-	if err := requireUser(ctx, s.db, ownerID); err != nil {
-		return fmt.Errorf("transferring %s %s: %w", s.label, id, err)
-	}
-	res, err := s.db.NewUpdate().Model((*T)(nil)).
-		Set("owner_id = ?", ownerID).
-		Set("updated_at = ?", time.Now().UTC()).
-		Where("id = ?", id).
-		Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("transferring %s %s: %w", s.label, id, err)
-	}
-	if err := requireRows(res); err != nil {
-		return fmt.Errorf("transferring %s %s: %w", s.label, id, err)
-	}
-	return nil
+	return changeScoped(ctx, s, id, func(s *CrudStore[T]) error {
+		if err := requireUser(ctx, s.db, ownerID); err != nil {
+			return fmt.Errorf("transferring %s %s: %w", s.label, id, err)
+		}
+		res, err := s.db.NewUpdate().Model((*T)(nil)).
+			Set("owner_id = ?", ownerID).
+			Set("updated_at = ?", time.Now().UTC()).
+			Where("id = ?", id).
+			Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("transferring %s %s: %w", s.label, id, err)
+		}
+		if err := requireRows(res); err != nil {
+			return fmt.Errorf("transferring %s %s: %w", s.label, id, err)
+		}
+		return nil
+	})
 }
 
 // Shadows reports whether a row is the caller's PRIVATE shadow of a shared

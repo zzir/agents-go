@@ -138,6 +138,7 @@ func (r *Resolver) List(ctx context.Context) ([]Def, error) {
 			Description: g.Description,
 			Stages:      g.Stages,
 			Mode:        g.Mode,
+			Revision:    g.Revision,
 			Config:      g.Config,
 		})
 	}
@@ -236,6 +237,7 @@ func buildFromDef(g *store.Guardrail, review Review) *agents.Guardrail {
 // Def describes an available guardrail for listing via the API: a stored one
 // carries every editable field (invariant 2); a built-in omits Config.
 type Def struct {
+	Revision    string          `json:"revision,omitempty"`
 	ID          string          `json:"id,omitempty"`
 	Name        string          `json:"name"`
 	Description string          `json:"description"`

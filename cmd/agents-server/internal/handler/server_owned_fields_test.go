@@ -1,10 +1,8 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -13,9 +11,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
-// A create binds the stored row's own shape, so the body can spell id and
-// created_at: both are the server's, and what the client sent is dropped.
-func TestCreateIgnoresClientIDAndCreatedAt(t *testing.T) {
+func TestCreateRejectsClientIDAndCreatedAt(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := testdb.New(t)
 	agents := store.NewAgentConfigStore(db)
@@ -36,27 +32,8 @@ func TestCreateIgnoresClientIDAndCreatedAt(t *testing.T) {
 		"/workflows":  `{` + claimed + `,"name":"w","description":"d","steps":[{"agent_config_id":"` + stepAgent.ID + `","prompt":"p"}]}`,
 	} {
 		w := doJSON(t, engine, http.MethodPost, path, body)
-		if path == "/workflows" {
-			if w.Code != http.StatusBadRequest {
-				t.Fatalf("accepted server fields: %d", w.Code)
-			}
-			continue
-		}
-		if w.Code != http.StatusCreated {
-			t.Fatalf("POST %s: got %d: %s", path, w.Code, w.Body.String())
-		}
-		var got struct {
-			ID        string    `json:"id"`
-			CreatedAt time.Time `json:"created_at"`
-		}
-		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
-			t.Fatal(err)
-		}
-		if got.ID == "11111111-1111-4111-8111-111111111111" {
-			t.Errorf("POST %s kept the client's id", path)
-		}
-		if time.Since(got.CreatedAt) > time.Minute {
-			t.Errorf("POST %s kept the client's created_at: %s", path, got.CreatedAt)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("accepted server fields on %s: %d", path, w.Code)
 		}
 	}
 }

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mockRequest } from '@/lib/api/mockRequest';
 import '@/features/agents/agentPanelMocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, useState } from 'react';
@@ -28,7 +29,7 @@ const providers = [
   { id: 'keyless', name: 'Keyless', owner_id: 'me' },
   { id: 'other', name: 'Other', owner_id: 'other', scope: 'private', api_key: '********' },
 ];
-const sharedAgent = { skills: [], id: 'shared', name: 'Writer', provider_id: 'team', model: 'example', scope: 'global', owner_id: 'other' };
+const sharedAgent = { revision: 'agent.1', set_revision: 'set', skills: [], id: 'shared', name: 'Writer', provider_id: 'team', model: 'example', scope: 'global', owner_id: 'other' };
 let agent: Record<string, unknown>;
 let unsupported: string[];
 const writes: Record<string, unknown>[] = [];
@@ -71,7 +72,8 @@ beforeEach(() => {
   agent = sharedAgent;
   unsupported = ['reasoning.summary', 'response_include'];
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('fetch', async (url: string, opts: RequestInit) => {
+  vi.stubGlobal('fetch', async (input: Request | string, init?: RequestInit) => {
+  const { url, opts } = await mockRequest(input, init);
     if (opts.body) writes.push(JSON.parse(String(opts.body)));
     if (url === '/api/v1/providers') return Response.json(providers);
     if (url === '/api/v1/provider-types') return Response.json([{ type: 'chat_completions', unsupported }, { type: 'openai', decision_api: 'decisions' }, { type: 'system_one', decision_api: 'systemone' }]);
@@ -99,7 +101,7 @@ afterEach(() => {
 
 describe('First session', () => {
   const ready = { id: 'fresh', owner_id: 'me', name: 'Main', api_key: '********' };
-  const created = { skills: [], id: 'chosen', name: 'Writer', provider_id: ready.id, owner_id: 'me' };
+  const created = { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'chosen', name: 'Writer', provider_id: ready.id, owner_id: 'me' };
   const start = vi.fn();
   const providerAction = (text: string) => act(async () => {
     [...host.querySelectorAll<HTMLButtonElement>('aside button')].find(b => b.textContent === text)!.click();

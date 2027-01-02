@@ -213,12 +213,16 @@ func reviewTrigger(ctx context.Context, tx bun.Tx, id string, next *Trigger) (*T
 	owner, _ := ctx.Value(triggerOwnerKey{}).(string)
 	slices.Sort(agents)
 	for _, aid := range slices.Compact(agents) {
-		if next == nil || next.AgentConfigID != aid {
+		var agent AgentConfig
+		err := lockRow(ctx, tx, &agent, "id = ?", aid)
+		if errors.Is(err, ErrNotFound) && (next == nil || next.AgentConfigID != aid) {
 			continue
 		}
-		var agent AgentConfig
-		if err := shareRow(ctx, tx, &agent, "id = ?", aid); err != nil || owner != "" && (!Visible(agent.Scope, agent.OwnerID, owner, false) || agent.IsDecision()) {
+		if err != nil || next != nil && next.AgentConfigID == aid && owner != "" && (!Visible(agent.Scope, agent.OwnerID, owner, false) || agent.IsDecision()) {
 			return nil, ErrTriggerRef
+		}
+		if err := rotateAgentSet(ctx, tx, aid); err != nil {
+			return nil, err
 		}
 	}
 	slices.Sort(workflows)
@@ -402,4 +406,9 @@ func (s *TriggerStore) RecordFire(ctx context.Context, id, startedID, fireErr st
 		return fmt.Errorf("recording fire of trigger %s: %w", id, err)
 	}
 	return nil
+}
+
+func rotateAgentSet(ctx context.Context, tx bun.Tx, aid string) error {
+	_, err := tx.NewUpdate().Model((*AgentConfig)(nil)).Set("set_revision = ?", NewID()).Where("id = ?", aid).Exec(ctx)
+	return err
 }

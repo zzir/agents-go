@@ -45,7 +45,7 @@ type MemoryScope struct {
 // MemoryFile includes an opaque version for conditional edits and deletes.
 type MemoryFile struct {
 	*store.Memory
-	Version string `json:"version"`
+	Version string `json:"revision"`
 }
 
 // SessionMemoryInfo describes one file without loading its body.
@@ -55,7 +55,7 @@ type SessionMemoryInfo struct {
 	Bytes     int       `json:"bytes"`
 	WrittenBy string    `json:"written_by"`
 	UpdatedAt time.Time `json:"updated_at"`
-	Version   string    `json:"version"`
+	Version   string    `json:"revision"`
 }
 
 // MemoryPage lists the files of one scope in path order.
@@ -76,10 +76,11 @@ type memoryReq struct {
 	Key      string `json:"key"`
 	Content  string `json:"content"`
 	Metadata string `json:"metadata"`
-	// Version pins the current file, required for a rename.
-	Version string `json:"version,omitempty"`
-	// CreateOnly refuses an existing key on POST.
-	CreateOnly bool `json:"create_only,omitempty"`
+}
+
+type memoryReview struct {
+	Key      string `json:"key"`
+	Revision string `json:"revision"`
 }
 
 type memoryDeleteReq struct {
@@ -88,12 +89,12 @@ type memoryDeleteReq struct {
 	// Key is a directory ending in /. A connection owner may use / to clear a chat or IM agent.
 	Key string `json:"key"`
 	// Expected must enumerate every file under Key at its confirmed version.
-	Expected []memory.Version `json:"expected"`
+	Expected []memoryReview `json:"expected"`
 }
 
 func (h *MemoryHandler) bind(c *gin.Context) (memoryReq, error) {
 	var req memoryReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req); err != nil {
 		return req, badRequest(err.Error())
 	}
 	if err := memory.ValidKey(req.Key); err != nil {
@@ -196,7 +197,7 @@ func (h *MemoryHandler) listFiles(c *gin.Context, sc store.MemoryScope, after st
 	}
 	out := make([]SessionMemoryInfo, len(files))
 	for i, f := range files {
-		out[i] = SessionMemoryInfo(f)
+		out[i] = SessionMemoryInfo{ID: f.ID, Key: f.Key, Bytes: f.Bytes, WrittenBy: f.WrittenBy, UpdatedAt: f.UpdatedAt, Version: f.Version}
 	}
 	return out, nil
 }
@@ -228,14 +229,10 @@ func (h *MemoryHandler) Create(c *gin.Context) error {
 		return err
 	}
 	change := memory.Change{Op: "write", Key: req.Key, Text: req.Content}
-	switch {
-	case req.CreateOnly && req.Version != "":
-		return badRequest("create_only and version cannot both be set")
-	case req.CreateOnly:
-		change.Expected = []memory.Version{}
-	case req.Version != "":
-		change.Expected = []memory.Version{{Key: req.Key, Version: req.Version}}
+	if err := rejectCreateReview(c); err != nil {
+		return err
 	}
+	change.Expected = []memory.Version{}
 	m.Content, m.Metadata = req.Content, req.Metadata
 	if err := h.apply(c, m, change); err != nil {
 		return err
@@ -281,6 +278,9 @@ func (h *MemoryHandler) Get(c *gin.Context) error {
 //	@Failure		409		{object}	ErrorResponse
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID				replaceMemory
 //	@Router			/memories/{id} [put]
 func (h *MemoryHandler) Update(c *gin.Context) error {
@@ -296,17 +296,17 @@ func (h *MemoryHandler) Update(c *gin.Context) error {
 		u, _ := server.CurrentUser(c)
 		req.ScopeID = u.ID
 	}
-	if req.ScopeKind != m.ScopeKind || req.ScopeID != m.ScopeID || req.CreateOnly {
-		return badRequest("a memory update must keep its scope and cannot be create_only")
+	if req.ScopeKind != m.ScopeKind || req.ScopeID != m.ScopeID {
+		return badRequest("a memory update must keep its scope")
 	}
 	change := memory.Change{Op: "write", Key: m.Key, Text: req.Content}
 	if req.Key != m.Key {
-		if req.Version == "" {
-			return badRequest("renaming requires the current version")
-		}
 		change.Op, change.To = "move", req.Key
 	}
-	change.Expected = pinFile(m, req.Version)
+	if err := requireReview(c, m.ID, m.EditVersion, ""); err != nil {
+		return err
+	}
+	change.Expected = pinFile(m)
 	m.Content, m.Metadata = req.Content, req.Metadata
 	if err := h.apply(c, m, change); err != nil {
 		return err
@@ -315,11 +315,8 @@ func (h *MemoryHandler) Update(c *gin.Context) error {
 	return nil
 }
 
-func pinFile(m *store.Memory, version string) []memory.Version {
-	if version == "" {
-		version = m.Version()
-	}
-	return []memory.Version{{Key: m.Key, Version: version}}
+func pinFile(m *store.Memory) []memory.Version {
+	return []memory.Version{{Key: m.Key, Version: m.Version()}}
 }
 
 // Delete removes a memory.
@@ -327,14 +324,16 @@ func pinFile(m *store.Memory, version string) []memory.Version {
 //	@Summary		Delete memory
 //	@Description	Who may write the scope may delete. Only an admin can remove an orphaned agent memory.
 //	@Tags			memories
-//	@Param			id		path	string	true	"Memory ID"
-//	@Param			version	query	string	false	"Refuse a changed file"
+//	@Param			id	path	string	true	"Memory ID"
 //	@Success		204
 //	@Failure		403	{object}	ErrorResponse
 //	@Failure		404	{object}	ErrorResponse
 //	@Failure		409	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Security		BearerAuth
+//
+//	@Param			Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID				deleteMemory
 //	@Router			/memories/{id} [delete]
 func (h *MemoryHandler) Delete(c *gin.Context) error {
@@ -342,7 +341,10 @@ func (h *MemoryHandler) Delete(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	change := memory.Change{Op: "delete", Key: m.Key, Expected: pinFile(m, c.Query("version"))}
+	if err := requireReview(c, m.ID, m.EditVersion, ""); err != nil {
+		return err
+	}
+	change := memory.Change{Op: "delete", Key: m.Key, Expected: pinFile(m)}
 	if err := h.apply(c, m, change); err != nil {
 		return err
 	}
@@ -367,7 +369,7 @@ func (h *MemoryHandler) Delete(c *gin.Context) error {
 //	@Router		/memories/delete-directory [post]
 func (h *MemoryHandler) DeleteDirectory(c *gin.Context) error {
 	var req memoryDeleteReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req); err != nil {
 		return badRequest(err.Error())
 	}
 	if !strings.HasSuffix(req.Key, "/") || len(req.Expected) == 0 {
@@ -377,8 +379,17 @@ func (h *MemoryHandler) DeleteDirectory(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	slices.SortFunc(req.Expected, func(a, b memory.Version) int { return strings.Compare(a.Key, b.Key) })
-	if err := h.apply(c, m, memory.Change{Op: "delete", Key: req.Key, Expected: req.Expected}); err != nil {
+	versions := make([]memory.Version, 0, len(req.Expected))
+	seen := map[string]bool{}
+	for _, item := range req.Expected {
+		if _, err := store.ParseRevision([]string{item.Revision}); err != nil || seen[item.Key] || item.Key == "" {
+			return badRequest("Expected distinct keys and valid revisions.")
+		}
+		seen[item.Key] = true
+		versions = append(versions, memory.Version{Key: item.Key, Version: item.Revision})
+	}
+	slices.SortFunc(versions, func(a, b memory.Version) int { return strings.Compare(a.Key, b.Key) })
+	if err := h.apply(c, m, memory.Change{Op: "delete", Key: req.Key, Expected: versions}); err != nil {
 		return err
 	}
 	c.Status(http.StatusNoContent)
@@ -521,9 +532,15 @@ func (h *MemoryHandler) byID(c *gin.Context) (*store.Memory, error) {
 	if err != nil {
 		return nil, err
 	}
-	sc, _, _, err := h.access(c, m.ScopeKind, m.ScopeID)
+	sc, write, del, err := h.access(c, m.ScopeKind, m.ScopeID)
 	if err != nil {
 		return nil, err
+	}
+	if c.Request.Method == http.MethodPut && !write || c.Request.Method == http.MethodDelete && !del {
+		if del && !write {
+			return nil, errNotFound
+		}
+		return nil, forbidden("memory is read-only")
 	}
 	if sc.Gen != m.Gen || sc.ID != m.ScopeID {
 		return nil, errNotFound
@@ -539,6 +556,9 @@ func (h *MemoryHandler) apply(c *gin.Context, m *store.Memory, change memory.Cha
 	case errors.Is(err, memory.ErrInvalid), errors.Is(err, store.ErrMemoryScope), errors.Is(err, store.ErrMemoryLimit), errors.Is(err, store.ErrMemoryTooLarge):
 		return badRequest(err.Error())
 	case errors.Is(err, memory.ErrConflict):
+		if c.Request.Method != http.MethodPost || change.Op == "delete" {
+			return store.ErrRevisionConflict
+		}
 		return conflict(err.Error())
 	case errors.Is(err, memory.ErrNotFound):
 		return errNotFound

@@ -70,8 +70,16 @@ func finish(doc object) {
 		"handler.ApproveAllRequest": "run_id approval_id tool_call_ids",
 		"handler.SetOwnerRequest":   "user_id", "handler.scopeReq": "scope", "handler.branchReq": "entry_id",
 		"handler.workflowCreate": "name description steps", "handler.WorkflowInput": "name description steps", "store.WorkflowStep": "agent_config_id prompt",
-		"store.Workflow":          "id name description steps budget scope created_at updated_at revision set_revision",
-		"store.AgentConfig":       "name skills",
+		"store.Workflow":     "id name description steps budget scope created_at updated_at revision set_revision",
+		"store.AgentConfig":  "id name model skills revision set_revision",
+		"handler.AgentInput": "name model skills", "handler.agentCreate": "name model skills",
+		"store.Skill": "id name revision", "handler.skillReq": "content", "handler.skillUpdate": "content",
+		"store.SkillReview": "id revision", "handler.skillImportReq": "expected url", "handler.repoScopeReq": "repo scope expected", "handler.skillOwnerReq": "user_id expected",
+		"handler.GuardrailInput": "name stages mode", "store.Guardrail": "id name stages mode revision",
+		"handler.memoryReq": "scope_kind key content", "handler.memoryReview": "key revision", "handler.memoryDeleteReq": "scope_kind key expected",
+		"handler.MemoryFile": "id scope_kind key content revision", "handler.SessionMemoryInfo": "id key bytes written_by updated_at revision",
+		"handler.MemoryPage": "files can_write can_delete", "handler.MemoryScope": "scope_kind scope_id name can_write can_delete",
+		"bridge.SkillCommand": "id command name description", "handler.skillDraft": "content",
 		"handler.SessionApproval": "run_id session_id created_at",
 	} {
 		required := strings.Fields(names)
@@ -80,11 +88,13 @@ func finish(doc object) {
 		}
 		at(schemas, name)["required"] = required
 	}
-	for _, name := range strings.Fields("handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowCreate handler.WorkflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants") {
+	for _, name := range strings.Fields("handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowCreate handler.WorkflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants handler.AgentInput handler.agentCreate handler.agentBehavior handler.skillReq handler.skillUpdate store.SkillReview handler.skillImportReq handler.repoScopeReq handler.skillOwnerReq handler.GuardrailInput handler.memoryReq handler.memoryReview handler.memoryDeleteReq") {
 		at(schemas, name)["additionalProperties"] = false
 	}
 	at(fields("handler.createTokenReq"), "expires_in_days")["minimum"] = 0
-	at(fields("store.AgentConfig"), "skills")["type"] = []string{"array", "null"}
+	for _, name := range strings.Fields("store.AgentConfig handler.AgentInput handler.agentCreate") {
+		at(fields(name), "skills")["type"] = []string{"array", "null"}
+	}
 	for _, val := range fields("store.WorkflowBudget") {
 		val.(object)["minimum"] = 0
 	}

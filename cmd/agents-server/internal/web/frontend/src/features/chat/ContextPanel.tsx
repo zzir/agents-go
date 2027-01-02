@@ -232,7 +232,7 @@ function ContextFile({ scope, file }: { scope: MemoryScopeRef; file: MemoryFile 
   const { data, error, reload } = useApi(() => api.memories.get(file.id), [file.id]);
   if (error) return <LoadError what="file" error={error} onRetry={reload} />;
   // An archive can move a shared file to a different root while it is opening.
-  if (data && (data.scope_kind !== scope.scope_kind || data.scope_id !== scope.scope_id || data.version !== file.version)) {
+  if (data && (data.scope_kind !== scope.scope_kind || data.scope_id !== scope.scope_id || data.revision !== file.revision)) {
     return <p className="ctx-line">This file changed. Refresh the file list to view it.</p>;
   }
   return data ? <pre className="ctx-mem-text" role="region" tabIndex={0} aria-label={file.key}>{data.content}</pre> : <Loading kind="inline" />;
@@ -270,7 +270,7 @@ function MemorySection({ title, audience, list, onRefresh, onDelete, children }:
       {error && <LoadError what="files" error={error} onRetry={reload} />}
       {children}
       <SessionMemoryTree files={files} selected={open} onOpen={f => setOpen(f.id === open ? '' : f.id)} onDelete={onDelete}>
-        {file && <ContextFile key={file.id + ':' + file.version} scope={scope} file={file} />}
+        {file && <ContextFile key={file.id + ':' + file.revision} scope={scope} file={file} />}
       </SessionMemoryTree>
     </section>
   );

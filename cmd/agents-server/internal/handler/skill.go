@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 
@@ -116,8 +115,11 @@ func parseSkillContent(content string) (skills.Skill, error) {
 //	@ID				createSkill
 //	@Router			/skills [post]
 func (h *SkillHandler) Create(c *gin.Context) error {
+	if err := rejectCreateReview(c); err != nil {
+		return err
+	}
 	var req skillReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, "content"); err != nil {
 		return badRequest("content is required")
 	}
 	meta, err := parseSkillContent(req.Content)
@@ -143,28 +145,34 @@ func (h *SkillHandler) Create(c *gin.Context) error {
 //	@Accept		json
 //	@Produce	json
 //	@Param		id		path		string		true	"Skill id"
-//	@Param		skill	body		skillReq	true	"SKILL.md content"
+//	@Param		skill	body		skillUpdate	true	"SKILL.md content"
 //	@Success	200		{object}	store.Skill
 //	@Failure	400		{object}	ErrorResponse
 //	@Failure	404		{object}	ErrorResponse
 //	@Failure	409		{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID			replaceSkill
 //	@Router		/skills/{id} [put]
 func (h *SkillHandler) Update(c *gin.Context) error {
-	var req skillReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req skillUpdate
+	if err := decodeObject(c, &req, "content"); err != nil {
 		return badRequest("content is required")
 	}
 	meta, err := parseSkillContent(req.Content)
 	if err != nil {
 		return err
 	}
-	ctx := c.Request.Context()
 	prev, err := gatedRow(c, h.store.CrudStore, skillScope, editableRow)
 	if err != nil {
 		return err
 	}
+	if err := reviewScoped(c, prev, false); err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
 	sk := &store.Skill{Name: meta.Name, Description: meta.Description, Content: req.Content}
 	// Scope, owner and source lineage come from the row inside the transaction.
 	err = h.store.Update(ctx, prev.ID, sk, ownershipGuard(prev.Scope, prev.OwnerID, skillScope,
@@ -190,6 +198,9 @@ func (h *SkillHandler) Update(c *gin.Context) error {
 //	@Success	204	"deleted"
 //	@Failure	404	{object}	ErrorResponse
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID			deleteSkill
 //	@Router		/skills/{id} [delete]
 func (h *SkillHandler) Delete(c *gin.Context) error {
@@ -212,6 +223,9 @@ func (h *SkillHandler) Delete(c *gin.Context) error {
 //	@Failure	400	{object}	ErrorResponse	"an imported skill flips with its repo"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target scope"
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID			setSkillScope
 //	@Router		/skills/{id}/scope [post]
 func (h *SkillHandler) SetScope(c *gin.Context) error {
@@ -230,6 +244,8 @@ func (h *SkillHandler) SetScope(c *gin.Context) error {
 // repoScopeReq is the body of POST /skill-repos/scope: the repo group to
 // flip, and where to. OwnerID names whose group; empty means the caller's own.
 type repoScopeReq struct {
+	Expected []store.SkillReview `json:"expected"`
+
 	Repo    string `json:"repo" binding:"required"`
 	Scope   string `json:"scope" binding:"required"`
 	OwnerID string `json:"owner_id,omitempty"`
@@ -251,7 +267,7 @@ type repoScopeReq struct {
 //	@Router		/skill-repos/scope [post]
 func (h *SkillHandler) SetRepoScope(c *gin.Context) error {
 	var req repoScopeReq
-	if err := c.ShouldBindJSON(&req); err != nil || (req.Scope != store.ScopeGlobal && req.Scope != store.ScopePrivate) {
+	if err := decodeObject(c, &req, "repo", "scope", "expected"); err != nil || (req.Scope != store.ScopeGlobal && req.Scope != store.ScopePrivate) {
 		return badRequest(`repo is required and scope must be "global" or "private"`)
 	}
 	ctx := c.Request.Context()
@@ -274,6 +290,10 @@ func (h *SkillHandler) SetRepoScope(c *gin.Context) error {
 	if err := scopeChangeAllowed(c, req.Scope, cur, groupOwner); err != nil {
 		return err
 	}
+	ctx, err = store.WithSkillReview(ctx, req.Expected)
+	if err != nil {
+		return badRequest("invalid expected skills")
+	}
 	n, err := h.store.SetRepoScope(ctx, req.Repo, groupOwner, req.Scope)
 	if err != nil {
 		return err // name collision in the target scope -> 409
@@ -293,22 +313,53 @@ func (h *SkillHandler) SetRepoScope(c *gin.Context) error {
 //	@Tags		skills
 //	@Accept		json
 //	@Param		id		path	string			true	"Skill id"
-//	@Param		body	body	SetOwnerRequest	true	"The new owner"
+//	@Param		body	body	skillOwnerReq	true	"The new owner"
 //	@Success	204
 //	@Failure	400	{object}	ErrorResponse	"malformed body, or no such user"
 //	@Failure	409	{object}	ErrorResponse	"name collision in the target owner's namespace"
 //	@Security	BearerAuth
+//
+//	@Param		Expected-Revision	header	string	true	"Original configuration revision"
+//
 //	@ID			setSkillOwner
 //	@Router		/skills/{id}/owner [put]
 func (h *SkillHandler) SetOwner(c *gin.Context) error {
-	return setOwner(c, func(ctx context.Context, id, userID string) error {
-		sk, err := h.store.Get(ctx, id)
-		if err != nil {
-			return err
+	var req skillOwnerReq
+	if err := decodeObject(c, &req, "user_id", "expected"); err != nil || req.UserID == "" {
+		return badRequest("user_id and expected are required")
+	}
+	id, userID, ctx := c.Param("id"), req.UserID, c.Request.Context()
+	sk, err := h.store.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := reviewScoped(c, sk, false); err != nil {
+		return err
+	}
+	ctx, err = store.WithSkillReview(c.Request.Context(), req.Expected)
+	if err != nil {
+		return badRequest("invalid expected skills")
+	}
+	if sk.SourceRepo == "" {
+		if len(req.Expected) != 0 {
+			return badRequest("a local skill has no group")
 		}
-		if sk.SourceRepo == "" {
-			return h.store.SetOwner(ctx, id, userID)
-		}
-		return h.store.SetRepoOwner(ctx, sk.SourceRepo, sk.OwnerID, userID)
-	})
+		err = h.store.SetOwner(ctx, id, userID)
+	} else {
+		err = h.store.SetRepoOwner(ctx, sk.SourceRepo, sk.OwnerID, userID)
+	}
+	if err != nil {
+		return err
+	}
+	server.SetAuditDetail(c, "owner="+userID)
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+type skillOwnerReq struct {
+	UserID   string              `json:"user_id"`
+	Expected []store.SkillReview `json:"expected"`
+}
+type skillUpdate struct {
+	Content string `json:"content"`
 }

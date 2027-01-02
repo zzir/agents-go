@@ -7,6 +7,7 @@ import { toast } from '@/lib/toast';
 
 export interface TransferRow {
   revision?: string;
+  expected?: { id: string; revision: string }[];
   id: string | number;
   name: string;
   scope?: string;

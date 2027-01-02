@@ -57,7 +57,7 @@ func errMessage(t *testing.T, body []byte) string {
 func TestAgentConfigRejectsEmptyModel(t *testing.T) {
 	engine, _ := newAgentEngine(t)
 
-	w := doJSON(t, engine, http.MethodPost, "/agents", `{"name":"a"}`)
+	w := doJSON(t, engine, http.MethodPost, "/agents", `{"skills":[],"name":"a"}`)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("create: got %d, want 400 (body %s)", w.Code, w.Body.String())
 	}
@@ -66,7 +66,7 @@ func TestAgentConfigRejectsEmptyModel(t *testing.T) {
 	}
 
 	// A valid create, then an update clearing the model: also rejected.
-	w = doJSON(t, engine, http.MethodPost, "/agents", `{"name":"a","model":"gpt-4o"}`)
+	w = doJSON(t, engine, http.MethodPost, "/agents", `{"skills":[],"name":"a","model":"gpt-4o"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create: got %d: %s", w.Code, w.Body.String())
 	}
@@ -74,7 +74,7 @@ func TestAgentConfigRejectsEmptyModel(t *testing.T) {
 		ID string `json:"id"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &created)
-	w = doJSON(t, engine, http.MethodPut, "/agents/"+created.ID, `{"name":"a","model":""}`)
+	w = reviewedJSON(t, engine, http.MethodPut, "/agents/"+created.ID, `{"skills":[],"name":"a","model":""}`)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("update clearing model: got %d, want 400 (body %s)", w.Code, w.Body.String())
 	}
@@ -85,7 +85,7 @@ func TestAgentConfigRejectsEmptyModel(t *testing.T) {
 func TestAgentConfigRejectsInexpressibleOutputSchema(t *testing.T) {
 	engine, _ := newAgentEngine(t)
 
-	body := `{"name":"a","model":"gpt-4o","guardrails":{"output_schema":"{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}}"}}`
+	body := `{"skills":[],"name":"a","model":"gpt-4o","guardrails":{"output_schema":"{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}}"}}`
 	w := doJSON(t, engine, http.MethodPost, "/agents", body)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("create: got %d, want 400 (body %s)", w.Code, w.Body.String())
@@ -102,7 +102,7 @@ func TestAgentConfigAvatarShape(t *testing.T) {
 	engine, _ := newAgentEngine(t)
 
 	for _, bad := range []string{"https://evil.example/x.svg", "/avatars/../secret.svg", "/avatars/x.png", "avatars/X.svg"} {
-		w := doJSON(t, engine, http.MethodPost, "/agents", `{"name":"a","model":"gpt-4o","avatar":"`+bad+`"}`)
+		w := doJSON(t, engine, http.MethodPost, "/agents", `{"skills":[],"name":"a","model":"gpt-4o","avatar":"`+bad+`"}`)
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("avatar %q: got %d, want 400 (body %s)", bad, w.Code, w.Body.String())
 			continue
@@ -112,34 +112,26 @@ func TestAgentConfigAvatarShape(t *testing.T) {
 		}
 	}
 
-	w := doJSON(t, engine, http.MethodPost, "/agents", `{"name":"a","model":"gpt-4o","avatar":"/avatars/Architect.svg"}`)
+	w := doJSON(t, engine, http.MethodPost, "/agents", `{"skills":[],"name":"a","model":"gpt-4o","avatar":"/avatars/Architect.svg"}`)
 	if w.Code != http.StatusCreated {
 		t.Errorf("built-in avatar: got %d, want 201 (body %s)", w.Code, w.Body.String())
 	}
-	w = doJSON(t, engine, http.MethodPost, "/agents", `{"name":"b","model":"gpt-4o"}`)
+	w = doJSON(t, engine, http.MethodPost, "/agents", `{"skills":[],"name":"b","model":"gpt-4o"}`)
 	if w.Code != http.StatusCreated {
 		t.Errorf("no avatar: got %d, want 201 (body %s)", w.Code, w.Body.String())
 	}
 }
 
-// use_previous_response_id was removed end to end; a client still sending the
-// stale key is simply ignored (unknown JSON field), not rejected — legacy
-// callers keep working.
-func TestAgentConfigIgnoresLegacyUsePreviousResponseID(t *testing.T) {
+func TestAgentRejectsAmbiguousInput(t *testing.T) {
 	engine, _ := newAgentEngine(t)
-
-	w := doJSON(t, engine, http.MethodPost, "/agents", `{"name":"a","model":"gpt-4o","session":{"use_previous_response_id":true,"history_limit":3}}`)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("create with stale key: got %d, want 201 (body %s)", w.Code, w.Body.String())
-	}
-	var created struct {
-		Session struct {
-			HistoryLimit int `json:"history_limit"`
-		} `json:"session"`
-	}
-	_ = json.Unmarshal(w.Body.Bytes(), &created)
-	if created.Session.HistoryLimit != 3 {
-		t.Errorf("history_limit = %d, want 3 — the rest of the session group must still bind", created.Session.HistoryLimit)
+	for _, body := range []string{
+		`{"name":"a","model":"m"}`,
+		`{"skills":[],"name":"a","model":"m","session":{"use_previous_response_id":true}}`,
+		`{"skills":[],"name":"a","model":"m","management":{"enabled":true,"enabled":false}}`,
+	} {
+		if w := doJSON(t, engine, http.MethodPost, "/agents", body); w.Code != 400 {
+			t.Fatalf("accepted %s: %d", body, w.Code)
+		}
 	}
 }
 
@@ -158,7 +150,7 @@ func TestAgentConfigRejectsDoubleSelectedMcpServer(t *testing.T) {
 	// Cross-server name collisions are prevented by the unique server name, so
 	// the remaining case is the same server selected twice, which would
 	// duplicate every one of its tools.
-	body := `{"name":"a","model":"gpt-4o","tools":["` + s1.ID + `","` + s1.ID + `"]}`
+	body := `{"skills":[],"name":"a","model":"gpt-4o","tools":["` + s1.ID + `","` + s1.ID + `"]}`
 	w := doJSON(t, engine, http.MethodPost, "/agents", body)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("create with doubled id: got %d, want 400 (body %s)", w.Code, w.Body.String())
@@ -184,22 +176,22 @@ func TestAgentConfigAcceptsValidToolSelections(t *testing.T) {
 	}
 
 	for name, body := range map[string]string{
-		"distinct names": `{"name":"a","model":"gpt-4o","tools":["` + s1.ID + `","` + s2.ID + `"]}`,
-		"unknown id":     `{"name":"b","model":"gpt-4o","tools":["` + s1.ID + `","gone"]}`,
-		"no tools":       `{"name":"d","model":"gpt-4o"}`,
+		"distinct names": `{"skills":[],"name":"a","model":"gpt-4o","tools":["` + s1.ID + `","` + s2.ID + `"]}`,
+		"unknown id":     `{"skills":[],"name":"b","model":"gpt-4o","tools":["` + s1.ID + `","gone"]}`,
+		"no tools":       `{"skills":[],"name":"d","model":"gpt-4o"}`,
 	} {
 		if w := doJSON(t, engine, http.MethodPost, "/agents", body); w.Code != http.StatusCreated {
 			t.Errorf("%s: got %d, want 201 (body %s)", name, w.Code, w.Body.String())
 		}
 	}
-	w := doJSON(t, engine, http.MethodPost, "/agents", `{"name":"c","model":"gpt-4o","tools":"[\"`+s1.ID+`\"]"}`)
+	w := doJSON(t, engine, http.MethodPost, "/agents", `{"skills":[],"name":"c","model":"gpt-4o","tools":"[\"`+s1.ID+`\"]"}`)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("tools as a JSON string: got %d, want 400 (body %s)", w.Code, w.Body.String())
 	}
 }
 
 // The list fields are arrays on the wire, and they come back as arrays: an
-// absent skills selection reads null, an explicit [] stays [].
+// null skills selection reads null, an explicit [] stays [].
 func TestAgentConfigListFieldsRoundTripAsArrays(t *testing.T) {
 	engine, _ := newAgentEngine(t)
 
@@ -232,13 +224,13 @@ func TestAgentConfigListFieldsRoundTripAsArrays(t *testing.T) {
 		t.Fatalf("an explicit empty skills selection must read back as [], got %s", w.Body.String())
 	}
 
-	w = doJSON(t, engine, http.MethodPut, "/agents/"+got.ID, `{"name":"a","model":"gpt-4o"}`)
+	w = reviewedJSON(t, engine, http.MethodPut, "/agents/"+got.ID, `{"skills":null,"name":"a","model":"gpt-4o"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("update: got %d, want 200 (body %s)", w.Code, w.Body.String())
 	}
 	decode()
 	if got.Skills != nil {
-		t.Fatalf("an absent skills selection must read back as null, got %s", w.Body.String())
+		t.Fatalf("a null skills selection must read back as null, got %s", w.Body.String())
 	}
 	if len(got.Tools) != 0 || len(got.Approval.ApproveTools) != 0 {
 		t.Fatalf("an omitted list must clear, got %s", w.Body.String())
@@ -248,7 +240,7 @@ func TestAgentConfigListFieldsRoundTripAsArrays(t *testing.T) {
 // A name past the cap is refused at bind.
 func TestAgentConfigRejectsLongName(t *testing.T) {
 	engine, _ := newAgentEngine(t)
-	w := doJSON(t, engine, http.MethodPost, "/agents", `{"name":"`+strings.Repeat("n", maxNameLen+1)+`","model":"m"}`)
+	w := doJSON(t, engine, http.MethodPost, "/agents", `{"skills":[],"name":"`+strings.Repeat("n", maxNameLen+1)+`","model":"m"}`)
 	if w.Code != http.StatusBadRequest || !strings.Contains(errMessage(t, w.Body.Bytes()), "longer than") {
 		t.Fatalf("create with a long name = %d %s, want 400", w.Code, w.Body.String())
 	}
@@ -267,20 +259,20 @@ func TestAgentConfigFallbackEntriesNameProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct{ body, want string }{
-		"removed primary":  {`{"name":"p","model":"m","provider_id":"` + old.ID + `"}`, "edit the provider"},
-		"removed fallback": {`{"name":"f","model":"m","resilience":{"fallback_models":[{"provider_id":"` + old.ID + `"}]}}`, "edit the provider"},
-		"inline key":       {`{"name":"k","model":"m","resilience":{"fallback_models":[{"provider_id":"` + pv.ID + `","api_key":"sk-x"}]}}`, "api_key"},
-		"no provider":      {`{"name":"n","model":"m","resilience":{"fallback_models":[{"model":"m2"}]}}`, "provider_id is required"},
-		"endpoint form":    {`{"name":"e","model":"m","resilience":{"fallback_models":[{"provider_id":"` + pv.ID + `","base_url":"https://x"}]}}`, "unknown field"},
-		"unknown id":       {`{"name":"u","model":"m","resilience":{"fallback_models":[{"provider_id":"` + store.NewID() + `"}]}}`, "names no provider"},
-		"misspelled key":   {`{"name":"s","model":"m","resilience":{"fallback_models":[{"providerId":"` + pv.ID + `"}]}}`, "unknown field"},
+		"removed primary":  {`{"skills":[],"name":"p","model":"m","provider_id":"` + old.ID + `"}`, "edit the provider"},
+		"removed fallback": {`{"skills":[],"name":"f","model":"m","resilience":{"fallback_models":[{"provider_id":"` + old.ID + `"}]}}`, "edit the provider"},
+		"inline key":       {`{"skills":[],"name":"k","model":"m","resilience":{"fallback_models":[{"provider_id":"` + pv.ID + `","api_key":"sk-x"}]}}`, "api_key"},
+		"no provider":      {`{"skills":[],"name":"n","model":"m","resilience":{"fallback_models":[{"model":"m2"}]}}`, "provider_id is required"},
+		"endpoint form":    {`{"skills":[],"name":"e","model":"m","resilience":{"fallback_models":[{"provider_id":"` + pv.ID + `","base_url":"https://x"}]}}`, "unknown field"},
+		"unknown id":       {`{"skills":[],"name":"u","model":"m","resilience":{"fallback_models":[{"provider_id":"` + store.NewID() + `"}]}}`, "names no provider"},
+		"misspelled key":   {`{"skills":[],"name":"s","model":"m","resilience":{"fallback_models":[{"providerId":"` + pv.ID + `"}]}}`, "unknown field"},
 	} {
 		w := doJSON(t, engine, http.MethodPost, "/agents", tc.body)
 		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tc.want) || strings.Contains(w.Body.String(), "sk-x") {
 			t.Errorf("%s: got %d %s, want 400 mentioning %q", name, w.Code, w.Body.String(), tc.want)
 		}
 	}
-	w := doJSON(t, engine, http.MethodPost, "/agents", `{"name":"ok","model":"m","resilience":{"fallback_models":[{"provider_id":"`+pv.ID+`","model":"deepseek-flash"}]}}`)
+	w := doJSON(t, engine, http.MethodPost, "/agents", `{"skills":[],"name":"ok","model":"m","resilience":{"fallback_models":[{"provider_id":"`+pv.ID+`","model":"deepseek-flash"}]}}`)
 	if w.Code != http.StatusCreated || !strings.Contains(w.Body.String(), `"provider_id":"`+pv.ID+`"`) {
 		t.Fatalf("a provider the agent may reference: got %d %s", w.Code, w.Body.String())
 	}
@@ -292,7 +284,7 @@ func TestDecisionAgentConfig(t *testing.T) {
 	if err := store.NewProviderStore(db).Create(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
-	fields := `"name":"decision","provider_id":"` + p.ID + `","model":"m"`
+	fields := `"skills":[],"name":"decision","provider_id":"` + p.ID + `","model":"m"`
 	payload := fields + `,"behavior":{"purpose":"decision"}`
 	for _, body := range []string{fields, payload + `,"instructions":"hello"`, payload + `,"approval":{"approval_mode":"never"}`, fields + `,"behavior":{"purpose":"unknown"}`} {
 		if w := doJSON(t, e, http.MethodPost, "/agents", "{"+body+"}"); w.Code != http.StatusBadRequest {
@@ -310,12 +302,12 @@ func TestDecisionAgentConfig(t *testing.T) {
 	if agents, _, err := store.NewMemoryStore(db).MemoryAgents(t.Context(), store.LocalUserID, true); err != nil || len(agents) != 0 {
 		t.Fatalf("memory targets %+v: %v", agents, err)
 	}
-	for _, body := range []string{`{"name":"g","model":"m","handoffs":["` + ac.ID + `"]}`, `{"name":"g","model":"m","resilience":{"fallback_models":[{"provider_id":"` + p.ID + `","model":"m"}]}}`} {
+	for _, body := range []string{`{"skills":[],"name":"g","model":"m","handoffs":["` + ac.ID + `"]}`, `{"skills":[],"name":"g","model":"m","resilience":{"fallback_models":[{"provider_id":"` + p.ID + `","model":"m"}]}}`} {
 		if w := doJSON(t, e, http.MethodPost, "/agents", body); w.Code != http.StatusBadRequest {
 			t.Fatalf("%d %s", w.Code, w.Body)
 		}
 	}
-	if w := doJSON(t, e, http.MethodPut, "/agents/"+ac.ID, `{"name":"general","model":"m"}`); w.Code != http.StatusBadRequest {
+	if w := reviewedJSON(t, e, http.MethodPut, "/agents/"+ac.ID, `{"skills":[],"name":"general","model":"m"}`); w.Code != http.StatusBadRequest {
 		t.Fatal("changed purpose")
 	}
 }

@@ -32,7 +32,7 @@ func TestRestContract(t *testing.T) {
 	engine.DELETE("/agents/:id", wrap(ah.Delete))
 
 	// Writes against a missing resource are 404 with the error envelope.
-	w := doJSON(t, engine, http.MethodPut, "/agents/nope", `{"name":"x","model":"gpt-4o"}`)
+	w := doJSON(t, engine, http.MethodPut, "/agents/nope", `{"skills":[],"name":"x","model":"gpt-4o"}`)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("PUT missing agent: got %d, want 404 (body %s)", w.Code, w.Body.String())
 	}
@@ -90,12 +90,13 @@ func TestRestContract(t *testing.T) {
 
 	// Update validation parity: PUT with empty name is rejected before
 	// touching the store.
-	w = doJSON(t, engine, http.MethodPost, "/agents", `{"name":"a1","model":"gpt-4o"}`)
+	w = doJSON(t, engine, http.MethodPost, "/agents", `{"skills":[],"name":"a1","model":"gpt-4o"}`)
 	var agent struct {
-		ID string `json:"id"`
+		Revision string
+		ID       string `json:"id"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &agent)
-	if w := doJSON(t, engine, http.MethodPut, "/agents/"+agent.ID, `{"name":""}`); w.Code != http.StatusBadRequest {
+	if w := doJSON(t, engine, http.MethodPut, "/agents/"+agent.ID, `{"skills":[],"name":""}`, agent.Revision); w.Code != http.StatusBadRequest {
 		t.Errorf("PUT empty agent name: got %d, want 400", w.Code)
 	}
 }

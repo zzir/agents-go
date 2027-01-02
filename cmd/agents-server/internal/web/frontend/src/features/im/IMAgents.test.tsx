@@ -56,11 +56,11 @@ const mine: IMDefinition = {
 const other: IMDefinition = { ...mine, id: 'other', name: 'Under review', owner_id: 'other' };
 const shared: IMDefinition = { ...other, id: 'global', name: 'Reviewer', scope: 'global' };
 const agents: StoreAgentConfig[] = [
-  { skills: [], id: 'shared', scope: 'global', name: 'Published', memory: { memory_tools: true } },
-  { skills: [], id: 'local', scope: 'private', owner_id: 'me', name: 'Local', compaction: { compaction_mode: 'reset', compaction_enabled: true } },
-  { skills: [], id: 'hybrid', scope: 'global', name: 'Hybrid', compaction: { compaction_mode: 'hybrid', compaction_enabled: true } },
-  { skills: [], id: 'foreign', scope: 'private', owner_id: 'other', name: 'Foreign', memory: { memory_tools: true } },
-  { skills: [], id: 'unavailable', scope: 'global', name: 'Unavailable', compaction: { compaction_mode: 'reset', compaction_enabled: false } },
+  { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'shared', scope: 'global', name: 'Published', memory: { memory_tools: true } },
+  { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'local', scope: 'private', owner_id: 'me', name: 'Local', compaction: { compaction_mode: 'reset', compaction_enabled: true } },
+  { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'hybrid', scope: 'global', name: 'Hybrid', compaction: { compaction_mode: 'hybrid', compaction_enabled: true } },
+  { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'foreign', scope: 'private', owner_id: 'other', name: 'Foreign', memory: { memory_tools: true } },
+  { revision: 'agent.1', set_revision: 'set', model: 'm', skills: [], id: 'unavailable', scope: 'global', name: 'Unavailable', compaction: { compaction_mode: 'reset', compaction_enabled: false } },
 ];
 const host = document.createElement('div');
 let root: ReturnType<typeof createRoot>;

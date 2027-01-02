@@ -101,6 +101,8 @@ const TaskKindCommand = "command"
 // AgentConfig is the persisted definition of an agent: model, instructions,
 // tools, handoffs, guardrails, and the various run-level behavior settings.
 type AgentConfig struct {
+	EditState
+	SetRevision   string `bun:"set_revision,notnull" json:"set_revision"`
 	bun.BaseModel `bun:"table:agent_configs,alias:ac"`
 
 	ID   string `bun:"id,pk,type:uuid" json:"id"`
@@ -155,6 +157,7 @@ type AgentConfig struct {
 // Provider is one configured backend endpoint and the credential that reaches
 // it; agents reference it by id — decisions §5.30.
 type Provider struct {
+	EditState
 	bun.BaseModel `bun:"table:providers,alias:pv"`
 
 	ID   string `bun:"id,pk,type:uuid" json:"id"`
@@ -187,6 +190,7 @@ type McpConfigJSON = json.RawMessage
 // McpServerConfig is the persisted connection definition for an MCP server
 // (streamable HTTP only — decisions §5.25); connection settings live in Config.
 type McpServerConfig struct {
+	EditState
 	bun.BaseModel `bun:"table:mcp_servers,alias:ms"`
 
 	ID   string `bun:"id,pk,type:uuid"        json:"id"`
@@ -256,6 +260,7 @@ type HTTPMcpConfig struct {
 // Skill is one stored SKILL.md document (decisions §5.26); Name and Description
 // are denormalized from its frontmatter at save time.
 type Skill struct {
+	EditState
 	bun.BaseModel `bun:"table:skills,alias:sk"`
 
 	ID          string `bun:"id,pk,type:uuid" json:"id"`
@@ -286,6 +291,7 @@ type Skill struct {
 
 // Memory is one remembered text, keyed within a scope governed by MemoryPolicies.
 type Memory struct {
+	EditVersion   int64 `bun:"edit_version,notnull,default:1" json:"-"`
 	bun.BaseModel `bun:"table:memories,alias:mem"`
 
 	ID string `bun:"id,pk,type:uuid" json:"id"`
@@ -559,6 +565,7 @@ type Workspace struct {
 // Guardrail is a stored guardrail definition. Mode selects the check logic:
 // "regex" uses Config.Pattern; "max_length" uses Config.MaxLength.
 type Guardrail struct {
+	EditState
 	bun.BaseModel `bun:"table:guardrails,alias:gr"`
 
 	ID          string `bun:"id,pk,type:uuid"    json:"id"`
@@ -641,7 +648,12 @@ func (p *PendingApproval) ParsedToolCalls() []PendingToolCall {
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
 func (m *Guardrail) BeforeAppendModel(_ context.Context, q bun.Query) error {
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+
+	m.stamp(q, m.ID)
+	return nil
 }
 
 // BeforeAppendModel stamps the id, timestamps and scope; bun invokes it on
@@ -650,7 +662,14 @@ func (m *AgentConfig) BeforeAppendModel(_ context.Context, q bun.Query) error {
 	if err := stampScope(q, &m.Scope, m.OwnerID); err != nil {
 		return err
 	}
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	if _, ok := q.(*bun.InsertQuery); ok {
+		m.SetRevision = NewID()
+	}
+	m.stamp(q, m.ID)
+	return nil
 }
 
 // BeforeAppendModel stamps the id, timestamps and scope; bun invokes it on
@@ -659,7 +678,12 @@ func (m *McpServerConfig) BeforeAppendModel(_ context.Context, q bun.Query) erro
 	if err := stampScope(q, &m.Scope, m.OwnerID); err != nil {
 		return err
 	}
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+
+	m.stamp(q, m.ID)
+	return nil
 }
 
 // stampScope defaults an INSERT to private and records its creator — decisions §5.29.
@@ -683,12 +707,23 @@ func (m *Skill) BeforeAppendModel(_ context.Context, q bun.Query) error {
 	// The label is derived from SourceRepo on every write, never supplied
 	// (decisions §5.31).
 	m.RepoLabel = repoLabelOf(m.SourceRepo)
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+
+	m.stamp(q, m.ID)
+	return nil
 }
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
 func (m *Memory) BeforeAppendModel(_ context.Context, q bun.Query) error {
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+	if _, ok := q.(*bun.InsertQuery); ok {
+		m.EditVersion = 1
+	}
+	return nil
 }
 
 // BeforeAppendModel stamps the id, timestamps and scope; bun invokes it on
@@ -714,7 +749,12 @@ func (m *Provider) BeforeAppendModel(_ context.Context, q bun.Query) error {
 	if err := stampScope(q, &m.Scope, m.OwnerID); err != nil {
 		return err
 	}
-	return stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err := stampOnAppend(q, &m.ID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		return err
+	}
+
+	m.stamp(q, m.ID)
+	return nil
 }
 
 // BeforeAppendModel stamps the id and timestamps; bun invokes it on insert and update.
@@ -799,5 +839,35 @@ func (m *TraceEvent) BeforeAppendModel(_ context.Context, q bun.Query) error {
 	if _, ok := q.(*bun.InsertQuery); ok && m.ID == "" {
 		m.ID = NewTimeID() // append-heavy table: time-ordered ids (see NewTimeID)
 	}
+	return nil
+}
+
+// AfterScanRow derives the review token from the selected row.
+func (m *AgentConfig) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.ID, m.EditVersion}.String()
+	return nil
+}
+
+// AfterScanRow derives the review token from the selected row.
+func (m *Guardrail) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.ID, m.EditVersion}.String()
+	return nil
+}
+
+// AfterScanRow derives the review token from the selected row.
+func (m *Skill) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.ID, m.EditVersion}.String()
+	return nil
+}
+
+// AfterScanRow derives the review token from the selected row.
+func (m *Provider) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.ID, m.EditVersion}.String()
+	return nil
+}
+
+// AfterScanRow derives the review token from the selected row.
+func (m *McpServerConfig) AfterScanRow(context.Context) error {
+	m.Revision = Revision{m.ID, m.EditVersion}.String()
 	return nil
 }

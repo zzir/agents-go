@@ -43,7 +43,7 @@ func TestMalformedReferenceNamesNothing(t *testing.T) {
 	engine.POST("/workflows", wrap(NewWorkflowHandler(store.NewWorkflowStore(db), store.NewAgentConfigStore(db), store.NewSessionStore(db), nil).Create))
 
 	for path, body := range map[string]string{
-		"/agents":    `{"name":"a","model":"m","provider_id":"nope"}`,
+		"/agents":    `{"skills":[],"name":"a","model":"m","provider_id":"nope"}`,
 		"/workflows": `{"name":"w","description":"d","steps":[{"agent_config_id":"nope","prompt":"p"}]}`,
 	} {
 		w := doJSON(t, engine, http.MethodPost, path, body)

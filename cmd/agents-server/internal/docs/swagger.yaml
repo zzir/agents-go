@@ -522,6 +522,11 @@ components:
           type: string
         name:
           type: string
+      required:
+        - id
+        - command
+        - name
+        - description
       type: object
     bridge.SummaryView:
       properties:
@@ -595,11 +600,70 @@ components:
           type: string
         name:
           type: string
+        revision:
+          type: string
         stages:
           items:
             type: string
           type: array
           uniqueItems: false
+      type: object
+    handler.AgentInput:
+      additionalProperties: false
+      properties:
+        approval:
+          $ref: '#/components/schemas/store.ApprovalGroup'
+        avatar:
+          type: string
+        behavior:
+          $ref: '#/components/schemas/handler.agentBehavior'
+        compaction:
+          $ref: '#/components/schemas/store.CompactionGroup'
+        context_window:
+          type: integer
+        description:
+          type: string
+        error_handlers:
+          type: string
+        guardrails:
+          $ref: '#/components/schemas/store.GuardrailGroup'
+        handoffs:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        instructions:
+          type: string
+        memory:
+          $ref: '#/components/schemas/store.MemoryGroup'
+        model:
+          type: string
+        model_settings:
+          type: string
+        name:
+          type: string
+        provider_id:
+          type: string
+        resilience:
+          $ref: '#/components/schemas/store.ResilienceGroup'
+        session:
+          $ref: '#/components/schemas/store.SessionGroup'
+        skills:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+          uniqueItems: false
+        tools:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - name
+        - model
+        - skills
       type: object
     handler.ApproveAllRequest:
       properties:
@@ -633,6 +697,27 @@ components:
           $ref: '#/components/schemas/protocol.APIError'
       required:
         - error
+      type: object
+    handler.GuardrailInput:
+      additionalProperties: false
+      properties:
+        config:
+          type: object
+        description:
+          type: string
+        mode:
+          type: string
+        name:
+          type: string
+        stages:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - name
+        - stages
+        - mode
       type: object
     handler.IMAccount:
       properties:
@@ -1016,6 +1101,8 @@ components:
             OwnerID is the user who wrote it: the caller, or the session's owner when
             the model did.
           type: string
+        revision:
+          type: string
         scope_id:
           type: string
         scope_kind:
@@ -1025,11 +1112,15 @@ components:
           type: string
         updated_at:
           type: string
-        version:
-          type: string
         written_by:
           description: WrittenBy is user or model.
           type: string
+      required:
+        - id
+        - scope_kind
+        - key
+        - content
+        - revision
       type: object
     handler.MemoryPage:
       properties:
@@ -1045,6 +1136,10 @@ components:
         next:
           description: Next is the after cursor for the next page, absent on the last page.
           type: string
+      required:
+        - files
+        - can_write
+        - can_delete
       type: object
     handler.MemoryScope:
       properties:
@@ -1070,6 +1165,12 @@ components:
           type: string
         scope_kind:
           type: string
+      required:
+        - scope_kind
+        - scope_id
+        - name
+        - can_write
+        - can_delete
       type: object
     handler.NewIMConnection:
       properties:
@@ -1145,12 +1246,19 @@ components:
           type: string
         key:
           type: string
-        updated_at:
+        revision:
           type: string
-        version:
+        updated_at:
           type: string
         written_by:
           type: string
+      required:
+        - id
+        - key
+        - bytes
+        - written_by
+        - updated_at
+        - revision
       type: object
     handler.SetOwnerRequest:
       properties:
@@ -1293,6 +1401,123 @@ components:
         - name
         - description
         - steps
+      type: object
+    handler.agentBehavior:
+      additionalProperties: false
+      properties:
+        background_commands:
+          description: |-
+            BackgroundCommands lets exec_command run a command in the background,
+            as a task of kind command, on the agent's chat runs; off by default.
+          type: boolean
+        checklist:
+          description: |-
+            Checklist gives the agent's chat runs the todo_write checklist tool; off
+            by default.
+          type: boolean
+        handoff_description:
+          type: string
+        handoff_input_filter:
+          type: string
+        management:
+          $ref: '#/components/schemas/authz.Grants'
+        max_tool_concurrency:
+          type: integer
+        max_turns:
+          type: integer
+        override_system_prompt:
+          description: |-
+            OverrideSystemPrompt sends this agent's instructions alone, empty
+            included; the global system prompt is not prepended.
+          type: boolean
+        purpose:
+          description: Purpose is empty for a runnable agent or "decision" for a native reviewer.
+          type: string
+        reasoning_item_id_policy:
+          description: |-
+            ReasoningItemIDPolicy is "" / "preserve" (keep reasoning-item ids across
+            turns) or "omit".
+          type: string
+        stop_at_tools:
+          description: |-
+            StopAtTools is a comma-separated list of tool names the run ends after;
+            empty lets the model decide.
+          type: string
+        subagents:
+          description: Subagents controls whether the model can start and manage tasks in chat. It defaults to false.
+          type: boolean
+        tool_choice_reset:
+          description: ToolChoiceReset resets a pinned tool_choice after a tool runs; nil/true = on.
+          type: boolean
+        tool_loop:
+          description: |-
+            ToolLoop is what a stalled tool loop does: "" warns the model, then gives
+            it one closing turn without tools; "abort" ends the run; "off" runs on.
+          type: string
+        tool_not_found_behavior:
+          type: string
+        vision:
+          description: Vision admits image attachments on this agent's runs; off by default.
+          type: boolean
+      type: object
+    handler.agentCreate:
+      additionalProperties: false
+      properties:
+        approval:
+          $ref: '#/components/schemas/store.ApprovalGroup'
+        avatar:
+          type: string
+        behavior:
+          $ref: '#/components/schemas/handler.agentBehavior'
+        compaction:
+          $ref: '#/components/schemas/store.CompactionGroup'
+        context_window:
+          type: integer
+        description:
+          type: string
+        error_handlers:
+          type: string
+        guardrails:
+          $ref: '#/components/schemas/store.GuardrailGroup'
+        handoffs:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        instructions:
+          type: string
+        memory:
+          $ref: '#/components/schemas/store.MemoryGroup'
+        model:
+          type: string
+        model_settings:
+          type: string
+        name:
+          type: string
+        provider_id:
+          type: string
+        resilience:
+          $ref: '#/components/schemas/store.ResilienceGroup'
+        scope:
+          type: string
+        session:
+          $ref: '#/components/schemas/store.SessionGroup'
+        skills:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+          uniqueItems: false
+        tools:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - name
+        - model
+        - skills
       type: object
     handler.approvalResultResp:
       properties:
@@ -1590,6 +1815,8 @@ components:
           type: string
         owner_id:
           type: string
+        revision:
+          type: string
         scope:
           description: 'Scope/OwnerID: row visibility and its permanent creator.'
           type: string
@@ -1649,11 +1876,12 @@ components:
           type: boolean
       type: object
     handler.memoryDeleteReq:
+      additionalProperties: false
       properties:
         expected:
           description: Expected must enumerate every file under Key at its confirmed version.
           items:
-            $ref: '#/components/schemas/memory.Version'
+            $ref: '#/components/schemas/handler.memoryReview'
           type: array
           uniqueItems: false
         key:
@@ -1663,14 +1891,16 @@ components:
           type: string
         scope_kind:
           type: string
+      required:
+        - scope_kind
+        - key
+        - expected
       type: object
     handler.memoryReq:
+      additionalProperties: false
       properties:
         content:
           type: string
-        create_only:
-          description: CreateOnly refuses an existing key on POST.
-          type: boolean
         key:
           description: Key is a relative path of at most 200 characters.
           type: string
@@ -1682,9 +1912,21 @@ components:
         scope_kind:
           description: ScopeKind is global, user, agent, im_agent, chat or session.
           type: string
-        version:
-          description: Version pins the current file, required for a rename.
+      required:
+        - scope_kind
+        - key
+        - content
+      type: object
+    handler.memoryReview:
+      additionalProperties: false
+      properties:
+        key:
           type: string
+        revision:
+          type: string
+      required:
+        - key
+        - revision
       type: object
     handler.noteDecision:
       properties:
@@ -1843,7 +2085,13 @@ components:
           type: string
       type: object
     handler.repoScopeReq:
+      additionalProperties: false
       properties:
+        expected:
+          items:
+            $ref: '#/components/schemas/store.SkillReview'
+          type: array
+          uniqueItems: false
         owner_id:
           type: string
         repo:
@@ -1853,6 +2101,7 @@ components:
       required:
         - repo
         - scope
+        - expected
       type: object
     handler.runWorkflowReq:
       properties:
@@ -2052,6 +2301,8 @@ components:
       properties:
         content:
           type: string
+      required:
+        - content
       type: object
     handler.skillDraftRequest:
       properties:
@@ -2065,7 +2316,13 @@ components:
         - request
       type: object
     handler.skillImportReq:
+      additionalProperties: false
       properties:
+        expected:
+          items:
+            $ref: '#/components/schemas/store.SkillReview'
+          type: array
+          uniqueItems: false
         owner_id:
           description: |-
             OwnerID names WHICH group this import refreshes (an admin syncing a
@@ -2074,6 +2331,7 @@ components:
         url:
           type: string
       required:
+        - expected
         - url
       type: object
     handler.skillImportResp:
@@ -2106,12 +2364,35 @@ components:
           type: array
           uniqueItems: false
       type: object
+    handler.skillOwnerReq:
+      additionalProperties: false
+      properties:
+        expected:
+          items:
+            $ref: '#/components/schemas/store.SkillReview'
+          type: array
+          uniqueItems: false
+        user_id:
+          type: string
+      required:
+        - user_id
+        - expected
+      type: object
     handler.skillReq:
+      additionalProperties: false
       properties:
         content:
           type: string
         scope:
           description: 'Scope on create only: "global" (admin) or the "private" default.'
+          type: string
+      required:
+        - content
+      type: object
+    handler.skillUpdate:
+      additionalProperties: false
+      properties:
+        content:
           type: string
       required:
         - content
@@ -2279,13 +2560,6 @@ components:
       required:
         - name
         - sandbox_id
-      type: object
-    memory.Version:
-      properties:
-        key:
-          type: string
-        version:
-          type: string
       type: object
     protocol.APIError:
       properties:
@@ -2583,11 +2857,15 @@ components:
           type: string
         resilience:
           $ref: '#/components/schemas/store.ResilienceGroup'
+        revision:
+          type: string
         scope:
           description: 'Scope/OwnerID: row visibility and its permanent creator.'
           type: string
         session:
           $ref: '#/components/schemas/store.SessionGroup'
+        set_revision:
+          type: string
         skills:
           description: |-
             Skills lists the ids of the skills the agent may read; null means every
@@ -2607,8 +2885,12 @@ components:
         updated_at:
           type: string
       required:
+        - id
         - name
+        - model
         - skills
+        - revision
+        - set_revision
       type: object
     store.ApprovalGroup:
       properties:
@@ -2896,6 +3178,8 @@ components:
           type: string
         name:
           type: string
+        revision:
+          type: string
         stages:
           description: |-
             Stages are the run stages this guardrail inspects: input, output,
@@ -2906,6 +3190,12 @@ components:
           uniqueItems: false
         updated_at:
           type: string
+      required:
+        - id
+        - name
+        - stages
+        - mode
+        - revision
       type: object
     store.GuardrailGroup:
       properties:
@@ -3552,6 +3842,8 @@ components:
           type: string
         owner_id:
           type: string
+        revision:
+          type: string
         scope:
           description: 'Scope/OwnerID: row visibility and its permanent creator.'
           type: string
@@ -3715,6 +4007,8 @@ components:
             RepoLabel is SourceRepo reduced to the prefix the unique name indexes key
             on ("owner/repo" or the host), derived on write.
           type: string
+        revision:
+          type: string
         scope:
           description: 'Scope/OwnerID: row visibility and its permanent creator.'
           type: string
@@ -3729,6 +4023,21 @@ components:
           type: string
         updated_at:
           type: string
+      required:
+        - id
+        - name
+        - revision
+      type: object
+    store.SkillReview:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        revision:
+          type: string
+      required:
+        - id
+        - revision
       type: object
     store.StepGate:
       additionalProperties: false
@@ -4120,7 +4429,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/store.AgentConfig'
+              $ref: '#/components/schemas/handler.agentCreate'
               description: Agent configuration
               summary: agent
         description: Agent configuration
@@ -4166,21 +4475,51 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
+        - description: Reviewed dependency set
+          in: header
+          name: Expected-Set-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -4241,11 +4580,17 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/store.AgentConfig'
+              $ref: '#/components/schemas/handler.AgentInput'
               description: Agent configuration
               summary: agent
         description: Agent configuration
@@ -4269,12 +4614,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -4394,6 +4751,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -4418,12 +4781,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: name collision in the target owner's namespace
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -4442,6 +4817,12 @@ paths:
         - description: Agent ID
           in: path
           name: id
+          required: true
+          schema:
+            type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
             type: string
@@ -4469,12 +4850,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: name collision in the target scope
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -5666,7 +6059,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/store.Guardrail'
+              $ref: '#/components/schemas/handler.GuardrailInput'
               description: Guardrail definition
               summary: guardrail
         description: Guardrail definition
@@ -5711,21 +6104,45 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -5785,11 +6202,17 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/store.Guardrail'
+              $ref: '#/components/schemas/handler.GuardrailInput'
               description: Guardrail definition
               summary: guardrail
         description: Guardrail definition
@@ -5813,12 +6236,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -7587,14 +8022,21 @@ paths:
           required: true
           schema:
             type: string
-        - description: Refuse a changed file
-          in: query
-          name: version
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
           schema:
             type: string
       responses:
         "204":
           description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
@@ -7618,7 +8060,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Conflict
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -7679,6 +8121,12 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
@@ -7724,7 +8172,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Conflict
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -10658,21 +11106,45 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       responses:
         "204":
           description: deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -10732,11 +11204,17 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/handler.skillReq'
+              $ref: '#/components/schemas/handler.skillUpdate'
               description: SKILL.md content
               summary: skill
         description: SKILL.md content
@@ -10760,6 +11238,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -10771,7 +11255,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Conflict
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -10793,11 +11277,17 @@ paths:
           required: true
           schema:
             type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              $ref: '#/components/schemas/handler.skillOwnerReq'
               description: The new owner
               summary: body
         description: The new owner
@@ -10817,12 +11307,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: name collision in the target owner's namespace
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:
@@ -10841,6 +11343,12 @@ paths:
         - description: Skill id
           in: path
           name: id
+          required: true
+          schema:
+            type: string
+        - description: Original configuration revision
+          in: header
+          name: Expected-Revision
           required: true
           schema:
             type: string
@@ -10868,12 +11376,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: name collision in the target scope
+          description: revision_conflict for an expired review, conflict for a business refusal.
         "500":
           content:
             application/json:

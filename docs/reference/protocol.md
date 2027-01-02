@@ -923,6 +923,19 @@ this token, including removal through session deletion. Execution history
 does not change either configuration version. A trigger specifies
 `target` and exactly one matching target ID. Only cron uses `schedule`.
 
+Agent creation and replacement require `skills`. Use `null` for the
+automatic selection and `[]` for no skills. Management requires an explicit
+selection. Omit server metadata and never copy grants to a new agent.
+Agent deletion also requires `Expected-Set-Revision` for triggers and
+agent memory. An authority change invalidates outstanding edits.
+
+Editable guardrails and skills use the same headers. For a repository
+import, scope change or transfer, send `expected` with every `{id, revision}`
+in the repository for that owner. Use `[]` for a first import or transfer
+of a local skill. A transfer also requires the selected row's revision.
+The server checks membership after fetching documents and before writing
+any of them. Individual invalid documents can still be skipped.
+
 ### Workflows — `/api/v1/workflows`
 
 Start a [workflow](../howto/workflows.md) with
@@ -1074,11 +1087,11 @@ Each global, user, agent, IM agent or chat scope holds up to 200 files. The root
 - For personal memory omit `scope_id`. Another user's file returns `404`.
   Agent memory follows agent edit permissions. Only admins can delete
   orphaned agent files. Access is checked on each request.
-- Use `{"create_only":true}` on POST to prevent replacement. Include the file
-  version on PUT and DELETE to refuse stale changes. The version is
-  required for a rename, which must stay within one mount.
+- POST only creates a new key. PUT and DELETE require `Expected-Revision`
+  from the original file. Rename within the same mount using PUT.
+  A rename must leave a concurrently created destination untouched.
 - `POST /memories/delete-directory` requires a `key` ending in `/` and
-  `expected` with every reviewed path and version. The owner can use `/` to clear
+  `expected` containing every reviewed `{key, revision}`. The owner can use `/` to clear
   a `chat` or `im_agent` root. Conflicts return `409`. Reload before deciding.
 - WebSocket and REST approvals show the same preview. Versions are checked
   at execution. Reject proposals without a preview and request a new one

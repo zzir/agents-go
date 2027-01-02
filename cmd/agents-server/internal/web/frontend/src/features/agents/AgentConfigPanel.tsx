@@ -89,6 +89,7 @@ export function flattenConfig(c: Record<string, unknown> | undefined): Record<st
 
 export function nestConfig(flat: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...flat };
+  for (const key of ['id', 'revision', 'set_revision', 'created_at', 'updated_at', 'scope', 'owner_id']) delete out[key];
   for (const [group, keys] of Object.entries(CONFIG_GROUPS)) {
     const g: Record<string, unknown> = {};
     for (const k of keys) if (flat[k] !== undefined) { g[k] = flat[k]; delete out[k]; }
@@ -145,9 +146,9 @@ const NUMERIC_FIELDS = {
 } as const;
 type NumericField = keyof typeof NUMERIC_FIELDS;
 
-type AgentPayload = StoreAgentConfig;
+type AgentPayload = import('@/lib/api/types').HandlerAgentInput;
 // A fork has no ID. A legacy null skill selection means every visible skill.
-type AgentSeed = Omit<AgentPayload, 'skills'> & { skills?: string[] | null };
+type AgentSeed = Omit<StoreAgentConfig, 'id' | 'skills' | 'revision' | 'set_revision'> & Partial<Pick<StoreAgentConfig, 'id' | 'revision' | 'set_revision'>> & { skills?: string[] | null };
 type Agent = AgentSeed & { id: string; name: string };
 
 interface AgentFormProps {
@@ -935,7 +936,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
           const tools = selectedMcp.filter(id => !danglingMcp.includes(id));
           const skillIds = effectiveSkills.filter(id => !danglingSkills.includes(id));
           const flatPayload = { ...form, ...numbers, fallback_models, tools, skills: skillIds, model_settings };
-          onSave({ ...nestConfig(flatPayload), name: form.name, skills: selectedSkills === null || defaultSkills ? null : skillIds });
+          onSave({ ...nestConfig(flatPayload), name: form.name, model: form.model, skills: selectedSkills === null || defaultSkills ? null : skillIds });
         }}
         onCancel={onCancel}
         onDelete={onDelete}

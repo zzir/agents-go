@@ -39,6 +39,7 @@ export type {
   ProtocolPatView,
   ProtocolUserInfo,
   ProvidersModelInfo,
+  HandlerAgentInput,
   StoreAgentConfig,
   StoreApprovalGroup,
   StoreAuditEvent,

@@ -1,14 +1,11 @@
-import type { HandlerRunWorkflowReq, HandlerTriggerReq, HandlerWorkflowInput } from '@/generated/api/types.gen';
+import type { HandlerAgentInput, HandlerGuardrailInput, HandlerSkillReq, StoreSkillReview, HandlerRunWorkflowReq, HandlerTriggerReq, HandlerWorkflowInput } from '@/generated/api/types.gen';
 import type { WorkflowFormData } from '@/features/workflows/WorkflowForm';
 import * as sdk from '@/generated/api/sdk.gen';
 import { BASE, call, cascade, reviewed, type Review, identity, rawFetch, setToken, clearToken } from './api/transport';
 export { TOKEN_KEY, clearToken, getToken, setToken, tokenChanged } from './api/transport';
 import type {
-  BridgeDecisionSample,
-  BridgeDecisionUsage,
   BridgeNoteReview,
   BridgePendingCall,
-  BridgeSkillCommand,
   BridgeSummaryView,
   BridgeTaskInfo,
   HandlerApproveAllRequest,
@@ -22,15 +19,12 @@ import type {
   HandlerImScheduleView,
   HandlerMcpServerListItem,
   HandlerMemoryFile,
-  HandlerMemoryPage,
   HandlerMemoryReq,
-  HandlerMemoryScope,
   HandlerProviderTestResp,
   HandlerSessionDetail,
   HandlerSessionMemoryInfo,
   HandlerSessionView,
   HandlerSettingView,
-  HandlerSkillDraft,
   HandlerWorkspaceDetail,
   ProtocolAuthConfig,
   ProtocolAuthSession,
@@ -38,9 +32,7 @@ import type {
   ProtocolPatView,
   ProtocolUserInfo,
   ProvidersModelInfo,
-  StoreAgentConfig,
   StoreAuditEvent,
-  StoreGuardrail,
   StoreImDefinition,
   StoreImMemoryProposal,
   StoreImOutbound,
@@ -50,7 +42,6 @@ import type {
   StoreProvider,
   StoreSandbox,
   StoreSession,
-  StoreSkill,
   StoreTask,
   StoreUser,
   StoreWorkspace,
@@ -165,16 +156,25 @@ export interface MemoryScopeRef {
 // bodies are read here, even for a recursive deletion.
 async function memoryFiles(scope: MemoryScopeRef) {
   const files: Required<HandlerSessionMemoryInfo>[] = [];
-  const params = new URLSearchParams({ scope_kind: scope.scope_kind, scope_id: scope.scope_id, limit: '100' });
+  let after: string | undefined;
+  const keys = new Set<string>();
+  const cursors = new Set<string>();
   for (;;) {
-    const page = await request<HandlerMemoryPage>('/memories/files?' + params);
-    for (const file of page.files || []) {
-      if (!file.id || !file.key || !file.version) throw new Error('Incomplete file metadata');
-      files.push(file as Required<HandlerSessionMemoryInfo>);
+    const page = await call(o => sdk.listMemoryFiles({ ...o, query: { ...scope, limit: 100, after } }));
+    for (const file of page.files) {
+      if (!file.id || !file.key || !file.revision || keys.has(file.key)) throw new Error('Incomplete or duplicate file metadata');
+      keys.add(file.key);
+      files.push(file);
     }
-    if (!page.next) return { files, can_write: !!page.can_write, can_delete: !!page.can_delete };
-    params.set('after', page.next);
+    if (!page.next) return { files, can_write: page.can_write, can_delete: page.can_delete };
+    if (cursors.has(page.next)) throw new Error('Repeated file cursor');
+    cursors.add(page.next);
+    after = page.next;
   }
+}
+
+function guardrailBody({ name, description, stages, mode, config }: HandlerGuardrailInput) {
+  return { name, description, stages, mode, config };
 }
 
 function workflowBody({ name, description, steps, budget }: WorkflowFormData): HandlerWorkflowInput {
@@ -299,20 +299,27 @@ export const api = {
     storageTest: (body: Record<string, unknown>) => request('/attachments/storage/test', { method: 'POST', body: JSON.stringify(body) }),
   },
   agents: {
-    ...crud<StoreAgentConfig>('/agents'),
-    skills: (id: string) => request<Required<BridgeSkillCommand>[]>(`/agents/${id}/skills`),
-    draftSkill: (id: string, requestText: string, sessionId: string, signal: AbortSignal) =>
-      request<Required<HandlerSkillDraft>>(`/agents/${id}/skills/draft`, {
-        method: 'POST', signal, body: JSON.stringify({ request: requestText, session_id: sessionId || undefined }),
-      }),
-    decisionTest: (id: string) => request<BridgeDecisionSample[]>(`/agents/${id}/decision-test`, { method: 'POST' }),
-    decisionUsage: (id: string) => request<Record<string, BridgeDecisionUsage>>(`/agents/${id}/decision-usage`),
-    setScope: setScope('/agents'),
-    setOwner: setOwner('/agents'),
-    // The agent's CURRENT tool surface as schema-only definitions, each with
-    // its source and read-only flag: the Replay dialog's tool picker and the
-    // editor's approval list.
-    tools: (id: string | number) => request(`/agents/${id}/tools`),
+    list: () => call(o => sdk.listAgents(o)),
+    get: (id: string | number) => call(o => sdk.getAgent({ ...o, path: { id: String(id) } })),
+    create: (data: HandlerAgentInput) => call(o => sdk.createAgent({ ...o, body: data })),
+    update: (id: string | number, data: HandlerAgentInput, row?: Review) => call(o => sdk.replaceAgent({
+      ...o, path: { id: String(id) }, body: data, headers: reviewed(row),
+    })),
+    delete: (id: string | number, row?: Review) => call(o => sdk.deleteAgent({
+      ...o, path: { id: String(id) }, headers: cascade(row),
+    })).then(() => null),
+    setScope: (id: string | number, scope: 'global' | 'private', row?: Review) => call(o => sdk.setAgentScope({
+      ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
+    })).then(() => null),
+    setOwner: (id: string, user_id: string, row?: Review) => call(o => sdk.setAgentOwner({
+      ...o, path: { id }, body: { user_id }, headers: reviewed(row),
+    })).then(() => null),
+    skills: (id: string) => call(o => sdk.listAgentSkills({ ...o, path: { id } })),
+    draftSkill: (id: string, request: string, sessionId: string, signal: AbortSignal) =>
+      call(o => sdk.draftSkill({ ...o, path: { id }, signal, body: { request, session_id: sessionId || undefined } })),
+    decisionTest: (id: string) => call(o => sdk.testDecisions({ ...o, path: { id } })),
+    decisionUsage: (id: string) => call(o => sdk.getDecisionUsage({ ...o, path: { id } })),
+    tools: (id: string | number) => call(o => sdk.listAgentTools({ ...o, path: { id: String(id) } })),
   },
   mcpServers: {
     ...crud<HandlerMcpServerListItem>('/mcp-servers'),
@@ -323,17 +330,16 @@ export const api = {
     tools: (id: string | number) => request(`/mcp-servers/${id}/tools`),
   },
   memories: {
-    scopes: () => request<HandlerMemoryScope[]>('/memories/scopes'),
+    scopes: () => call(o => sdk.listMemoryScopes(o)),
     files: memoryFiles,
-    get: (id: string) => request<HandlerMemoryFile>(`/memories/${id}`),
-    create: (data: HandlerMemoryReq) =>
-      request<HandlerMemoryFile>('/memories', { method: 'POST', body: JSON.stringify({ ...data, create_only: true }) }),
-    update: (id: string, data: HandlerMemoryReq) =>
-      request<HandlerMemoryFile>(`/memories/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    delete: (id: string, version: string) =>
-      request<null>(`/memories/${id}?version=${encodeURIComponent(version)}`, { method: 'DELETE' }),
-    deleteDirectory: (scope: MemoryScopeRef, key: string, expected: { key: string; version: string }[]) =>
-      request<null>('/memories/delete-directory', { method: 'POST', body: JSON.stringify({ ...scope, key, expected }) }),
+    get: (id: string) => call(o => sdk.getMemory({ ...o, path: { id } })),
+    create: (body: HandlerMemoryReq) => call(o => sdk.createMemory({ ...o, body })),
+    update: (id: string, body: HandlerMemoryReq, row: Review) =>
+      call(o => sdk.replaceMemory({ ...o, path: { id }, body, headers: reviewed(row) })),
+    delete: (id: string, revision: string) =>
+      call(o => sdk.deleteMemory({ ...o, path: { id }, headers: reviewed({ revision }) })),
+    deleteDirectory: (scope: MemoryScopeRef, key: string, expected: { key: string; revision: string }[]) =>
+      call(o => sdk.deleteMemoryDirectory({ ...o, body: { scope_kind: scope.scope_kind, scope_id: scope.scope_id, key, expected } })),
   },
   playground: {
     // One model call over SSE: onDelta/onReasoning fire per chunk, the promise resolves
@@ -401,20 +407,36 @@ export const api = {
     delete: (key: string) => request(`/settings/${key}`, { method: 'DELETE' }),
   },
   skills: {
-    ...crud<StoreSkill>('/skills'),
-    // Per-row scope flips are for workbench-authored skills only; an imported
-    // repo flips as one group via setRepoScope.
-    setScope: setScope('/skills'),
-    setRepoScope: (repo: string, scope: 'global' | 'private', ownerId?: string) =>
-      request<null>('/skill-repos/scope', { method: 'POST', body: JSON.stringify({ repo, scope, ...(ownerId ? { owner_id: ownerId } : {}) }) }),
-    setOwner: setOwner('/skills'),
-    // Import walks a GitHub repo (or one raw SKILL.md) and upserts. ownerId
-    // names WHICH group a sync refreshes (an admin syncing another's repo);
-    // omitted, the caller's own.
-    import: (url: string, ownerId?: string) =>
-      request('/skill-imports', { method: 'POST', body: JSON.stringify({ url, ...(ownerId ? { owner_id: ownerId } : {}) }) }),
+    list: () => call(o => sdk.listSkills(o)),
+    get: (id: string | number) => call(o => sdk.getSkill({ ...o, path: { id: String(id) } })),
+    create: (data: HandlerSkillReq) => call(o => sdk.createSkill({ ...o, body: data })),
+    update: (id: string | number, data: HandlerSkillReq, row?: Review) => call(o => sdk.replaceSkill({
+      ...o, path: { id: String(id) }, body: data, headers: reviewed(row),
+    })),
+    delete: (id: string | number, row?: Review) => call(o => sdk.deleteSkill({
+      ...o, path: { id: String(id) }, headers: reviewed(row),
+    })).then(() => null),
+    setScope: (id: string | number, scope: 'global' | 'private', row?: Review) => call(o => sdk.setSkillScope({
+      ...o, path: { id: String(id) }, body: { scope }, headers: reviewed(row),
+    })).then(() => null),
+    setOwner: (id: string, user_id: string, row?: Review & { expected?: StoreSkillReview[] }) =>
+      call(o => sdk.setSkillOwner({ ...o, path: { id }, headers: reviewed(row), body: { user_id, expected: row?.expected ?? [] } })).then(() => null),
+    setRepoScope: (repo: string, scope: 'global' | 'private', expected: StoreSkillReview[], owner_id?: string) =>
+      call(o => sdk.setSkillRepoScope({ ...o, body: { repo, scope, owner_id, expected } })),
+    import: (url: string, expected: StoreSkillReview[], owner_id?: string) =>
+      call(o => sdk.importSkills({ ...o, body: { url, owner_id, expected } })),
   },
-  guardrails: crud<StoreGuardrail>('/guardrails'),
+  guardrails: {
+    list: () => call(o => sdk.listGuardrails(o)),
+    get: (id: string | number) => call(o => sdk.getGuardrail({ ...o, path: { id: String(id) } })),
+    create: (data: HandlerGuardrailInput) => call(o => sdk.createGuardrail({ ...o, body: guardrailBody(data) })),
+    update: (id: string | number, data: HandlerGuardrailInput, row?: Review) => call(o => sdk.replaceGuardrail({
+      ...o, path: { id: String(id) }, body: guardrailBody(data), headers: reviewed(row),
+    })),
+    delete: (id: string | number, row?: Review) => call(o => sdk.deleteGuardrail({
+      ...o, path: { id: String(id) }, headers: reviewed(row),
+    })).then(() => null),
+  },
   providers: {
     ...crud<StoreProvider>('/providers'),
     setScope: setScope('/providers'),

@@ -220,6 +220,9 @@ func (s *CrudStore[T]) updateFrom(ctx context.Context, tx bun.Tx, id string, m *
 	if err := lockRow(ctx, tx, prev, "id = ?", id); err != nil {
 		return err
 	}
+	if err := checkEdited(ctx, id, prev); err != nil {
+		return err
+	}
 	if err := s.opened(prev); err != nil {
 		return err
 	}
@@ -228,7 +231,14 @@ func (s *CrudStore[T]) updateFrom(ctx context.Context, tx bun.Tx, id string, m *
 			return err
 		}
 	}
-	return s.sealedWrite(m, func() error {
+	next, versioned := any(m).(editable)
+	if versioned {
+		next.edit().EditVersion = any(prev).(editable).edit().EditVersion + 1
+		if _, agent := any(m).(*AgentConfig); agent {
+			keep = append(keep, "set_revision")
+		}
+	}
+	err := s.sealedWrite(m, func() error {
 		res, err := tx.NewUpdate().Model(m).
 			ExcludeColumn(append([]string{"id", "created_at"}, keep...)...).
 			Where("id = ?", id).
@@ -238,6 +248,13 @@ func (s *CrudStore[T]) updateFrom(ctx context.Context, tx bun.Tx, id string, m *
 		}
 		return requireRows(res)
 	})
+	if err != nil || !versioned {
+		return err
+	}
+	if err := tx.NewSelect().Model(m).Where("id=?", id).Scan(ctx); err != nil {
+		return err
+	}
+	return s.opened(m)
 }
 
 // updateInTx is updateFrom in a transaction of its own: the whole Update of

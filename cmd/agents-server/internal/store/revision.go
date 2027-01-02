@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+
+	"github.com/uptrace/bun"
 )
 
 // Revision identifies a reviewed incarnation. Format it as one string so a
@@ -65,4 +67,54 @@ func checkReview(ctx context.Context, id string, counter int64, set string) erro
 		return r.Check(id, counter, set)
 	}
 	return nil
+}
+
+// EditState is embedded by UUID-keyed configuration rows. The counter is
+// persisted and the public string is derived from the same SELECT.
+type EditState struct {
+	EditVersion int64  `bun:"edit_version,notnull,default:1" json:"-"`
+	Revision    string `bun:"-" json:"revision"`
+}
+
+type editable interface{ edit() *EditState }
+
+func (m *EditState) edit() *EditState { return m }
+
+func (m *EditState) stamp(q bun.Query, id string) {
+	if _, ok := q.(*bun.InsertQuery); ok {
+		m.EditVersion = 1
+	}
+	m.Revision = Revision{id, m.EditVersion}.String()
+}
+
+func checkEdited(ctx context.Context, id string, model any) error {
+	if row, ok := model.(editable); ok {
+		set := ""
+		if a, ok := model.(*AgentConfig); ok {
+			set = a.SetRevision
+		}
+		return checkReview(ctx, id, row.edit().EditVersion, set)
+	}
+	return nil
+}
+
+func changeScoped[T any](ctx context.Context, s *CrudStore[T], id string, write func(*CrudStore[T]) error) error {
+	row := new(T)
+	if _, ok := any(row).(editable); !ok {
+		return write(s)
+	}
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := lockRow(ctx, tx, row, "id=?", id); err != nil {
+			return err
+		}
+		if err := checkEdited(ctx, id, row); err != nil {
+			return err
+		}
+		if _, err := tx.NewUpdate().Model((*T)(nil)).Set("edit_version=edit_version+1").Where("id=?", id).Exec(ctx); err != nil {
+			return err
+		}
+		copyStore := *s
+		copyStore.db = tx
+		return write(&copyStore)
+	})
 }
