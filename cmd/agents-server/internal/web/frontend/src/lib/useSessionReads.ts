@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
 import { api } from './api';
-import type { TaskRow } from './protocol';
 import { fetchTimeline, reconcileTimeline } from './sessionTimeline';
 import { mergeTaskRows, syncTaskMessages, withPendingTaskApprovals, type TaskPendingApproval } from './taskEvents';
-import { TRACE_RUNS, tracePage, refreshTraces, traceEventFromRow, withSpanPayload, type TraceRow } from './traceRows';
+import { TRACE_RUNS, tracePage, refreshTraces, traceEventFromRow, withSpanPayload } from './traceRows';
 import { toast } from './toast';
 import { buildTimeline, type EntryView } from './timeline';
 import type { SessionState, UpdateSSFn } from './useSessionState';
@@ -96,7 +95,7 @@ export function useSessionReads(
     if (reads.tasks.has(sid)) return;
     const read = { changed: new Set<string>(), pending: [] as TaskPendingApproval[] };
     reads.tasks.set(sid, read);
-    (api.sessions.tasks(sid) as Promise<TaskRow[]>).then(rows => {
+    (api.sessions.tasks(sid)).then(rows => {
       if (reads.tasks.get(sid) !== read) return;
       reads.tasks.set(sid, null);
       updateSS(sid, s => {
@@ -121,7 +120,7 @@ export function useSessionReads(
     reads.traces.set(sid, read);
     if (initial.tracesLoaded) updateSS(sid, s => ({ ...s, tracesLoaded: false, tracesError: undefined }));
     const opts = mode === 'all' ? { summary: true } : { summary: true, runLimit: TRACE_RUNS + 1, before };
-    (api.sessions.traces(sid, opts) as Promise<TraceRow[] | null>).then(rows => {
+    (api.sessions.traces(sid, opts)).then(rows => {
       if (reads.traces.get(sid) !== read) return;
       const page = mode === 'all' ? { rows, before: undefined } : tracePage(rows || []);
       updateSS(sid, s => {
@@ -158,7 +157,7 @@ export function useSessionReads(
   // groups and the inspected task's; spanSessionId is the session whose stored
   // rows hold it. Rejects while the span is still live.
   const loadSpanPayload = useCallback(async (sid: string, spanSessionId: string, runId: string, spanId: string): Promise<void> => {
-    const row = await (api.sessions.traceSpan(spanSessionId, spanId) as Promise<TraceRow>);
+    const row = await (api.sessions.traceSpan(spanSessionId, spanId));
     const full = traceEventFromRow(row);
     updateSS(sid, s => {
       const traceRuns = withSpanPayload(s.traceRuns, runId, spanId, full);

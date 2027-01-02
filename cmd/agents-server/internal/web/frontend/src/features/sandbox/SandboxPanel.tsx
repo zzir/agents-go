@@ -510,7 +510,7 @@ export function SandboxPanel() {
   // Every owner's workspaces, to know which sandboxes have workspaces on them
   // (the admin's listing; a member's form is disabled as a whole anyway).
   const { data: workspaces } = useApi<{ sandbox_id?: string }[]>(
-    () => (readOnly ? Promise.resolve([]) : api.workspaces.listAll() as Promise<{ sandbox_id?: string }[]>), [readOnly], readOnly ? undefined : 'admin:workspaces');
+    () => (readOnly ? Promise.resolve([]) : api.workspaces.listAll()), [readOnly], readOnly ? undefined : 'admin:workspaces');
   const inUse = (id: string) => workspaces ? workspaces.some(p => p.sandbox_id === id) : undefined;
 
   const handleTest = async (s: SandboxRow) => {

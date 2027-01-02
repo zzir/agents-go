@@ -14,7 +14,7 @@ import type {
   ProtocolUserInfo,
   StoreImDefinition,
 } from '@/lib/api/types';
-import type { InjectQueue } from '@/lib/protocol';
+import type { InjectQueue, WorkflowState } from '@/lib/protocol';
 import type { SessionOrigin } from '@/lib/sessionPages';
 
 export type IMDefinition = StoreImDefinition;
@@ -100,6 +100,14 @@ function triggerBody(t: HandlerTriggerReq): HandlerTriggerReq {
   };
 }
 
+// State is job-specific JSON. Only a workflow carries a step graph.
+function workflowState(state: unknown): state is WorkflowState {
+  if (!state || typeof state !== 'object' || !('step_id' in state) || typeof state.step_id !== 'string') return false;
+  if (!('steps' in state) || !Array.isArray(state.steps) || !state.steps.every(step => typeof step?.id === 'string')) return false;
+  return !('step_runs' in state) || (Array.isArray(state.step_runs) &&
+    state.step_runs.every(run => typeof run?.step_id === 'string' && typeof run?.run_id === 'string'));
+}
+
 export const api = {
   auth: {
     me: () => call(o => sdk.getMe(o)),
@@ -137,7 +145,10 @@ export const api = {
     messages: (id: string | number) => call(o => sdk.listSessionMessages({ ...o, path: { id: String(id) } })),
     messagePage: (id: string, cursor?: { before: string } | { after: string }) =>
       call(o => sdk.getSessionMessagePage({ ...o, path: { id }, query: cursor })),
-    tasks: (id: string | number) => call(o => sdk.listSessionTasks({ ...o, path: { id: String(id) } })),
+    tasks: async (id: string | number) => {
+      const rows = await call(o => sdk.listSessionTasks({ ...o, path: { id: String(id) } }));
+      return rows.map(({ state, ...row }) => ({ ...row, state: row.kind === 'workflow' && workflowState(state) ? state : undefined }));
+    },
     traces: (id: string | number, opts?: { summary?: boolean; runLimit?: number; before?: string }) =>
       call(o => sdk.listSessionTraces({ ...o, path: { id: String(id) }, query: {
         summary: opts?.summary, run_limit: opts?.runLimit, before_id: opts?.before,
@@ -168,9 +179,12 @@ export const api = {
       const form = new FormData();
       form.append('file', blob, name);
       const auth = identity();
-      const data = await (await rawFetch('/attachments', { method: 'POST', body: form })).json();
+      const data: unknown = await (await rawFetch('/attachments', { method: 'POST', body: form })).json();
       auth.check();
-      return data;
+      if (!data || typeof data !== 'object' || !('id' in data) || typeof data.id !== 'string' ||
+        !('url' in data) || typeof data.url !== 'string' || !('size' in data) || typeof data.size !== 'number' ||
+        !('mime' in data) || typeof data.mime !== 'string') throw new Error('Invalid upload receipt.');
+      return { id: data.id, url: data.url, size: data.size, mime: data.mime };
     },
     remove: (id: string) => call(o => sdk.deleteAttachment({ ...o, path: { id } })),
     storage: () => call(o => sdk.getStorage(o)),
@@ -367,7 +381,7 @@ export const api = {
     // ride on the fetch, and the body is a stream.
     exportTar: async (id: string, name: string): Promise<void> => {
       const auth = identity();
-      const res = await rawFetch(`/workspaces/${id}/export`);
+      const res = await rawFetch(`/workspaces/${encodeURIComponent(id)}/export`);
       const data = await res.blob();
       auth.check();
       const url = URL.createObjectURL(data);

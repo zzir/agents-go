@@ -41,7 +41,7 @@ export async function fetchTimeline(sid: string, window?: { after?: string; curr
   const [page, pendingAll] = await Promise.all([
     window ? api.sessions.messagePage(sid, window.after ? { after: window.after } : undefined)
       : api.sessions.messages(sid).then(entries => ({ entries } as StoreMessagePage)),
-    api.sessions.approvals(sid) as Promise<PendingApproval[]>,
+    api.sessions.approvals(sid),
   ]);
   // A prepend may have completed during the read. Always join the current window.
   const previous = window?.after && !page.reset ? window.current() : undefined;

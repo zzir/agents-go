@@ -785,7 +785,7 @@ describe('skill commands', () => {
 
   it('drafts against this chat and only creates the edited private document on confirmation', async () => {
     const draft = vi.spyOn(api.agents, 'draftSkill').mockResolvedValue({ content: 'example draft' });
-    const save = vi.spyOn(api.skills, 'create').mockRejectedValueOnce(new Error('Name already taken')).mockResolvedValue({ id: 'new', name: 'Draft', revision: 'new.1' });
+    const save = vi.spyOn(api.skills, 'create').mockRejectedValueOnce(new Error('Name already taken')).mockResolvedValue({ id: 'new', name: 'Draft', description: '', revision: 'new.1' });
     const m = mount({ agentId: 'a' });
     m.type('/new_skill reuse our checklist');
     await act(async () => { m.key('Enter'); });

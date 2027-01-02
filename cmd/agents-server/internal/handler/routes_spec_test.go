@@ -60,6 +60,10 @@ func TestRoutesMatchTheOpenAPISpec(t *testing.T) {
 			routes[r.Method+" "+path] = true
 		}
 	}
+	adapter, err := os.ReadFile("../web/frontend/src/lib/api.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
 	ids := map[string]string{}
 	valid := regexp.MustCompile(`^[a-z][a-zA-Z0-9]*$`)
 	var inventory []string
@@ -70,6 +74,7 @@ func TestRoutesMatchTheOpenAPISpec(t *testing.T) {
 				t.Errorf("undocumented route mismatch %s", key)
 			}
 			delete(routes, key)
+			auditOperation(t, method, o, string(adapter))
 			id := strings.ToLower(o.ID)
 			if !valid.MatchString(o.ID) || ids[id] != "" || len(o.Responses) == 0 {
 				t.Errorf("invalid operation %q for %s (also %s)", o.ID, key, ids[id])
@@ -102,5 +107,57 @@ func TestRoutesMatchTheOpenAPISpec(t *testing.T) {
 	}
 	if strings.Join(inventory, "\n")+"\n" != string(want) {
 		t.Error("operation identities changed, review testdata/operations.txt")
+	}
+}
+
+// Keep this independent of the annotations. Classify new mutations
+// as reviewed edits unless they have a specific alternative here.
+func auditOperation(t *testing.T, method string, o specOperation, adapter string) {
+	t.Helper()
+	expected, set := !strings.EqualFold(method, http.MethodGet), false
+	switch o.ID {
+	case "deleteAgent", "deleteSession", "deleteWorkflow", "setSessionOwner":
+		set = true
+	case "createAgent", "createGuardrail", "createImConnection", "createImDefinition", "createMcpServer",
+		"createMemory", "createProvider", "createSandbox", "createSession", "createSetting", "createSkill",
+		"createTrigger", "createImSchedule", "createWorkflow", "createWorkspace", "forkSession":
+		expected = false // Fresh identity.
+	case "deleteMemoryDirectory", "importSkills", "setSkillRepoScope":
+		expected = false // Explicit lists of reviewed members.
+	case "uploadAttachment", "deleteAttachment", "exchangeCode", "login", "logout", "createToken", "deleteToken", "revokeUserTokens":
+		expected = false // Credential lifecycle or immutable upload.
+	case "approveCall", "rejectCall", "approveBatch", "decideImMemoryProposal", "decideSessionMemoryProposal",
+		"generateSessionMemoryProposal", "cancelRun", "injectRun", "branchSession", "compactSession", "createRun",
+		"refreshSessionSummary", "dismissTask", "retryTask", "stopTask", "testDecisions", "draftSkill", "previewImManifest", "generatePlayground":
+		expected = false // Live command, approval identity or generation.
+	}
+	for key, want := range map[string]bool{"Expected-Revision": expected, "Expected-Set-Revision": set} {
+		found := false
+		for _, p := range o.Parameters {
+			if !strings.EqualFold(p.Name, key) {
+				continue
+			}
+			if found || !p.Required || p.In != "header" {
+				t.Errorf("%s invalid %s", o.ID, key)
+			}
+			found = true
+		}
+		if found != want {
+			t.Errorf("%s requires %s = %v", o.ID, key, want)
+		}
+	}
+	switch o.ID {
+	case "uploadAttachment", "exportWorkspace", "generatePlayground": // Multipart, tar and SSE.
+		return
+	case "completeOAuth", "startOAuth", "completeMcpOAuth", "getMcpClientMetadata": // Navigation or provider callbacks.
+		return
+	case "approveCall", "rejectCall", "getRun", "streamRunEvents", "cancelRun", "createRun": // Browser uses WebSocket.
+		return
+	case "checkAuth", "getImManifest", "getImDefinition", "listSessionMemories", "getSetting": // External reads.
+		return
+	}
+	name := strings.ReplaceAll(o.ID, "ChatGPT", "ChatGpt")
+	if !strings.Contains(adapter, "sdk."+name+"(") {
+		t.Errorf("%s missing browser adapter", o.ID)
 	}
 }

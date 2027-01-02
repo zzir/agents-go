@@ -214,6 +214,27 @@ cmd/agents-server/
 │   └── web/                    embedded SPA static files
 ```
 
+### REST generation and trust boundaries
+
+The server builds one [OpenAPI document](../reference/protocol.md#openapi)
+from handler annotations, DTOs and `internal/cmd/openapi`. The embedded
+document is the input to Hey API. The browser's `src/lib/api.ts` maps
+domain inputs to named operations. `src/lib/api/transport.ts` binds each
+request to a login and checks the account again before publishing data.
+An obsolete response cannot supply credentials to another account.
+
+For multipart uploads, workspace archives and Playground streaming, the
+adapter handles the browser boundary, blob or stream itself. It uses the
+same authentication and error handling. Run events and interactive approvals
+use the separately maintained [WebSocket contract](../reference/protocol.md#websocket-protocol).
+Job state is opaque JSON until a workflow reader validates its step graph.
+Model input items, provider output and tool schemas also retain open JSON.
+
+Handlers check visibility before [reviewed writes](../reference/protocol.md#reviewed-configuration-writes).
+Stores compare the original resource and any set precondition while holding
+the write lock. Runtime synchronization follows commit. See
+[decision 5.211](decisions.md#5211-generate-the-browser-client-from-the-served-rest-contract).
+
 ### Request flow
 
 1. For a chat session, WebSocket `run.create` and REST

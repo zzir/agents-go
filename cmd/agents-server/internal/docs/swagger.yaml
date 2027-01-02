@@ -607,6 +607,11 @@ components:
             type: string
           type: array
           uniqueItems: false
+      required:
+        - name
+        - description
+        - stages
+        - mode
       type: object
     handler.AgentInput:
       additionalProperties: false
@@ -884,6 +889,7 @@ components:
         - status
       type: object
     handler.IMDefinitionInput:
+      additionalProperties: false
       properties:
         agent_config_id:
           type: string
@@ -905,6 +911,7 @@ components:
         - agent_config_id
       type: object
     handler.IMDefinitionRevision:
+      additionalProperties: false
       properties:
         definition_revision:
           type: string
@@ -942,6 +949,7 @@ components:
           description: Summary reports the latest run and unresolved deliveries across the session when run_ids is set.
       type: object
     handler.IMIntervention:
+      additionalProperties: false
       properties:
         action:
           enum:
@@ -959,6 +967,7 @@ components:
         - reason
       type: object
     handler.IMMemoryDecision:
+      additionalProperties: false
       properties:
         approve:
           type: boolean
@@ -1006,6 +1015,7 @@ components:
           type: boolean
       type: object
     handler.IMResolution:
+      additionalProperties: false
       properties:
         action:
           enum:
@@ -1020,6 +1030,7 @@ components:
         - action
       type: object
     handler.IMScheduleFire:
+      additionalProperties: false
       properties:
         request_id:
           type: string
@@ -1207,6 +1218,7 @@ components:
         - can_delete
       type: object
     handler.NewIMConnection:
+      additionalProperties: false
       properties:
         definition_id:
           type: string
@@ -1443,10 +1455,15 @@ components:
         - email
       type: object
     handler.UserPatchRequest:
+      additionalProperties: false
+      minProperties: 1
       properties:
         disabled:
           type: boolean
         role:
+          enum:
+            - member
+            - admin
           type: string
       type: object
     handler.WorkflowInput:
@@ -1632,6 +1649,11 @@ components:
           type: integer
         max_count:
           type: integer
+      required:
+        - enabled
+        - downscale_px
+        - max_bytes
+        - max_count
       type: object
     handler.attachmentResp:
       properties:
@@ -1643,6 +1665,11 @@ components:
           type: integer
         url:
           type: string
+      required:
+        - id
+        - url
+        - mime
+        - size
       type: object
     handler.branchReq:
       additionalProperties: false
@@ -1753,6 +1780,7 @@ components:
           type: string
       type: object
     handler.imConnectionInput:
+      additionalProperties: false
       properties:
         access:
           enum:
@@ -1841,6 +1869,7 @@ components:
         - app_token
       type: object
     handler.imDefinitionScopeChange:
+      additionalProperties: false
       properties:
         scope:
           enum:
@@ -1851,6 +1880,7 @@ components:
         - scope
       type: object
     handler.imManifestRequest:
+      additionalProperties: false
       properties:
         description:
           maxLength: 300
@@ -1866,6 +1896,7 @@ components:
           type: string
       type: object
     handler.imPolicyInput:
+      additionalProperties: false
       properties:
         hours:
           type: integer
@@ -1888,6 +1919,7 @@ components:
         - hours
       type: object
     handler.imScheduleInput:
+      additionalProperties: false
       properties:
         account_id:
           type: string
@@ -2071,6 +2103,13 @@ components:
           description: |-
             Status is the single derived lifecycle state: disabled, connecting,
             authorizing, needs_auth, disconnected, or connected.
+          enum:
+            - disabled
+            - connecting
+            - authorizing
+            - needs_auth
+            - disconnected
+            - connected
           type: string
         updated_at:
           type: string
@@ -2128,6 +2167,10 @@ components:
         write_tool:
           description: WriteTool marks a known write that cannot be trusted as read-only.
           type: boolean
+      required:
+        - name
+        - original_name
+        - description
       type: object
     handler.memoryDeleteReq:
       additionalProperties: false
@@ -2276,6 +2319,8 @@ components:
         strict:
           description: Strict enables provider-side validation of the tool arguments against parameters.
           type: boolean
+      required:
+        - name
       type: object
     handler.providerReq:
       additionalProperties: false
@@ -2489,6 +2534,12 @@ components:
           type: string
         status:
           description: Status is idle, running, requires_action, awaiting_requester or failed.
+          enum:
+            - idle
+            - running
+            - requires_action
+            - awaiting_requester
+            - failed
           type: string
         updated_at:
           type: string
@@ -2503,6 +2554,8 @@ components:
         - pinned
         - revision
         - set_revision
+        - created_at
+        - updated_at
         - status
         - pending_count
         - pending
@@ -2568,6 +2621,12 @@ components:
           type: string
         status:
           description: Status is idle, running, requires_action, awaiting_requester or failed.
+          enum:
+            - idle
+            - running
+            - requires_action
+            - awaiting_requester
+            - failed
           type: string
         updated_at:
           type: string
@@ -2582,6 +2641,8 @@ components:
         - pinned
         - revision
         - set_revision
+        - created_at
+        - updated_at
         - status
         - pending_count
       type: object
@@ -3038,6 +3099,8 @@ components:
             type: string
           type: array
           uniqueItems: false
+      required:
+        - type
       type: object
     session.DiagnosticType:
       enum:
@@ -3445,6 +3508,15 @@ components:
           type: integer
         session_output_tokens:
           type: integer
+      required:
+        - input_tokens
+        - output_tokens
+        - cached_tokens
+        - cache_write_tokens
+        - session_input_tokens
+        - session_output_tokens
+        - compaction_enabled
+        - compaction_tokens
       type: object
     store.EntryAttachment:
       properties:
@@ -3452,6 +3524,9 @@ components:
           type: string
         url:
           type: string
+      required:
+        - id
+        - url
       type: object
     store.EntryView:
       properties:
@@ -4042,6 +4117,11 @@ components:
           type: string
         target:
           type: string
+      required:
+        - id
+        - resource
+        - action
+        - scope
       type: object
     store.MemoryAlternative:
       properties:
@@ -4081,6 +4161,11 @@ components:
           type: integer
         scope:
           type: string
+      required:
+        - scope
+        - chars
+        - omitted
+        - indexed
       type: object
     store.MemoryPreview:
       properties:
@@ -4103,6 +4188,8 @@ components:
           uniqueItems: false
         version:
           type: string
+      required:
+        - path
       type: object
     store.MessagePage:
       properties:
@@ -4435,6 +4522,7 @@ components:
         - id
         - name
         - revision
+        - description
       type: object
     store.SkillReview:
       additionalProperties: false
@@ -4506,6 +4594,8 @@ components:
           type: string
         updated_at:
           type: string
+      required:
+        - task_id
       type: object
     store.TaskWithSession:
       properties:
@@ -4574,6 +4664,10 @@ components:
             Unavailable marks a bucket the build could not size (an MCP server that
             did not answer): unknown, never zero.
           type: boolean
+      required:
+        - source
+        - count
+        - chars
       type: object
     store.TraceEvent:
       properties:

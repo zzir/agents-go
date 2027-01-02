@@ -238,7 +238,7 @@ export function ProviderPanel() {
   const scopeFilter = useScopeFilter();
   const rows = filterRows(providers, { mine: !!scopeFilter?.mine, meId: me?.id, query }, p => `${p.name} ${p.base_url || ''} ${p.type || ''}`);
   const transfer = useTransfer({ kindLabel: 'Providers', setOwner: api.providers.setOwner, onDone: reload });
-  const { data: providerTypes, error: typesError, reload: retryTypes } = useApi<ProviderTypeInfo[]>(() => api.providerTypes.list() as Promise<ProviderTypeInfo[]>, [], 'provider-types');
+  const { data: providerTypes, error: typesError, reload: retryTypes } = useApi<ProviderTypeInfo[]>(() => api.providerTypes.list(), [], 'provider-types');
   // Sign-in is a two-step manual-paste flow (decisions §5.41): handleLogin
   // opens the authorize popup and reveals the paste field; handleComplete
   // redeems the pasted URL.

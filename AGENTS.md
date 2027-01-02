@@ -27,7 +27,7 @@ The SDK shares concepts with OpenAI Agents for Python and evolves independently.
 
 ## Build and test
 
-Use Go 1.27 and Node.js 22 to match [CI](.github/workflows/ci.yml). Run the
+Use Go 1.27 and Node.js 22.18 or later on the 22.x line to match [CI](.github/workflows/ci.yml). Run the
 commands below from the repository root. There are exactly [two Go
 modules](docs/explanation/architecture.md#module-boundaries).
 
@@ -143,7 +143,11 @@ when a change spans handlers, panels or users.
   order. Commit both `internal/docs/swagger.yaml` and
   `internal/web/frontend/src/generated/api/` when changed. Store field
   comments and handler `@Description` lines are public API text. Keep internal
-  decision references out of them.
+  decision references out of them. For shape or media rules Swag cannot
+  express, edit `internal/cmd/openapi`. Keep operation IDs stable. Review
+  `internal/handler/testdata/operations.txt` and the precondition and client
+  classifications in `internal/handler/routes_spec_test.go`. Keep generated
+  SDK calls inside the browser API adapter.
 - **WebSocket.** Update `internal/protocol/messages.go` and
   `internal/web/frontend/src/lib/protocol.ts` together by hand. Cover both
   sides with tests and update [protocol semantics](docs/reference/protocol.md).

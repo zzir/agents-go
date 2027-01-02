@@ -34,7 +34,7 @@ const NEW_SESSION_TEXT = 'New session';
 // overlay fitting neither above nor below lands clamped at the screen's far left.
 export function SessionPicker({ value, onChange, anchorRef, placeholder = 'Select a session…' }:
   { value: string; onChange: (id: string) => void; placeholder?: string; anchorRef?: RefObject<HTMLButtonElement | null> }) {
-  const { data: sessions } = useApi<SessionRef[]>(() => api.sessions.list() as Promise<SessionRef[]>);
+  const { data: sessions } = useApi<SessionRef[]>(() => api.sessions.list());
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
 
@@ -83,7 +83,7 @@ export function SessionPicker({ value, onChange, anchorRef, placeholder = 'Selec
 export function UnboundHint({ sessionId, what }: { sessionId: string; what: string }) {
   const isNew = sessionId === NEW_SESSION;
   const { data } = useApi<SessionRef | null>(
-    () => (sessionId && !isNew ? api.sessions.get(sessionId) as Promise<SessionRef> : Promise.resolve(null)),
+    () => (sessionId && !isNew ? api.sessions.get(sessionId) : Promise.resolve(null)),
     [sessionId],
   );
   if (!sessionId || (!isNew && (!data || data.workspace_id))) return null;

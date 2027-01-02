@@ -1,19 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { SessionStatus } from '@/lib/protocol';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { attentionMessage, countWaiting, notifyAttention, waitingTitle } from '@/lib/attention';
-import type { SessionStatus } from '@/lib/protocol';
-
-interface Row {
-  id: string;
-  name: string;
-  status?: SessionStatus;
-}
 
 // The rail and the page title share the attention list, independent of the
 // sidebar's current search, scope or page (invariant 86).
 export function useSessionAttention(announced: Record<string, SessionStatus>) {
-  const { data: rows, loading, reload } = useApi(() => api.sessions.list({ attention: true }) as Promise<Row[]>, [], 'sessions:attention');
+  const { data: rows, loading, reload } = useApi(() => api.sessions.list({ attention: true }), [], 'sessions:attention');
 
   const waiting = useMemo(() => countWaiting(rows, announced), [rows, announced]);
   useEffect(() => { document.title = waitingTitle(waiting); }, [waiting]);

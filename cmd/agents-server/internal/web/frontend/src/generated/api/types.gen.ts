@@ -435,12 +435,12 @@ export type GuardrailsDef = {
     config?: {
         [key: string]: unknown;
     };
-    description?: string;
+    description: string;
     id?: string;
-    mode?: string;
-    name?: string;
+    mode: string;
+    name: string;
     revision?: string;
-    stages?: Array<string>;
+    stages: Array<string>;
 };
 
 export type HandlerAgentInput = {
@@ -934,7 +934,7 @@ export type HandlerUserLabel = {
 
 export type HandlerUserPatchRequest = {
     disabled?: boolean;
-    role?: string;
+    role?: 'member' | 'admin';
 };
 
 export type HandlerWorkflowInput = {
@@ -1049,21 +1049,21 @@ export type HandlerApproveReq = {
 };
 
 export type HandlerAttachmentConfigResp = {
-    downscale_px?: number;
+    downscale_px: number;
     /**
      * Enabled reports whether attachment storage is configured; off hides the
      * upload affordances entirely.
      */
-    enabled?: boolean;
-    max_bytes?: number;
-    max_count?: number;
+    enabled: boolean;
+    max_bytes: number;
+    max_count: number;
 };
 
 export type HandlerAttachmentResp = {
-    id?: string;
-    mime?: string;
-    size?: number;
-    url?: string;
+    id: string;
+    mime: string;
+    size: number;
+    url: string;
 };
 
 export type HandlerBranchReq = {
@@ -1288,7 +1288,7 @@ export type HandlerMcpServerListItem = {
      * Status is the single derived lifecycle state: disabled, connecting,
      * authorizing, needs_auth, disconnected, or connected.
      */
-    status: string;
+    status: 'disabled' | 'connecting' | 'authorizing' | 'needs_auth' | 'disconnected' | 'connected';
     updated_at?: string;
 };
 
@@ -1308,7 +1308,7 @@ export type HandlerMcpToolInfo = {
      * BlockedInIM identifies tools unavailable through IM. All hosted Slack tools are private.
      */
     blocked_in_im?: boolean;
-    description?: string;
+    description: string;
     /**
      * Enabled reflects the server's tool selection, independent of IM policy.
      */
@@ -1317,12 +1317,12 @@ export type HandlerMcpToolInfo = {
      * Name is the tool as an agent sees it: the server's prefix and the tool's
      * own name.
      */
-    name?: string;
+    name: string;
     /**
      * OriginalName is the tool's own name on the server, the form
      * read_only_tools lists.
      */
-    original_name?: string;
+    original_name: string;
     /**
      * ReadOnlyHint is the server's own claim that the tool only observes; a
      * hint, never trusted on its own.
@@ -1436,7 +1436,7 @@ export type HandlerPlaygroundSchema = {
 
 export type HandlerPlaygroundTool = {
     description?: string;
-    name?: string;
+    name: string;
     parameters?: {
         [key: string]: unknown;
     };
@@ -1574,7 +1574,7 @@ export type HandlerSessionCreateReq = {
 
 export type HandlerSessionDetail = {
     agent_config_id?: string;
-    created_at?: string;
+    created_at: string;
     cursor?: string;
     derived_from?: string;
     /**
@@ -1619,8 +1619,8 @@ export type HandlerSessionDetail = {
     /**
      * Status is idle, running, requires_action, awaiting_requester or failed.
      */
-    status: string;
-    updated_at?: string;
+    status: 'idle' | 'running' | 'requires_action' | 'awaiting_requester' | 'failed';
+    updated_at: string;
     /**
      * WorkspaceID is the workspace the session is bound to, set once by the first
      * workspace-carrying run and never rewritten.
@@ -1635,7 +1635,7 @@ export type HandlerSessionPatchReq = {
 
 export type HandlerSessionView = {
     agent_config_id?: string;
-    created_at?: string;
+    created_at: string;
     cursor?: string;
     derived_from?: string;
     /**
@@ -1676,8 +1676,8 @@ export type HandlerSessionView = {
     /**
      * Status is idle, running, requires_action, awaiting_requester or failed.
      */
-    status: string;
-    updated_at?: string;
+    status: 'idle' | 'running' | 'requires_action' | 'awaiting_requester' | 'failed';
+    updated_at: string;
     /**
      * WorkspaceID is the workspace the session is bound to, set once by the first
      * workspace-carrying run and never rewritten.
@@ -1923,7 +1923,7 @@ export type ProvidersTypeInfo = {
      */
     auth_modes?: Array<string>;
     decision_api?: string;
-    type?: string;
+    type: string;
     unsupported?: Array<string>;
 };
 
@@ -2155,23 +2155,23 @@ export type StoreCompactionInfo = {
 };
 
 export type StoreContextReport = {
-    cache_write_tokens?: number;
+    cache_write_tokens: number;
     /**
      * CachedTokens and CacheWriteTokens split that call's input by cache
      * disposition, when the provider reports it.
      */
-    cached_tokens?: number;
+    cached_tokens: number;
     /**
      * CompactionEnabled reports whether the pass runs; Threshold is what it
      * fires at, Tokens what it compares.
      */
-    compaction_enabled?: boolean;
+    compaction_enabled: boolean;
     /**
      * CompactionMode is the agent's: summary, reset or hybrid.
      */
     compaction_mode?: string;
     compaction_threshold?: number;
-    compaction_tokens?: number;
+    compaction_tokens: number;
     /**
      * ContextWindow is the agent's declared window in tokens; 0 shows occupancy
      * without a denominator.
@@ -2191,9 +2191,9 @@ export type StoreContextReport = {
      * InputTokens is what the last model call on the branch sent, OutputTokens
      * that call's completion.
      */
-    input_tokens?: number;
+    input_tokens: number;
     model?: string;
-    output_tokens?: number;
+    output_tokens: number;
     /**
      * Prompt is what the last build put in front of the conversation; absent
      * until a run has built once.
@@ -2203,13 +2203,13 @@ export type StoreContextReport = {
      * SessionInputTokens and SessionOutputTokens total every model call on the
      * branch: spend, not window.
      */
-    session_input_tokens?: number;
-    session_output_tokens?: number;
+    session_input_tokens: number;
+    session_output_tokens: number;
 };
 
 export type StoreEntryAttachment = {
-    id?: string;
-    url?: string;
+    id: string;
+    url: string;
 };
 
 export type StoreEntryView = {
@@ -2565,7 +2565,7 @@ export type StoreImSuspension = {
 };
 
 export type StoreManagementPreview = {
-    action?: string;
+    action: string;
     after?: {
         [key: string]: unknown;
     };
@@ -2574,9 +2574,9 @@ export type StoreManagementPreview = {
     };
     credential?: string;
     effects?: Array<string>;
-    id?: string;
-    resource?: string;
-    scope?: string;
+    id: string;
+    resource: string;
+    scope: string;
     target?: string;
 };
 
@@ -2608,10 +2608,10 @@ export type StoreMemoryGroup = {
 };
 
 export type StoreMemoryLayer = {
-    chars?: number;
-    indexed?: boolean;
-    omitted?: number;
-    scope?: string;
+    chars: number;
+    indexed: boolean;
+    omitted: number;
+    scope: string;
 };
 
 export type StoreMemoryPreview = {
@@ -2620,7 +2620,7 @@ export type StoreMemoryPreview = {
     before?: string;
     destination?: string;
     error?: string;
-    path?: string;
+    path: string;
     paths?: Array<string>;
     version?: string;
 };
@@ -2834,7 +2834,7 @@ export type StoreSkill = {
      */
     content?: string;
     created_at?: string;
-    description?: string;
+    description: string;
     /**
      * Detached marks an imported skill edited here; a re-import skips it.
      */
@@ -2913,7 +2913,7 @@ export type StoreTask = {
     state?: unknown;
     status?: string;
     summary?: string;
-    task_id?: string;
+    task_id: string;
     tool_call_id?: string;
     updated_at?: string;
 };
@@ -2963,9 +2963,9 @@ export type StoreTaskWithSession = {
 };
 
 export type StoreToolBucket = {
-    chars?: number;
-    count?: number;
-    source?: string;
+    chars: number;
+    count: number;
+    source: string;
     /**
      * Unavailable marks a bucket the build could not size (an MCP server that
      * did not answer): unknown, never zero.

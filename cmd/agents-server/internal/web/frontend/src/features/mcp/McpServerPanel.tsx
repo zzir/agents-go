@@ -175,7 +175,7 @@ function useServerTools(server?: McpServer) {
     setTools(undefined);
     if (!id) return;
     let stale = false;
-    (api.mcpServers.tools(id) as Promise<McpTool[]>).then(t => { if (!stale) setTools(t); }).catch(() => { if (!stale) setTools(null); });
+    (api.mcpServers.tools(id)).then(t => { if (!stale) setTools(t); }).catch(() => { if (!stale) setTools(null); });
     return () => { stale = true; };
   }, [id, server?.revision]);
   return tools;

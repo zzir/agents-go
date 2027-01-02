@@ -1296,7 +1296,18 @@ Unauthenticated `GET /health` returns `status: "ok"` and `version`.
 ### OpenAPI
 
 Unauthenticated `GET /api/v1/openapi.yaml` serves OpenAPI 3.1 YAML.
-Import it into an API viewer.
+The server embeds the generated `internal/docs/swagger.yaml`. The workbench
+build uses this same document for its generated Fetch client. Operation IDs
+are stable. Use the declared request schemas and required headers. In
+particular, keep the difference between omitted, null and empty fields.
+Clients should keep revisions as opaque strings. See the
+[review rules](#reviewed-configuration-writes) for conflict recovery.
+
+With the exception of immutable resources and credential commands, edits
+are conditional. Multi-item edits carry the reviewed members in the body.
+Interactive approvals use their own pause identity. A cancelled request or
+a lost response does not prove rollback. Reconcile saved state and any
+execution or delivery receipt before submitting another action.
 
 ---
 

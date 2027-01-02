@@ -125,7 +125,7 @@ export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
   // The agent's CURRENT tool surface, offered by the picker beyond the traced
   // set for what-if replays; a failed fetch offers nothing, not the previous agent's.
   const { data: agentToolList, error: agentToolsError } = useApi<PayloadRecord[]>(
-    () => agentId ? (api.agents.tools(agentId) as Promise<PayloadRecord[]>) : Promise.resolve([]),
+    () => agentId ? (api.agents.tools(agentId)) : Promise.resolve([]),
     [agentId],
   );
   const agentTools = useMemo(

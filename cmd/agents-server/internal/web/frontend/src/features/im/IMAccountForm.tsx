@@ -1,4 +1,4 @@
-import type { HandlerImAccount, HandlerImManifestRequest, HandlerMcpToolInfo, StoreAgentConfig } from '@/lib/api/types';
+import type { HandlerImAccount, HandlerImManifestRequest, StoreAgentConfig } from '@/lib/api/types';
 import { useId, useState } from 'react';
 import { Button, Checkbox, CounterLabel, Dialog, type DialogButtonProps, Flash, FormControl, Heading, Label, Select, Stack, Textarea, TextInput } from '@primer/react';
 import { CheckIcon, CopyIcon, FileCodeIcon } from '@primer/octicons-react';
@@ -89,7 +89,7 @@ function FileScope({ name, installed, granted, enabled }: {
 }
 
 function ServerTools({ id }: { id: string }) {
-  const { data, error, reload } = useApi(() => api.mcpServers.tools(id) as Promise<HandlerMcpToolInfo[]>, [id]);
+  const { data, error, reload } = useApi(() => api.mcpServers.tools(id), [id]);
   if (error) return <LoadError what="MCP tools" error={error} onRetry={reload} />;
   if (!data) return <Loading kind="inline" />;
   const available = data.filter(tool => tool.enabled !== false && !tool.blocked_in_im);

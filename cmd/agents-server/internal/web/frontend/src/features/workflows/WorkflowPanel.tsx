@@ -49,7 +49,7 @@ export function RunDialog({ workflow, sessionId, onClose }: { workflow: Pick<Wor
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const { data: targetSession } = useApi<{ workspace_id?: string } | null>(
-    () => (target && target !== NEW_SESSION ? api.sessions.get(target) as Promise<{ workspace_id?: string }> : Promise.resolve(null)), [target]);
+    () => (target && target !== NEW_SESSION ? api.sessions.get(target) : Promise.resolve(null)), [target]);
   const { data: sandboxDefs } = useSandboxes();
   const { data: workspaces } = useWorkspaces();
   const [workspaceId, setWorkspaceId] = useState('');

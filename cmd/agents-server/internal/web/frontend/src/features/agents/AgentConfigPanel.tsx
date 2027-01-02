@@ -324,7 +324,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
   // The saved agent's tool surface, for the list's suggestions; a new agent
   // has none yet, and the field takes any name.
   const { data: agentTools } = useApi<AgentToolInfo[]>(
-    () => initial?.id && !readOnly && !decision ? (api.agents.tools(initial.id) as Promise<AgentToolInfo[]>).catch(() => [] as AgentToolInfo[]) : Promise.resolve([] as AgentToolInfo[]),
+    () => initial?.id && !readOnly && !decision ? (api.agents.tools(initial.id)).catch(() => [] as AgentToolInfo[]) : Promise.resolve([] as AgentToolInfo[]),
     [initial?.id, readOnly, decision], initial?.id && !readOnly && !decision ? 'agent-tools:' + initial.id : undefined);
   // Every picker offers only what this agent may reference (decisions §5.29); a
   // create (blank or fork seed) lands private and the caller's, an edit keeps
@@ -969,8 +969,8 @@ export function AgentConfigPanel() {
     }
   }, [requestedProvider, adding, editing, startAdd]);
   const { data: mcpServers } = useApi(api.mcpServers.list, [], 'mcp-servers');
-  const { data: skills } = useApi<Skill[]>(() => api.skills.list() as Promise<Skill[]>, [], 'skills');
-  const { data: providerTypes, error: typesError, reload: retryTypes } = useApi<ProviderTypeInfo[]>(() => api.providerTypes.list() as Promise<ProviderTypeInfo[]>, [], 'provider-types');
+  const { data: skills } = useApi<Skill[]>(() => api.skills.list(), [], 'skills');
+  const { data: providerTypes, error: typesError, reload: retryTypes } = useApi<ProviderTypeInfo[]>(() => api.providerTypes.list(), [], 'provider-types');
   const { data: providers, error: providerError, reload: retryProviders } = useApi(api.providers.list, [], 'providers');
   const runnable = (a: Agent) => canRunAgent(me?.id, a);
   const firstAgent = !requestedProvider && !adding && !editing && !agents.some(runnable);

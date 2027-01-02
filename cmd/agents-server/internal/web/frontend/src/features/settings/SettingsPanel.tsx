@@ -14,7 +14,6 @@ import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { UnsavedForm } from '@/components/UnsavedForm';
 import { useReadOnly } from '@/lib/access';
 import { api } from '@/lib/api';
-import type { AttachmentConfig } from '@/lib/attachments';
 import { SECRET_MASK } from '@/lib/binding';
 import { useApi } from '@/lib/hooks';
 import { isIMTab, readHash } from '@/lib/route';
@@ -134,8 +133,8 @@ export function SettingsPanel() {
   });
   const readOnly = useReadOnly();
   const confirm = useConfirm();
-  const { data: defs, error: defsError, reload: retryDefs } = useApi<SettingDef[]>(() => api.settings.defs() as Promise<SettingDef[]>, [], 'settings:defs');
-  const { data: settings, reload, error: settingsError } = useApi<Setting[]>(() => api.settings.list() as Promise<Setting[]>, [], 'settings');
+  const { data: defs, error: defsError, reload: retryDefs } = useApi<SettingDef[]>(() => api.settings.defs(), [], 'settings:defs');
+  const { data: settings, reload, error: settingsError } = useApi<Setting[]>(() => api.settings.list(), [], 'settings');
   const [saving, setSaving] = useState<Record<string, boolean>>({});
 
   const getValue = useCallback((key: string): string => {
@@ -423,7 +422,7 @@ interface StorageProps {
 // itself, including after a save, instead of inferring it from the fields.
 function StorageGroup({ defs, onSaved, disabled }: StorageProps) {
   const readOnly = useReadOnly();
-  const { data, error, reload } = useApi(() => api.attachments.config() as Promise<AttachmentConfig>);
+  const { data, error, reload } = useApi(() => api.attachments.config());
   const storage = useApi(() => readOnly ? Promise.resolve(null) : api.attachments.storage(), [readOnly]);
   const snapshot = storage.data;
   const status = error ? 'Status unavailable' : !data ? 'Checking…' :

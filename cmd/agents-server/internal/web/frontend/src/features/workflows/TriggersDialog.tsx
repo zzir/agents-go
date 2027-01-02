@@ -281,7 +281,7 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
   onSaved: (t: Trigger, created: boolean) => void;
   onCancel: () => void;
 }) {
-  const { data: workflows } = useApi<Named[]>(() => fixedWorkflow ? Promise.resolve([fixedWorkflow]) : api.workflows.list() as Promise<Named[]>);
+  const { data: workflows } = useApi<Named[]>(() => fixedWorkflow ? Promise.resolve([fixedWorkflow]) : api.workflows.list());
   const { data: agents } = useRunnableAgents<Named>();
   const [busy, setBusy] = useState(false);
   const [original] = useState<TriggerFields>(() => initial ? {
@@ -390,7 +390,7 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
 export function TriggersDialog({ workflowId, workflowName, sessionId, onClose }:
   { workflowId: string; workflowName: string; sessionId: string | null; onClose: () => void }) {
   const { data: triggers, loading, error, reload } = useApi<Trigger[]>(() => api.triggers.listFor(workflowId), [workflowId]);
-  const { data: sessions } = useApi<Named[]>(() => api.sessions.list() as Promise<Named[]>, [], 'sessions');
+  const { data: sessions } = useApi<Named[]>(() => api.sessions.list(), [], 'sessions');
   const { data: server } = useServerInfo();
   const sessionName = (id: string) => nameOf(sessions, id);
   // This list is scoped to one workflow. Refresh the kept-alive global

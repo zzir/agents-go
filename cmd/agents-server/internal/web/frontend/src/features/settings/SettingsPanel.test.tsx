@@ -59,7 +59,7 @@ beforeEach(() => {
   vi.spyOn(api.settings, 'defs').mockResolvedValue(defs);
   vi.spyOn(api.settings, 'list').mockResolvedValue([]);
   vi.spyOn(api, 'server').mockResolvedValue({ version: 'v1', credentials_sealed: false, timezone: 'UTC' });
-  vi.spyOn(api.attachments, 'config').mockResolvedValue({ enabled: true });
+  vi.spyOn(api.attachments, 'config').mockResolvedValue({ downscale_px: 128, max_bytes: 1024, max_count: 2, enabled: true });
   vi.spyOn(api.attachments, 'storage').mockResolvedValue({ revision: 's.1', endpoint: '', region: 'auto', bucket: '', public_base_url: '', access_key_id: '', secret_access_key: '', path_style: false });
   host = document.createElement('div');
   document.body.append(host);
@@ -303,7 +303,7 @@ describe('Server settings', () => {
     ]);
     vi.mocked(api.attachments.storage).mockResolvedValue({ revision: 's.1', endpoint: '', region: 'auto', bucket: 'images', public_base_url: '', access_key_id: '', secret_access_key: '********', path_style: false });
     const test = vi.spyOn(api.attachments, 'storageTest').mockResolvedValue(undefined);
-    const save = vi.spyOn(api.attachments, 'storageSave').mockResolvedValue({});
+    const save = vi.spyOn(api.attachments, 'storageSave').mockResolvedValue({ downscale_px: 128, max_bytes: 1024, max_count: 2, enabled: true });
     await mount(false);
     const storage = sections()[4];
     await click(storage.querySelector('summary')!);
@@ -325,7 +325,7 @@ describe('Server settings', () => {
     expect(save).not.toHaveBeenCalled();
     await click(button('Save'));
     expect(save).toHaveBeenCalledWith({ ...payload, action: 'replace' }, { revision: 's.1' });
-    vi.mocked(api.attachments.config).mockResolvedValue({ enabled: false });
+    vi.mocked(api.attachments.config).mockResolvedValue({ enabled: false, max_bytes: 0, max_count: 0, downscale_px: 0 });
     vi.mocked(api.settings.list).mockResolvedValue([]);
     await click(button('Clear'));
     expect(save).toHaveBeenLastCalledWith({ action: 'clear' }, { revision: 's.1' });

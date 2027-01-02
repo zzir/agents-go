@@ -98,19 +98,27 @@ func finish(doc object) {
 		"handler.sandboxStateResp": "state", "handler.sandboxStopResp": "stopped", "handler.workspaceHostResp": "sandbox_id domain",
 		"handler.sandboxTestResp": "ok", "handler.providerTestResp": "ok", "settings.Def": "key kind label group",
 		"store.Session":         "id name pinned revision set_revision",
-		"handler.sessionView":   "id name pinned revision set_revision status pending_count",
-		"handler.sessionDetail": "id name pinned revision set_revision status pending_count pending",
+		"handler.sessionView":   "id name pinned revision set_revision created_at updated_at status pending_count",
+		"handler.sessionDetail": "id name pinned revision set_revision created_at updated_at status pending_count pending",
 		"handler.injectReq":     "input queue", "handler.injectResp": "run_id queue",
 		"handler.approveAllResp": "approved run_id", "handler.branchResult": "leaf previous_leaf", "handler.TaskPage": "items total",
 		"store.AgentConfig":  "id name model skills revision set_revision",
 		"handler.AgentInput": "name model skills", "handler.agentCreate": "name model skills",
-		"store.Skill": "id name revision", "handler.skillReq": "content", "handler.skillUpdate": "content",
+		"store.Skill": "id name revision description", "handler.skillReq": "content", "handler.skillUpdate": "content",
 		"store.SkillReview": "id revision", "handler.skillImportReq": "expected url", "handler.repoScopeReq": "repo scope expected", "handler.skillOwnerReq": "user_id expected",
 		"handler.GuardrailInput": "name stages mode", "store.Guardrail": "id name stages mode revision",
 		"handler.memoryReq": "scope_kind key content", "handler.memoryReview": "key revision", "handler.memoryDeleteReq": "scope_kind key expected",
 		"handler.MemoryFile": "id scope_kind key content revision", "handler.SessionMemoryInfo": "id key bytes written_by updated_at revision",
 		"handler.MemoryPage": "files can_write can_delete", "handler.MemoryScope": "scope_kind scope_id name can_write can_delete",
 		"bridge.SkillCommand": "id command name description", "handler.skillDraft": "content",
+		"store.ToolBucket": "source count chars", "store.MemoryLayer": "scope chars omitted indexed",
+		"store.MemoryPreview": "path",
+		"handler.mcpToolInfo": "name original_name description", "handler.playgroundTool": "name",
+		"providers.TypeInfo": "type", "guardrails.Def": "name description stages mode",
+		"handler.attachmentResp":       "id url mime size",
+		"handler.attachmentConfigResp": "enabled downscale_px max_bytes max_count",
+		"store.ContextReport":          "input_tokens output_tokens cached_tokens cache_write_tokens session_input_tokens session_output_tokens compaction_enabled compaction_tokens",
+		"store.Task":                   "task_id", "store.EntryAttachment": "id url", "store.ManagementPreview": "id resource action scope",
 		"handler.SessionApproval": "run_id session_id created_at",
 	} {
 		required := strings.Fields(names)
@@ -119,9 +127,15 @@ func finish(doc object) {
 		}
 		at(schemas, name)["required"] = required
 	}
-	for _, name := range strings.Fields("handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowCreate handler.WorkflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants handler.AgentInput handler.agentCreate handler.agentBehavior handler.skillReq handler.skillUpdate store.SkillReview handler.skillImportReq handler.repoScopeReq handler.skillOwnerReq handler.GuardrailInput handler.memoryReq handler.memoryReview handler.memoryDeleteReq handler.createSettingReq handler.setSettingReq handler.storageWrite handler.storageReq handler.providerReq handler.ProviderInput handler.McpServerInput handler.mcpServerReq handler.sandboxReq handler.workspaceReq handler.sessionPatchReq handler.ApproveAllRequest handler.injectReq handler.branchReq") {
+	for _, name := range strings.Fields("handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowCreate handler.WorkflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants handler.AgentInput handler.agentCreate handler.agentBehavior handler.skillReq handler.skillUpdate store.SkillReview handler.skillImportReq handler.repoScopeReq handler.skillOwnerReq handler.GuardrailInput handler.memoryReq handler.memoryReview handler.memoryDeleteReq handler.createSettingReq handler.setSettingReq handler.storageWrite handler.storageReq handler.providerReq handler.ProviderInput handler.McpServerInput handler.mcpServerReq handler.sandboxReq handler.workspaceReq handler.sessionPatchReq handler.ApproveAllRequest handler.injectReq handler.branchReq handler.UserPatchRequest handler.IMDefinitionInput handler.imDefinitionScopeChange handler.imConnectionInput handler.IMDefinitionRevision handler.NewIMConnection handler.IMResolution handler.imPolicyInput handler.IMIntervention handler.IMScheduleFire handler.imScheduleInput handler.imManifestRequest handler.IMMemoryDecision") {
 		at(schemas, name)["additionalProperties"] = false
 	}
+	for _, name := range []string{"handler.sessionView", "handler.sessionDetail"} {
+		at(fields(name), "status")["enum"] = strings.Fields("idle running requires_action awaiting_requester failed")
+	}
+	at(fields("handler.mcpServerListItem"), "status")["enum"] = strings.Fields("disabled connecting authorizing needs_auth disconnected connected")
+	at(fields("handler.UserPatchRequest"), "role")["enum"] = strings.Fields("member admin")
+	at(schemas, "handler.UserPatchRequest")["minProperties"] = 1
 	at(schemas, "handler.sessionPatchReq")["minProperties"] = 1
 	for _, name := range []string{"handler.injectReq", "handler.injectResp"} {
 		at(fields(name), "queue")["enum"] = strings.Fields("steer next_turn follow_up")

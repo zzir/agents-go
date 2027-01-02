@@ -326,8 +326,8 @@ export function useApi<T>(fetcher: (() => Promise<T>) | null, deps: DependencyLi
 
 type CrudId = string | number;
 
-interface CrudResource<F> {
-  list: () => Promise<unknown>;
+interface CrudResource<T, F> {
+  list: () => Promise<T[]>;
   create: (data: F) => Promise<unknown>;
   update: (id: CrudId, data: F, review?: { id: CrudId; revision?: string; set_revision?: string }) => Promise<unknown>;
   delete: (id: CrudId, review?: { id: CrudId; revision?: string; set_revision?: string }) => Promise<unknown>;
@@ -354,11 +354,11 @@ interface UseCrudResult<T, F> {
  * CRUD `api.*` resource: reloads after a write and routes every mutation failure
  * through `toast.error`. `key` is the list's cache key (useApi): a write reloads every holder. */
 export function useCrud<T extends { id: CrudId }, F = Partial<T>>(
-  resource: CrudResource<F>,
+  resource: CrudResource<T, F>,
   key?: string,
 ): UseCrudResult<T, F> {
   const confirmDialog = useConfirm();
-  const { data, loading, error, reload } = useApi<T[]>(() => resource.list() as Promise<T[]>, [], key);
+  const { data, loading, error, reload } = useApi<T[]>(() => resource.list(), [], key);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<T | null>(null);
   const [saving, setSaving] = useState(false);

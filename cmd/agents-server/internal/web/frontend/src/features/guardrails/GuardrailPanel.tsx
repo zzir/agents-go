@@ -196,7 +196,11 @@ function stageNames(g: Guardrail) {
 export function GuardrailPanel() {
   const readOnly = useReadOnly();
   const { items: guardrails, loading, error, reload, adding, editing, startAdd, startEdit, cancel, save, saving, remove } =
-    useCrud<Guardrail, GuardrailFormData>(api.guardrails, 'guardrails');
+    useCrud<Guardrail, GuardrailFormData>({
+      ...api.guardrails,
+      // Built-ins have no server ID. The table uses their names for row keys.
+      list: async () => (await api.guardrails.list()).map(row => ({ ...row, id: row.id ?? '' })),
+    }, 'guardrails');
 
   const [query, setQuery] = useState('');
   const rows = searchRows(guardrails, query, g =>

@@ -28,3 +28,14 @@ it('encodes a nested memory key once without creating a query or fragment', asyn
   expect(decodeURIComponent(url.pathname)).toBe('/api/v1/sessions/s/memory/' + key);
   expect(url.search + url.hash).toBe('');
 });
+
+it('only interprets workflow state on workflow tasks', async () => {
+  const graph = { step_id: 'start', steps: [{ id: 'start' }] };
+  vi.stubGlobal('fetch', async () => Response.json([
+    { task_id: 'shell', kind: 'command', state: { call_id: 'private' } },
+    { task_id: 'invalid', kind: 'workflow', state: { steps: [null] } },
+    { task_id: 'valid', kind: 'workflow', state: graph },
+  ]));
+  const tasks = await api.sessions.tasks('s');
+  expect(tasks.map(t => t.state)).toEqual([undefined, undefined, graph]);
+});

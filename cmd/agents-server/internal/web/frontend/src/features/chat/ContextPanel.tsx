@@ -487,7 +487,7 @@ export function ContextPanel(props: ContextPanelProps) {
 }
 
 function SessionContext({ sessionId, personalSession, imPlace, imAgentName, running, reloadKey, onClose, onCompact, onSettingsOpen }: ContextPanelProps) {
-  const { data, loading, error, reload } = useApi(() => api.sessions.context(sessionId) as Promise<ContextReport>, [sessionId, running, reloadKey]);
+  const { data, loading, error, reload } = useApi(() => api.sessions.context(sessionId), [sessionId, running, reloadKey]);
   const place = !personalSession && imPlace?.channel_id && imPlace.id && imPlace.account_id
     && typeof imPlace.dm === 'boolean' ? imPlace : undefined;
   const windowSize = data?.context_window || 0;

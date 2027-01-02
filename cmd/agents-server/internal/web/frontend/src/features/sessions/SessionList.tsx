@@ -294,7 +294,7 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
   // end. A longer prefix, not a next page, so a refresh keeps it whole.
   const [limit, setLimit] = useState(SESSION_PAGE);
   const { data: sessions, loading, error, reload, mutateData } = useApi(
-    () => api.sessions.list({ limit, q: q || undefined, origin }) as Promise<Session[]>,
+    () => api.sessions.list({ limit, q: q || undefined, origin }),
     [limit, q, origin], sessionListKey(limit, q, origin, userId));
   const filtering = query !== q;
   const hasMore = !filtering && !!sessions && hasMoreSessions(sessions, limit);

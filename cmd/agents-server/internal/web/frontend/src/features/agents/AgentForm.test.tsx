@@ -85,7 +85,7 @@ function type(input: HTMLInputElement, value: string) {
 
 describe('agent settings groups', () => {
   it('lets a private workbench agent use its owner’s Slack MCP server independently of IM', () => {
-    const slack = { id: 'slack', name: 'My Slack', owner_id: 'me', scope: 'private', status: 'connected',
+    const slack = { id: 'slack', name: 'My Slack', owner_id: 'me', scope: 'private', status: 'connected' as const,
       config: { endpoint: 'https://mcp.slack.com/mcp' } };
     draft.servers = [slack, { ...slack, id: 'foreign', owner_id: 'other', name: 'Other Slack' },
       { owner_id: 'me', name: 'Missing ID' }];
