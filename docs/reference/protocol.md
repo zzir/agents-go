@@ -951,6 +951,10 @@ revision_conflict`. Do not submit again until the user reviews current
 data. Keep a new session if a later request fails or loses its response.
 Check the session and execution lists before another start.
 
+IM commands and connection requests reject revision counters outside the
+server's positive integer range with `400 validation`. This applies to both
+`Expected-Revision` on commands and `definition_revision` in the request body.
+
 Workflow runs and manual trigger fires use the reviewed definition.
 If admission expires before task insertion, the server removes only the
 unattached child session created for that attempt.

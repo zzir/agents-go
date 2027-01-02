@@ -322,7 +322,7 @@ func lockAdminCount(ctx context.Context, tx bun.Tx) error {
 	return err
 }
 
-const firstAccountLock = 0x6167656e7473 // "agents"
+const firstAccountLock int64 = 0x6167656e7473 // "agents"
 
 // AuthTokenStore persists session tokens and PATs, hashed.
 type AuthTokenStore struct{ db *bun.DB }

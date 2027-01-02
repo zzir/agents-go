@@ -1,7 +1,10 @@
 package handler
 
 import (
+	"math"
+
 	"github.com/gin-gonic/gin"
+
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
@@ -91,5 +94,13 @@ func commandVersion(c *gin.Context, id string) (int, error) {
 	if review.Target.ID != id {
 		return 0, store.ErrRevisionConflict
 	}
-	return int(review.Target.Counter), nil
+	return imVersion(review.Target.Counter)
+}
+
+// IM stores versions as int. Truncation could make a stale token match a live row.
+func imVersion(counter int64) (int, error) {
+	if counter < 1 || counter > math.MaxInt {
+		return 0, badRequest("IM revision counter is out of range.")
+	}
+	return int(counter), nil
 }

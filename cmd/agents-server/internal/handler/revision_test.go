@@ -2,8 +2,10 @@ package handler
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,6 +13,31 @@ import (
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
+
+func TestIMRevisionCounterRange(t *testing.T) {
+	id := store.NewID()
+	for _, counter := range []uint64{0, 1, math.MaxInt32, math.MaxInt32 + 1, 1<<32 + 1, math.MaxInt64, math.MaxInt64 + 1} {
+		raw := id + "." + strconv.FormatUint(counter, 10)
+		c := &gin.Context{Request: httptest.NewRequest(http.MethodPost, "/", nil)}
+		c.Request.Header.Set("Expected-Revision", raw)
+		check := func(source string, got int, err error) {
+			t.Helper()
+			if counter == 0 || counter > math.MaxInt {
+				if err == nil || classify(err).code != "validation" || got != 0 {
+					t.Errorf("%s accepted out-of-range %d as %d (%v)", source, counter, got, err)
+				}
+				return
+			}
+			if err != nil || strconv.Itoa(got) != strconv.FormatUint(counter, 10) {
+				t.Errorf("%s changed %d to %d (%v)", source, counter, got, err)
+			}
+		}
+		got, err := commandVersion(c, id)
+		check("command", got, err)
+		got, err = definitionCounter(id, raw)
+		check("definition", got, err)
+	}
+}
 
 func TestReviewHeaders(t *testing.T) {
 	id, set := store.NewID(), store.NewID()

@@ -960,5 +960,5 @@ func definitionCounter(id, raw string) (int, error) {
 	if err != nil || r.ID != id {
 		return 0, badRequest("review the selected definition revision")
 	}
-	return int(r.Counter), nil
+	return imVersion(r.Counter)
 }
