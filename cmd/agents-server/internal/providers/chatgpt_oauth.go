@@ -159,16 +159,14 @@ func (o *ChatGPTOAuth) CompleteLogin(ctx context.Context, providerID, callback s
 	if p.providerID != providerID {
 		return fmt.Errorf("%w: this callback belongs to a different sign-in", ErrChatGPTCallbackInvalid)
 	}
-	if p.revision > 0 {
-		pv, err := o.providers.Get(ctx, providerID)
-		if err != nil {
-			return err
-		}
-		if pv.EditVersion != p.revision {
-			return store.ErrRevisionConflict
-		}
-		ctx = store.WithReview(ctx, store.Review{Target: store.Revision{ID: providerID, Counter: p.revision}})
+	pv, err := o.providers.Get(ctx, providerID)
+	if err != nil {
+		return err
 	}
+	if p.revision <= 0 || pv.EditVersion != p.revision {
+		return store.ErrRevisionConflict
+	}
+	ctx = store.WithReview(ctx, store.Review{Target: store.Revision{ID: providerID, Counter: p.revision}})
 
 	tokens, err := exchangeCode(ctx, code, p.codeVerifier)
 	if err != nil {

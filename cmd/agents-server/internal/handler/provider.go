@@ -340,7 +340,7 @@ type scopeReq struct {
 // bindScope decodes and validates a scope-change body.
 func bindScope(c *gin.Context) (string, error) {
 	var req scopeReq
-	if err := c.ShouldBindJSON(&req); err != nil || (req.Scope != store.ScopeGlobal && req.Scope != store.ScopePrivate) {
+	if err := decodeObject(c, &req, "scope"); err != nil || (req.Scope != store.ScopeGlobal && req.Scope != store.ScopePrivate) {
 		return "", badRequest(`scope must be "global" or "private"`)
 	}
 	return req.Scope, nil

@@ -36,7 +36,7 @@ func (s *WorkspaceStore) Create(ctx context.Context, p *Workspace) error {
 		p.RuntimeGen = 1
 	}
 	err := s.sealedWrite(p, func() error {
-		return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 			sb := new(Sandbox)
 			if err := shareRow(ctx, tx, sb, "id = ?", p.SandboxID); err != nil {
 				if errors.Is(err, ErrNotFound) {
@@ -69,7 +69,7 @@ func (s *WorkspaceStore) Update(ctx context.Context, id string, p *Workspace, ex
 	err := s.sealedWrite(p, func() error {
 		// Both sandbox rows are share-locked for the write's duration: two
 		// workspaces swapping sandboxes take them in opposite orders.
-		return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 			next := new(Sandbox)
 			if err := shareRow(ctx, tx, next, "id = ?", p.SandboxID); err != nil {
 				if errors.Is(err, ErrNotFound) {
@@ -213,7 +213,7 @@ func (s *WorkspaceStore) List(ctx context.Context, ownerID string) ([]Workspace,
 // under the row lock a binding shares, and returns how many sessions blocked
 // it. Reclaiming the storage is the caller's act (decisions §5.33).
 func (s *WorkspaceStore) DeleteIfUnreferenced(ctx context.Context, id string) (refs int, err error) {
-	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err = writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var current Workspace
 		if err := lockRow(ctx, tx, &current, "id=?", id); err != nil {
 			return err

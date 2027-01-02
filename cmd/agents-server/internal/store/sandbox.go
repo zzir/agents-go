@@ -375,14 +375,17 @@ func guardSandbox(ctx context.Context, tx bun.Tx, id string) (revision int64, wo
 func (s *SandboxStore) Update(ctx context.Context, id string, sb *Sandbox, expectedRevision int64) error {
 	sb.ID = id
 	var res sql.Result
-	err := s.sealedWrite(sb, func() (err error) {
-		res, err = s.db.NewUpdate().Model(sb).
-			ExcludeColumn("id", "created_at", "revision").
-			Set("revision = revision + 1").
-			Where("id = ?", id).
-			Where("revision = ?", expectedRevision).
-			Exec(ctx)
-		return err
+	err := s.sealedWrite(sb, func() error {
+		return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+			var err error
+			res, err = tx.NewUpdate().Model(sb).
+				ExcludeColumn("id", "created_at", "revision").
+				Set("revision = revision + 1").
+				Where("id = ?", id).
+				Where("revision = ?", expectedRevision).
+				Exec(ctx)
+			return err
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("updating sandbox %s: %w", id, err)
@@ -399,7 +402,7 @@ func (s *SandboxStore) Update(ctx context.Context, id string, sb *Sandbox, expec
 func (s *SandboxStore) UpdateIdentityIfUnreferenced(ctx context.Context, id string, sb *Sandbox, expectedRevision int64) (workspaces int, err error) {
 	sb.ID = id
 	err = s.sealedWrite(sb, func() error {
-		return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 			revision, n, err := guardSandbox(ctx, tx, id)
 			if err != nil {
 				return err
@@ -430,7 +433,7 @@ func (s *SandboxStore) UpdateIdentityIfUnreferenced(ctx context.Context, id stri
 // workspaces blocked it; a missing sandbox is ErrNotFound. No cascade —
 // decisions §5.33.
 func (s *SandboxStore) DeleteIfUnreferenced(ctx context.Context, id string) (workspaces int, err error) {
-	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err = writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		rev, n, err := guardSandbox(ctx, tx, id)
 		if err == nil {
 			err = checkReview(ctx, id, rev, "")

@@ -3,7 +3,6 @@ package handler
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"unicode/utf8"
@@ -89,6 +88,8 @@ func classify(err error) *apiError {
 		return badRequest("no such user")
 	case errors.Is(err, store.ErrProviderRef), errors.Is(err, store.ErrProviderScope), errors.Is(err, store.ErrSlackMCPPrivate):
 		return badRequest(err.Error())
+	case errors.Is(err, store.ErrWriterRevoked):
+		return forbidden(store.ErrWriterRevoked.Error())
 	case errors.Is(err, store.ErrPrivateContext), errors.Is(err, store.ErrManagementAccess):
 		return forbidden(err.Error())
 	case errors.Is(err, store.ErrReferenced), errors.Is(err, store.ErrSameScope), errors.Is(err, store.ErrOwnershipChanged), errors.Is(err, store.ErrSlackOAuthMove),
@@ -189,7 +190,7 @@ func nameFits(name string) error {
 // bindOptional binds a JSON body that may be absent: none is the zero request,
 // anything else must parse or the answer is 400.
 func bindOptional(c *gin.Context, req any) error {
-	if err := c.ShouldBindJSON(req); err != nil && !errors.Is(err, io.EOF) {
+	if err := readObject(c, req, true); err != nil {
 		return badRequest(err.Error())
 	}
 	return nil

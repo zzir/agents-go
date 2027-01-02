@@ -154,7 +154,7 @@ func (s *IMStore) SetPolicy(ctx context.Context, admin string, p IMSitePolicy) (
 		}
 	}
 	var stopped []string
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := requireIMAdmin(ctx, tx, admin); err != nil {
 			return err
 		}
@@ -265,7 +265,7 @@ func (s *IMStore) Intervene(ctx context.Context, admin, id string, version int, 
 	if action == "release" {
 		return s.removeConnection(ctx, id, admin, version, true)
 	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := requireIMAdmin(ctx, tx, admin); err != nil {
 			return err
 		}

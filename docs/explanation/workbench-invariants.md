@@ -17,7 +17,7 @@ cite it as `invariant 42`. For public contracts see the
 | 2 | List rows include all edit fields unless the form fetches the full row before editing. |
 | 3 | The server computes status and login flags. Panels render the returned values. |
 | 4 | Match handler annotations to responses. Regenerate the spec and the complete client directory. Verify operation identities with `TestRoutesMatchTheOpenAPISpec`. |
-| 160 | A reviewed configuration write checks the original incarnation and counter under the store lock. Advance once on success. A cascade also checks the reviewed set. Never recover a conflict by silently replaying the write. |
+| 160 | A reviewed configuration write checks the original incarnation and counter under the store lock. Lock a database-backed [writer’s account and credential](../reference/protocol.md#authorization) before the target. Advance once on success. A cascade also checks the reviewed set. Never recover a conflict by silently replaying the write. |
 | 15 | Define WebSocket constants in `internal/protocol` and mirror them in `src/lib/protocol.ts`. REST error mapping stays in Go. |
 | 100 | Mount error-returning handlers through `wrap`. `classify` maps shared store and bridge errors. Handlers map only operation-specific errors. |
 

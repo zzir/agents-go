@@ -3,6 +3,8 @@ package protocol
 // UserInfo identifies the authenticated caller: the /auth/me response shape,
 // and what the auth middleware attaches to the request for handlers to read.
 type UserInfo struct {
+	TokenID            string              `json:"-"`
+	AccountVersion     int64               `json:"-"`
 	Credential         string              `json:"-"`
 	Capabilities       map[string][]string `json:"capabilities,omitempty"`
 	ManagementApproval bool                `json:"management_approval,omitempty"`

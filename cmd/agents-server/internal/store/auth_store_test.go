@@ -79,7 +79,7 @@ func TestResolveOAuthLoginAdminRules(t *testing.T) {
 		t.Fatalf("second account = %v role %q, want member", err, member.Role)
 	}
 	promoted, err := s.ResolveOAuthLogin(ctx, googleID("sub-2", "b@example.com"), "B@example.com")
-	if err != nil || promoted.Role != RoleAdmin {
+	if err != nil || promoted.Role != RoleAdmin || promoted.EditVersion != member.EditVersion+1 {
 		t.Fatalf("bootstrap-admin login = %v role %q, want admin", err, promoted.Role)
 	}
 
@@ -191,5 +191,40 @@ func TestPATExpiryAndRevoke(t *testing.T) {
 	}
 	if _, _, err := tokens.Authenticate(ctx, forever); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("after revoke = %v, want ErrNotFound", err)
+	}
+}
+
+func TestRevokedWriterCannotChangeConfiguration(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	users, tokens := NewUserStore(db), NewAuthTokenStore(db)
+	user, err := users.ResolveOAuthLogin(ctx, googleID("admin", "admin@example.org"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, tok, err := tokens.Mint(ctx, user.ID, TokenKindPAT, "automation", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := WithWriter(ctx, Writer{UserID: user.ID, Role: user.Role, TokenID: tok.ID, AccountVersion: user.EditVersion})
+	settings := NewSettingStore(db)
+	if err := settings.Set(writer, "test-key", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tokens.RevokeAllForUser(ctx, user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Set(writer, "test-key", "second"); !errors.Is(err, ErrWriterRevoked) {
+		t.Fatalf("update: %v", err)
+	}
+	if err := NewProviderStore(db).Create(writer, &Provider{Name: "late", OwnerID: user.ID}); !errors.Is(err, ErrWriterRevoked) {
+		t.Fatalf("create: %v", err)
+	}
+	if err := settings.Delete(writer, "test-key"); !errors.Is(err, ErrWriterRevoked) {
+		t.Fatalf("delete: %v", err)
+	}
+	st, err := settings.Get(ctx, "test-key")
+	if err != nil || st.Value != "first" {
+		t.Fatalf("value changed: %v", err)
 	}
 }

@@ -105,7 +105,7 @@ func (s *IMStore) writeDefinition(ctx context.Context, d *IMDefinition, create b
 	if err := validateIMBehavior(d.Name, d.Description, d.ResponseMode); err != nil {
 		return err
 	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := d.checkAgent(ctx, tx); err != nil {
 			return err
 		}
@@ -131,7 +131,7 @@ func (s *IMStore) SetDefinitionScope(ctx context.Context, d *IMDefinition, scope
 	}
 	next := *d
 	next.Scope = scope
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := next.checkAgent(ctx, tx); err != nil {
 			return err
 		}
@@ -162,14 +162,16 @@ func (d *IMDefinition) advance(ctx context.Context, q *bun.UpdateQuery) error {
 
 // DeleteDefinition removes the source only if it is still the reviewed revision.
 func (s *IMStore) DeleteDefinition(ctx context.Context, d *IMDefinition) error {
-	res, err := s.db.NewDelete().Model(d).Where("id=? AND version=? AND owner_id=? AND scope=?", d.ID, d.Version, d.OwnerID, d.Scope).Exec(ctx)
-	if err != nil {
-		return err
-	}
-	if err := requireRows(res); err != nil {
-		return ErrIMConflict
-	}
-	return nil
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		res, err := tx.NewDelete().Model(d).Where("id=? AND version=? AND owner_id=? AND scope=?", d.ID, d.Version, d.OwnerID, d.Scope).Exec(ctx)
+		if err != nil {
+			return err
+		}
+		if err := requireRows(res); err != nil {
+			return ErrIMConflict
+		}
+		return nil
+	})
 }
 
 // Agent writes may retire the reference, so lock the agent before the definition.

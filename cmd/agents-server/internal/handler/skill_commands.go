@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 
@@ -88,7 +89,7 @@ func (h *PlaygroundHandler) DraftSkill(c *gin.Context) error {
 		return err
 	}
 	var req skillDraftRequest
-	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Request) == "" || (req.SessionID != "" && !store.IsID(req.SessionID)) {
+	if err := decodeObject(c, &req, "request"); err != nil || strings.TrimSpace(req.Request) == "" || utf8.RuneCountInString(req.Request) > 16000 || (req.SessionID != "" && !store.IsID(req.SessionID)) {
 		return badRequest("Provide a skill request of up to 16000 characters and a valid session ID if using chat history.")
 	}
 	u, _ := server.CurrentUser(c)

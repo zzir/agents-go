@@ -101,3 +101,16 @@ func withSessionSnapshot(t *testing.T, e *gin.Engine, r *http.Request) *http.Req
 	}
 	return r
 }
+
+func TestRejectRevisionQuery(t *testing.T) {
+	for _, key := range []string{"version", "revision", "updated_at", "expected_revision", "expected_set_revision", "set_revision"} {
+		c := &gin.Context{Request: httptest.NewRequest(http.MethodPost, "/?"+key+"=", nil)}
+		if err := rejectCreateReview(c); err == nil {
+			t.Errorf("create accepted %s", key)
+		}
+		c.Request.Header.Set("Expected-Revision", store.NewID()+".1")
+		if _, err := parseReview(c, false); err == nil {
+			t.Errorf("edit accepted %s", key)
+		}
+	}
+}

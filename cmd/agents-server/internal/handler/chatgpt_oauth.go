@@ -84,7 +84,7 @@ func (h *ProviderHandler) ChatGPTComplete(c *gin.Context) error {
 		return err
 	}
 	var req chatgptCompleteReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, "redirect_url"); err != nil || req.RedirectURL == "" {
 		return badRequest("redirect_url is required")
 	}
 	err := h.oauth.CompleteLogin(c.Request.Context(), c.Param("id"), req.RedirectURL)

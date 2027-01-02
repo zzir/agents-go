@@ -70,7 +70,10 @@ func (s *SessionStore) Create(ctx context.Context, sess *Session) error {
 	now := time.Now().UTC()
 	sess.CreatedAt = now
 	sess.UpdatedAt = now
-	if _, err := s.db.NewInsert().Model(sess).Exec(ctx); err != nil {
+	if err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		_, err := tx.NewInsert().Model(sess).Exec(ctx)
+		return err
+	}); err != nil {
 		return fmt.Errorf("creating session: %w", err)
 	}
 	return nil
@@ -288,7 +291,7 @@ func (s *SessionStore) UpdateFields(ctx context.Context, id string, name *string
 // Patch writes metadata and reads its new revision under the same row lock.
 func (s *SessionStore) Patch(ctx context.Context, id string, name *string, pinned *bool) (*Session, error) {
 	var saved Session
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := lockRow(ctx, tx, &saved, "id=?", id); err != nil {
 			return err
 		}
@@ -396,7 +399,7 @@ func (s *SessionStore) CountWorkspaceRefs(ctx context.Context, workspaceID strin
 // its tasks' hidden child sessions over LIVE edges only (liveParent /
 // liveChild), in one transaction. The root's absence is ErrNotFound; a child's is not.
 func (s *SessionStore) Delete(ctx context.Context, id string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := reviewRoot(ctx, tx, id); err != nil {
 			return err
 		}
@@ -416,7 +419,7 @@ func (s *SessionStore) Delete(ctx context.Context, id string) error {
 // SetOwner reassigns the session and every hidden session serving it
 // (recursively) to ownerID. ErrNotFound when the root is absent.
 func (s *SessionStore) SetOwner(ctx context.Context, id, ownerID string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := reviewRoot(ctx, tx, id); err != nil {
 			return err
 		}

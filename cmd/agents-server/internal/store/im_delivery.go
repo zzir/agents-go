@@ -556,7 +556,7 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 
 // Receipt records a transport result or a versioned operator resolution.
 func (s *IMStore) Receipt(ctx context.Context, p *IMOutbound, status, ts, code string, delay time.Duration) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		// Take the installation lock before any file or post lock. An upload
 		// with no share attempt can turn an unknown result into a retry.
 		var account IMAccount
@@ -816,7 +816,7 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 }
 
 func (s *IMStore) removeConnection(ctx context.Context, id, actor string, version int, release bool) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if release {
 			if err := requireIMAdmin(ctx, tx, actor); err != nil {
 				return err

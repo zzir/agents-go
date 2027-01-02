@@ -1076,7 +1076,7 @@ export type HandlerBranchResult = {
 };
 
 export type HandlerChatgptCompleteReq = {
-    redirect_url?: string;
+    redirect_url: string;
 };
 
 export type HandlerCreateRunReq = {
@@ -1381,7 +1381,7 @@ export type HandlerPlaygroundReq = {
     /**
      * AgentConfigID selects whose provider credentials and default model to use.
      */
-    agent_config_id?: string;
+    agent_config_id: string;
     /**
      * InputItems are Responses-format input items, as edited by the user.
      */
@@ -3181,6 +3181,10 @@ export type CreateAgentErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -3766,6 +3770,10 @@ export type ApproveCallErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * call not found or missing or stale approval details
      */
     404: HandlerErrorResponse;
@@ -3824,6 +3832,10 @@ export type RejectCallErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * call not found or missing or stale approval details
      */
     404: HandlerErrorResponse;
@@ -3873,6 +3885,10 @@ export type UploadAttachmentErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Request Entity Too Large
      */
     413: HandlerErrorResponse;
@@ -3914,6 +3930,10 @@ export type DeleteAttachmentErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Not Found
      */
@@ -4285,6 +4305,10 @@ export type LogoutErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -4442,6 +4466,10 @@ export type CreateTokenErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -4475,6 +4503,10 @@ export type DeleteTokenErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Not Found
      */
@@ -4715,6 +4747,10 @@ export type CreateGuardrailErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -5444,6 +5480,10 @@ export type CreateImDefinitionErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Bad Request
      */
     409: HandlerErrorResponse;
@@ -6050,6 +6090,10 @@ export type CreateMcpServerErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -7017,6 +7061,10 @@ export type CreateProviderErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * duplicate name
      */
     409: HandlerErrorResponse;
@@ -7649,6 +7697,10 @@ export type CancelRunErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
@@ -7747,6 +7799,10 @@ export type InjectRunErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
@@ -7819,6 +7875,10 @@ export type CreateSandboxErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -8400,6 +8460,10 @@ export type ApproveBatchErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
@@ -8449,6 +8513,10 @@ export type BranchSessionErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * a run or a background task is live on the session
      */
     409: HandlerErrorResponse;
@@ -8490,6 +8558,10 @@ export type CompactSessionErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Not Found
      */
@@ -8577,6 +8649,10 @@ export type ForkSessionErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Not Found
      */
@@ -8693,6 +8769,10 @@ export type GenerateSessionMemoryProposalErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -8733,6 +8813,10 @@ export type DecideSessionMemoryProposalErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -8975,6 +9059,10 @@ export type CreateRunErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
@@ -9066,6 +9154,10 @@ export type RefreshSessionSummaryErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -9288,6 +9380,10 @@ export type CreateSettingErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Conflict
      */
     409: HandlerErrorResponse;
@@ -9485,6 +9581,10 @@ export type ImportSkillsErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Internal Server Error
      */
     500: HandlerErrorResponse;
@@ -9524,6 +9624,10 @@ export type SetSkillRepoScopeErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * no such repo group
      */
@@ -9597,6 +9701,10 @@ export type CreateSkillErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * name already in use
      */
@@ -9957,6 +10065,10 @@ export type DismissTaskErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * Not Found
      */
     404: HandlerErrorResponse;
@@ -9998,6 +10110,10 @@ export type RetryTaskErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Not Found
      */
@@ -10047,6 +10163,10 @@ export type StopTaskErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Not Found
      */
@@ -10125,6 +10245,10 @@ export type CreateTriggerErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * Internal Server Error
      */
@@ -10819,6 +10943,10 @@ export type CreateWorkflowErrors = {
      */
     401: HandlerErrorResponse;
     /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
+    /**
      * duplicate name
      */
     409: HandlerErrorResponse;
@@ -11234,6 +11362,10 @@ export type CreateWorkspaceErrors = {
      * Unauthorized
      */
     401: HandlerErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: HandlerErrorResponse;
     /**
      * name already in use on this sandbox
      */

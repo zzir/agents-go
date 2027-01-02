@@ -75,7 +75,7 @@ func TestPlaygroundChatCompletionsSettings(t *testing.T) {
 	}{
 		{"", 64.0, 0.5},
 		{`,"stream":true,"model_settings":` + string(span["model_settings"]), 64.0, 0.5},
-		{`,"model_settings":{"temperature":0,"extra_body":{"max_completion_tokens":32},"extra_headers":{"X-Override":"x"},"extra_query":{"override":"x"},"base_url":"https://example.invalid"}`, 32.0, 0.0},
+		{`,"model_settings":{"temperature":0,"extra_body":{"max_completion_tokens":32}}`, 32.0, 0.0},
 		{`,"model_settings":{}`, nil, nil},
 	} {
 		payload := fmt.Sprintf(`{"agent_config_id":%q,"input_items":%s,"tools":%s%s}`, cfg.ID, span["input"], span["tools"], tc.settings)
@@ -89,6 +89,13 @@ func TestPlaygroundChatCompletionsSettings(t *testing.T) {
 		}
 		if body["temperature"] != tc.temperature || body["max_completion_tokens"] != tc.tokens || body["extra_body"] != nil {
 			t.Errorf("settings %q sent body %v", tc.settings, body)
+		}
+	}
+	for _, option := range []string{`"extra_headers":{"X-Override":"x"}`, `"extra_query":{"override":"x"}`, `"base_url":"https://example.invalid"`} {
+		payload := fmt.Sprintf(`{"agent_config_id":%q,"input_items":%s,"model_settings":{%s}}`, cfg.ID, span["input"], option)
+		rec := doJSON(t, e, http.MethodPost, "/playground/generate", payload)
+		if rec.Code != http.StatusBadRequest || len(bodies) != 0 {
+			t.Fatalf("transport override %s reached model or returned %d", option, rec.Code)
 		}
 	}
 }

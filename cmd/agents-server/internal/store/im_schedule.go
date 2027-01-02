@@ -228,7 +228,7 @@ func (s *IMStore) saveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 	if (t.RunAt != nil) == (t.Schedule != "") || t.PostToChannel && (t.RunAt == nil || t.DM || t.ID == "" && origin == nil) {
 		return ErrIMAccess
 	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var a IMAccount
 		if err := lockRow(ctx, tx, &a, "id=?", t.AccountID); err != nil {
 			return err
@@ -372,7 +372,7 @@ func retireQueuedTicks(ctx context.Context, tx bun.Tx, id string) error {
 // DeleteSchedule removes a rule and cancels queued ticks. A decision in
 // progress must stay accessible until resolved. Keep completed executions.
 func (s *IMStore) DeleteSchedule(ctx context.Context, t *IMSchedule) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var a IMAccount
 		if err := lockRow(ctx, tx, &a, "id=?", t.AccountID); err != nil {
 			return err

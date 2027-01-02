@@ -26,7 +26,7 @@ var ErrProviderScope = errors.New("provider_id names a provider outside the agen
 // PostgreSQL share-locks) the provider row the write references; write
 // receives it, nil when providerID is empty.
 func writeReferencingProvider(ctx context.Context, db bun.IDB, providerID string, write func(ctx context.Context, tx bun.Tx, pv *Provider) error) error {
-	return db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, db, func(ctx context.Context, tx bun.Tx) error {
 		var pv *Provider
 		if providerID != "" {
 			pv = new(Provider)
@@ -89,7 +89,7 @@ func (s *ProviderStore) Update(ctx context.Context, id string, p *Provider, prep
 	} else {
 		p.ChatGPTToken = ""
 	}
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := s.updateFrom(ctx, tx, id, p, func(prev *Provider) error {
 			if prepare != nil {
 				if err := prepare(prev); err != nil {
@@ -114,7 +114,7 @@ func (s *ProviderStore) Update(ctx context.Context, id string, p *Provider, prep
 // SaveChatGPTToken persists the serialized OAuth token, updating only that
 // column; the token belongs to the ENDPOINT.
 func (s *ProviderStore) SaveChatGPTToken(ctx context.Context, id, tokenJSON string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var pv Provider
 		if err := lockRow(ctx, tx, &pv, "id=?", id); err != nil {
 			return err
@@ -153,7 +153,7 @@ const agentReferencesProvider = `(provider_id = ? OR resilience LIKE '%' || ? ||
 // references blocked the delete: 0 with a nil error means deleted; a missing
 // provider is ErrNotFound.
 func (s *ProviderStore) DeleteIfUnreferenced(ctx context.Context, id, expectOwner string) (refs int, err error) {
-	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err = writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		pv := new(Provider)
 		if err := lockRow(ctx, tx, pv, "id = ?", id); err != nil {
 			return err
@@ -204,7 +204,7 @@ func NormalizeProvider(p *Provider) error {
 // stranded, returning their count (non-zero = not flipped) — decisions §5.29.
 func (s *ProviderStore) DemoteToPrivate(ctx context.Context, id, expectOwner string) (int, error) {
 	var refs int
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		pv := new(Provider)
 		if err := lockRow(ctx, tx, pv, "id = ?", id); err != nil {
 			return err
@@ -257,7 +257,7 @@ func countStrandedRefs(ctx context.Context, tx bun.Tx, providerID, owner string)
 // non-zero stranded count means nothing moved (decisions §5.29).
 func (s *ProviderStore) TransferOwner(ctx context.Context, id, newOwner string) (int, error) {
 	var refs int
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := requireUser(ctx, tx, newOwner); err != nil {
 			return err
 		}

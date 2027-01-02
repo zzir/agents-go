@@ -82,6 +82,7 @@ func finish(doc object) {
 		"store.IMOutbound":                "id revision",
 		"store.User":                      "id email role revision", "handler.UserLabel": "id email",
 		"protocol.UserInfo": "id email role", "protocol.AuthSession": "token user", "protocol.AuthConfig": "mode",
+		"handler.playgroundReq": "agent_config_id", "handler.chatgptCompleteReq": "redirect_url",
 		"handler.createTokenReq": "name", "handler.exchangeReq": "code", "handler.loginReq": "token",
 		"handler.createRunResp": "run_id session_id status", "handler.waitedRunResp": "run_id session_id status",
 		"store.PendingToolCall":     "tool_call_id tool_name arguments",
@@ -127,7 +128,25 @@ func finish(doc object) {
 		}
 		at(schemas, name)["required"] = required
 	}
-	for _, name := range strings.Fields("handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowCreate handler.WorkflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants handler.AgentInput handler.agentCreate handler.agentBehavior handler.skillReq handler.skillUpdate store.SkillReview handler.skillImportReq handler.repoScopeReq handler.skillOwnerReq handler.GuardrailInput handler.memoryReq handler.memoryReview handler.memoryDeleteReq handler.createSettingReq handler.setSettingReq handler.storageWrite handler.storageReq handler.providerReq handler.ProviderInput handler.McpServerInput handler.mcpServerReq handler.sandboxReq handler.workspaceReq handler.sessionPatchReq handler.ApproveAllRequest handler.injectReq handler.branchReq handler.UserPatchRequest handler.IMDefinitionInput handler.imDefinitionScopeChange handler.imConnectionInput handler.IMDefinitionRevision handler.NewIMConnection handler.IMResolution handler.imPolicyInput handler.IMIntervention handler.IMScheduleFire handler.imScheduleInput handler.imManifestRequest handler.IMMemoryDecision") {
+	for _, name := range strings.Fields(`
+		handler.sessionCreateReq handler.scopeReq handler.SetOwnerRequest handler.chatgptCompleteReq
+		handler.runWorkflowReq handler.createRunReq handler.playgroundReq bridge.ModelSettings
+		handler.noteDecision handler.skillDraftRequest handler.approveReq handler.rejectReq
+		handler.fireReq handler.taskStopReq handler.forkReq handler.rebuildReq handler.providerTestReq
+		handler.createTokenReq handler.exchangeReq handler.loginReq handler.workflowCreate
+		handler.WorkflowInput store.WorkflowStep store.StepGate store.WorkflowBudget authz.Grants
+		handler.AgentInput handler.agentCreate handler.agentBehavior handler.skillReq
+		handler.skillUpdate store.SkillReview handler.skillImportReq handler.repoScopeReq
+		handler.skillOwnerReq handler.GuardrailInput handler.memoryReq handler.memoryReview
+		handler.memoryDeleteReq handler.createSettingReq handler.setSettingReq handler.storageWrite
+		handler.storageReq handler.providerReq handler.ProviderInput handler.McpServerInput
+		handler.mcpServerReq handler.sandboxReq handler.workspaceReq handler.sessionPatchReq
+		handler.ApproveAllRequest handler.injectReq handler.branchReq handler.UserPatchRequest
+		handler.IMDefinitionInput handler.imDefinitionScopeChange handler.imConnectionInput
+		handler.IMDefinitionRevision handler.NewIMConnection handler.IMResolution handler.imPolicyInput
+		handler.IMIntervention handler.IMScheduleFire handler.imScheduleInput handler.imManifestRequest
+		handler.IMMemoryDecision
+	`) {
 		at(schemas, name)["additionalProperties"] = false
 	}
 	for _, name := range []string{"handler.sessionView", "handler.sessionDetail"} {
@@ -175,15 +194,15 @@ func finish(doc object) {
 	}
 	at(schemas, "handler.triggerReq")["additionalProperties"] = false
 	for _, path := range at(doc, "paths") {
-		for _, op := range path.(object) {
-			finishOperation(op.(object))
+		for method, op := range path.(object) {
+			finishOperation(method, op.(object))
 		}
 	}
 }
 
 func content(media string, schema object) object { return object{media: object{"schema": schema}} }
 
-func finishOperation(op object) {
+func finishOperation(method string, op object) {
 	id := op["operationId"].(string)
 	responses := at(op, "responses")
 	add := func(codes ...int) {
@@ -204,6 +223,9 @@ func finishOperation(op object) {
 	}
 	if op["security"] != nil {
 		add(401, 500)
+		if method != "get" {
+			add(403)
+		}
 	}
 	switch id {
 	case "replaceImConnection", "applyImDefinition", "replaceImPolicy", "disableImConnection", "interveneImConnection", "patchUser":

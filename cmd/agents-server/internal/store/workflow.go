@@ -601,7 +601,7 @@ func NewWorkflowStore(db bun.IDB) *WorkflowStore {
 
 // Create inserts the definition.
 func (s *WorkflowStore) Create(ctx context.Context, m *Workflow) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := m.lockSteps(ctx, tx); err != nil {
 			return err
 		}
@@ -658,7 +658,7 @@ func ActiveWorkflowGrants(ctx context.Context, tx bun.Tx, id string) ([]IMAccoun
 
 // The write owns the workflow row. New grants take a shared lock on it.
 func (s *WorkflowStore) preserveGrants(ctx context.Context, id string, write func(bun.Tx) error) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := lockWorkflow(ctx, tx, id); err != nil {
 			return err
 		}
@@ -691,7 +691,7 @@ func (s *WorkflowStore) preserveGrants(ctx context.Context, id string, write fun
 // DeleteOwnedBy removes the definition, while it still belongs to expectOwner,
 // with the triggers that fire it, in one transaction; executions keep their snapshot.
 func (s *WorkflowStore) DeleteOwnedBy(ctx context.Context, id, expectOwner string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := lockWorkflow(ctx, tx, id); err != nil {
 			return err
 		}

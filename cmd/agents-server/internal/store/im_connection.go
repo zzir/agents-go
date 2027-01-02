@@ -84,7 +84,7 @@ func (s *IMStore) CreateConnection(ctx context.Context, owner, name, definition 
 	now := time.Now().UTC()
 	a := &IMAccount{ID: NewID(), OwnerID: owner, Name: strings.TrimSpace(name), Access: "listed",
 		Version: 1, Concurrency: 4, CreatedAt: now, UpdatedAt: now}
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		d, err := lockIMDefinition(ctx, tx, definition, revision, owner)
 		if err != nil {
 			return err
@@ -120,7 +120,7 @@ func (s *IMStore) ApplyDefinition(ctx context.Context, owner, id string, version
 	if !IsID(current.DefinitionID) {
 		return ErrIMAccess
 	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		d, err := lockIMDefinition(ctx, tx, current.DefinitionID, revision, owner)
 		if err != nil {
 			return err

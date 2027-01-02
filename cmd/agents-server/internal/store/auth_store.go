@@ -134,6 +134,9 @@ func (s *UserStore) Patch(ctx context.Context, id string, p UserPatch) error {
 				return err
 			}
 		}
+		if err := checkWriter(ctx, tx); err != nil {
+			return err
+		}
 		u := new(User)
 		if err := rowLock(tx.NewSelect().Model(u).Where("id = ?", id), "UPDATE").Scan(ctx); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -245,11 +248,15 @@ func (s *UserStore) resolveOAuthLogin(ctx context.Context, id OAuthIdentity, boo
 		u.Name = id.Name
 		u.AvatarURL = id.AvatarURL
 		u.LastLoginAt = time.Now().UTC()
-		if email == bootstrapAdmin {
+		if email == bootstrapAdmin && u.Role != RoleAdmin {
 			u.Role = RoleAdmin
+			u.EditVersion++
+			if err := bumpAuthority(ctx, tx, "user", u.ID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.NewUpdate().Model(u).
-			Column("name", "avatar_url", "last_login_at", "role", "updated_at").
+			Column("name", "avatar_url", "last_login_at", "role", "edit_version", "updated_at").
 			Where("id = ?", u.ID).Exec(ctx); err != nil {
 			return err
 		}
@@ -268,7 +275,7 @@ func userForIdentity(ctx context.Context, tx bun.Tx, id OAuthIdentity, email str
 		Where("provider = ? AND subject = ?", id.Provider, id.Subject).Scan(ctx)
 	if err == nil {
 		u := new(User)
-		if err := tx.NewSelect().Model(u).Where("id = ?", idn.UserID).Scan(ctx); err != nil {
+		if err := lockRow(ctx, tx, u, "id = ?", idn.UserID); err != nil {
 			return nil, err
 		}
 		return u, nil
@@ -278,7 +285,7 @@ func userForIdentity(ctx context.Context, tx bun.Tx, id OAuthIdentity, email str
 	}
 
 	u := new(User)
-	err = tx.NewSelect().Model(u).Where("email = ?", email).Scan(ctx)
+	err = rowLock(tx.NewSelect().Model(u).Where("email = ?", email), "UPDATE").Scan(ctx)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		u = &User{Email: email, Role: RoleMember}
@@ -331,7 +338,7 @@ func (s *AuthTokenStore) Mint(ctx context.Context, userID, kind, name string, ex
 	if kind == TokenKindSession {
 		t.ExpiresAt = time.Now().UTC().Truncate(time.Microsecond).Add(sessionTokenTTL)
 	}
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var u User
 		if err := shareRow(ctx, tx, &u, "id=?", userID); err != nil {
 			return err
@@ -348,6 +355,11 @@ func (s *AuthTokenStore) Mint(ctx context.Context, userID, kind, name string, ex
 	return secret, t, nil
 }
 
+func (t *AuthToken) expired(now time.Time) bool {
+	return !t.ExpiresAt.IsZero() && !now.Before(t.ExpiresAt) ||
+		t.Kind == TokenKindSession && now.Sub(t.CreatedAt) >= sessionTokenMaxAge
+}
+
 // Authenticate resolves a presented plaintext to its user and token row, or
 // ErrNotFound (expired counts as absent and is deleted in passing). A hit
 // slides a session's expiry at most once per tokenSlideEvery.
@@ -361,11 +373,7 @@ func (s *AuthTokenStore) Authenticate(ctx context.Context, plaintext string) (*U
 		}
 		return nil, nil, err
 	}
-	expired := !t.ExpiresAt.IsZero() && now.After(t.ExpiresAt)
-	if t.Kind == TokenKindSession && now.Sub(t.CreatedAt) > sessionTokenMaxAge {
-		expired = true
-	}
-	if expired {
+	if t.expired(now) {
 		_, _ = s.db.NewDelete().Model((*AuthToken)(nil)).Where("id = ?", t.ID).Exec(ctx)
 		return nil, nil, ErrNotFound
 	}
@@ -393,11 +401,26 @@ func (s *AuthTokenStore) Authenticate(ctx context.Context, plaintext string) (*U
 // RevokeAllForUser deletes every token — sessions and PATs — of one user:
 // the admin's "sign them out everywhere".
 func (s *AuthTokenStore) RevokeAllForUser(ctx context.Context, userID string) (int64, error) {
-	res, err := s.db.NewDelete().Model((*AuthToken)(nil)).Where("user_id = ?", userID).Exec(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("revoking tokens of user %s: %w", userID, err)
-	}
-	return res.RowsAffected()
+	var n int64
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		// As in Patch, order opposing administrators before locking accounts.
+		if err := lockAdminCount(ctx, tx); err != nil {
+			return err
+		}
+		if err := checkWriter(ctx, tx); err != nil {
+			return err
+		}
+		if err := lockRow(ctx, tx, new(User), "id = ?", userID); err != nil {
+			return err
+		}
+		res, err := tx.NewDelete().Model((*AuthToken)(nil)).Where("user_id = ?", userID).Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("revoking tokens of user %s: %w", userID, err)
+		}
+		n, err = res.RowsAffected()
+		return err
+	})
+	return n, err
 }
 
 // ListByUser returns one user's tokens of the given kind, newest first.
@@ -412,12 +435,14 @@ func (s *AuthTokenStore) ListByUser(ctx context.Context, userID, kind string) ([
 // Revoke deletes one token the user owns; ErrNotFound covers both a wrong id
 // and someone else's token, indistinguishably.
 func (s *AuthTokenStore) Revoke(ctx context.Context, id, userID string) error {
-	res, err := s.db.NewDelete().Model((*AuthToken)(nil)).
-		Where("id = ? AND user_id = ?", id, userID).Exec(ctx)
-	if err != nil {
-		return err
-	}
-	return requireRows(res)
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+		res, err := tx.NewDelete().Model((*AuthToken)(nil)).
+			Where("id = ? AND user_id = ?", id, userID).Exec(ctx)
+		if err != nil {
+			return err
+		}
+		return requireRows(res)
+	})
 }
 
 // RevokeByPlaintext deletes the presented token — logout.

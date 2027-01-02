@@ -276,7 +276,7 @@ func (m *Trigger) AcceptsDelivery(w *Wakeup) bool {
 // Create inserts a trigger, checking the workflow and session it names in the
 // same transaction. A missing one is ErrTriggerRef.
 func (s *TriggerStore) Create(ctx context.Context, t *Trigger) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if _, err := reviewTrigger(ctx, tx, "", t); err != nil {
 			return err
 		}
@@ -294,7 +294,7 @@ func (s *TriggerStore) Create(ctx context.Context, t *Trigger) error {
 // UpdateSettings writes what a client may set (target, brief, schedule,
 // switch), the references checked in the same transaction.
 func (s *TriggerStore) UpdateSettings(ctx context.Context, id string, t *Trigger) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		old, err := reviewTrigger(ctx, tx, id, t)
 		if err != nil {
 			return err
@@ -341,7 +341,7 @@ func (s *TriggerStore) Delete(ctx context.Context, id string) error {
 
 // DeleteIfWorkflow also protects self-healing against a concurrent move.
 func (s *TriggerStore) DeleteIfWorkflow(ctx context.Context, id, workflowID string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		old, err := reviewTrigger(ctx, tx, id, nil)
 		if err != nil {
 			return err
@@ -355,7 +355,7 @@ func (s *TriggerStore) DeleteIfWorkflow(ctx context.Context, id, workflowID stri
 
 // SetSecret changes only the webhook secret and its configuration version.
 func (s *TriggerStore) SetSecret(ctx context.Context, id, secret string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if _, err := reviewTrigger(ctx, tx, id, nil); err != nil {
 			return err
 		}

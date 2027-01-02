@@ -20,7 +20,7 @@ func TestMcpServerUpdateGrantSurvivesUnlessCleared(t *testing.T) {
 	if err := s.Create(ctx, cfg); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if err := s.SaveOAuthToken(ctx, cfg.ID, `{"access_token":"tok"}`); err != nil {
+	if err := s.SaveCurrentGrant(ctx, cfg.ID, cfg.EditVersion, `{"access_token":"tok"}`, false); err != nil {
 		t.Fatalf("save token: %v", err)
 	}
 

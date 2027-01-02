@@ -150,7 +150,7 @@ func TestMcpServerToolSelectionRoundTrip(t *testing.T) {
 		}
 	}
 	check(0, "")
-	if err := h.store.SaveOAuthToken(ctx, created.ID, "test-grant"); err != nil {
+	if err := h.store.SaveCurrentGrant(ctx, created.ID, 1, "test-grant", false); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ tail, grant string }{

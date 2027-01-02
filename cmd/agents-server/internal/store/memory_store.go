@@ -182,9 +182,6 @@ func (s *MemoryStore) AppendContent(ctx context.Context, sc MemoryScope, key, te
 	return s.apply(ctx, m, memory.Change{Op: "append", Key: key, Text: text}, guard)
 }
 
-// Delete removes one memory by id. User and model actions go through ApplyAs.
-func (s *MemoryStore) Delete(ctx context.Context, id string) error { return s.delete(ctx, id) }
-
 func clampMemoryLimit(request, policy int) int {
 	if request > 0 && (policy == 0 || request < policy) {
 		return request
@@ -202,7 +199,7 @@ func (s *MemoryStore) apply(ctx context.Context, m *Memory, c memory.Change, gua
 	c.MaxBytes = clampMemoryLimit(c.MaxBytes, policy.MaxBytes)
 	c.MaxKeys = clampMemoryLimit(c.MaxKeys, policy.MaxKeys)
 	c.MaxIndexBytes = clampMemoryLimit(c.MaxIndexBytes, policy.MaxIndexBytes)
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if guard != nil {
 			if err := guard(ctx, tx); err != nil {
 				return err

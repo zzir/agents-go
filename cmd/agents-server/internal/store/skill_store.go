@@ -145,7 +145,7 @@ var ErrGroupExists = errors.New("the new owner already has this repository")
 // in one transaction (decisions §5.31): ErrGroupExists when newOwner already
 // holds one, ErrNoSuchUser when the account is gone, a taken name a UNIQUE error.
 func (s *SkillStore) SetRepoOwner(ctx context.Context, repo, ownerID, newOwner string) error {
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := requireUser(ctx, tx, newOwner); err != nil {
 			return err
 		}
@@ -183,7 +183,7 @@ func (s *SkillStore) SetRepoOwner(ctx context.Context, repo, ownerID, newOwner s
 // all or nothing (decisions §5.31). Returns how many rows flipped.
 func (s *SkillStore) SetRepoScope(ctx context.Context, repo, ownerID, scope string) (int, error) {
 	var count int64
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := lockReviewedRepo(ctx, tx, repo, ownerID); err != nil {
 			return err
 		}
@@ -223,7 +223,7 @@ type ImportOutcome struct {
 // the caller resolved wantScope/wantExisted is ErrOwnershipChanged.
 func (s *SkillStore) ApplyImport(ctx context.Context, repo, owner, wantScope string, wantExisted bool, docs []ImportDoc) ([]ImportOutcome, error) {
 	var out []ImportOutcome
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := lockReviewedRepo(ctx, tx, repo, owner); err != nil {
 			return err
 		}

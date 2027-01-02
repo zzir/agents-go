@@ -33,7 +33,7 @@ func (s *SessionStore) Protected(ctx context.Context, id string) bool {
 // hold SQL locks while waiting for the workers' final writes.
 func (s *SessionStore) ClaimDeletion(ctx context.Context, id string, foreign bool) (context.Context, func(), error) {
 	token := NewID()
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := reviewRoot(ctx, tx, id); err != nil {
 			return err
 		}

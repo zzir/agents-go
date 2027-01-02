@@ -68,7 +68,7 @@ func (s *SettingStore) Set(ctx context.Context, key, value string) error {
 	if pausesIM(key, value) || strings.HasPrefix(key, "s3_") {
 		return s.SetMany(ctx, map[string]string{key: value})
 	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error { return s.upsert(ctx, tx, key, value) })
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error { return s.upsert(ctx, tx, key, value) })
 }
 
 func pausesIM(key, value string) bool {
@@ -160,7 +160,7 @@ func advanceStorage(ctx context.Context, tx bun.Tx) error {
 // SetMany writes a group of settings in ONE transaction: a non-empty value
 // upserts, an empty one deletes the row (back to the default) — invariant 58.
 func (s *SettingStore) SetMany(ctx context.Context, kv map[string]string) error {
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		for key := range kv {
 			if strings.HasPrefix(key, "s3_") {
 				if err := advanceStorage(ctx, tx); err != nil {
@@ -200,7 +200,7 @@ func (s *SettingStore) Modify(ctx context.Context, key string, value func(prev s
 func (s *SettingStore) Save(ctx context.Context, key string, value func(string, bool) (string, error)) (*Setting, error) {
 	var saved Setting
 	var pause bool
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := lockSetting(ctx, tx, key); err != nil {
 			return err
 		}
@@ -260,7 +260,7 @@ func (s *SettingStore) List(ctx context.Context) ([]Setting, error) {
 // Delete removes the setting with the given key. Returns an
 // ErrNotFound-wrapping error when it doesn't exist.
 func (s *SettingStore) Delete(ctx context.Context, key string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if strings.HasPrefix(key, "s3_") {
 			if err := advanceStorage(ctx, tx); err != nil {
 				return err

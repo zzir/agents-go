@@ -201,7 +201,7 @@ func (h *AgentConfigHandler) Create(c *gin.Context) error {
 		return err
 	}
 	var input agentCreate
-	if err := decodeObject(c, &input, "skills"); err != nil {
+	if err := decodeObject(c, &input, "name", "model", "skills"); err != nil {
 		return badRequest(err.Error())
 	}
 	ac := input.row()
@@ -267,7 +267,7 @@ func (h *AgentConfigHandler) Get(c *gin.Context) error {
 //	@Router			/agents/{id} [put]
 func (h *AgentConfigHandler) Update(c *gin.Context) error {
 	var input AgentInput
-	if err := decodeObject(c, &input, "skills"); err != nil {
+	if err := decodeObject(c, &input, "name", "model", "skills"); err != nil {
 		return badRequest(err.Error())
 	}
 	ac := input.row()

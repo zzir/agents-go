@@ -184,7 +184,7 @@ func checkRemoval(ctx context.Context, tx bun.Tx, resource, id string) error {
 }
 
 func removeUnreferenced[T any](ctx context.Context, s *CrudStore[T], resource, id, owner string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		row := new(T)
 		if err := lockRow(ctx, tx, row, "id=?", id); err != nil {
 			return err

@@ -141,7 +141,7 @@ func (p *PendingApproval) findCall(toolCallID string) (*PendingToolCall, error) 
 // Claim removes only the pause the caller actually inspected. A later pause
 // on the same run is another decision.
 func (s *PendingApprovalStore) Claim(ctx context.Context, p *PendingApproval) error {
-	return claimPending(ctx, s.db, p)
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error { return claimPending(ctx, tx, p) })
 }
 
 func claimPending(ctx context.Context, db bun.IDB, p *PendingApproval) error {

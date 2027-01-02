@@ -45,7 +45,7 @@ func reviewScoped(c *gin.Context, row any, deleting bool) error {
 
 func rejectCreateReview(c *gin.Context) error {
 	h := c.Request.Header
-	if len(h.Values("Expected-Revision")) != 0 || len(h.Values("Expected-Set-Revision")) != 0 {
+	if hasRevisionQuery(c) || len(h.Values("Expected-Revision")) != 0 || len(h.Values("Expected-Set-Revision")) != 0 {
 		return badRequest("Creation does not accept an existing revision.")
 	}
 	return nil
@@ -67,12 +67,20 @@ func parseReview(c *gin.Context, cascade bool) (store.Review, error) {
 	} else if len(values) > 0 {
 		return store.Review{}, badRequest("Unexpected set revision.")
 	}
-	for _, key := range []string{"revision", "version", "updated_at", "expected_revision"} {
-		if c.Request.URL.Query().Has(key) {
-			return store.Review{}, badRequest("Use Expected-Revision.")
-		}
+	if hasRevisionQuery(c) {
+		return store.Review{}, badRequest("Use Expected-Revision.")
 	}
 	return review, nil
+}
+
+func hasRevisionQuery(c *gin.Context) bool {
+	q := c.Request.URL.Query()
+	for _, key := range []string{"revision", "version", "updated_at", "expected_revision", "expected_set_revision", "set_revision"} {
+		if q.Has(key) {
+			return true
+		}
+	}
+	return false
 }
 
 func commandVersion(c *gin.Context, id string) (int, error) {

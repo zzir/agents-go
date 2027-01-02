@@ -360,6 +360,7 @@ components:
           type: string
       type: object
     bridge.ModelSettings:
+      additionalProperties: false
       properties:
         context_management:
           description: |-
@@ -1330,6 +1331,7 @@ components:
         - revision
       type: object
     handler.SetOwnerRequest:
+      additionalProperties: false
       properties:
         user_id:
           type: string
@@ -1626,6 +1628,7 @@ components:
         - run_id
       type: object
     handler.approveReq:
+      additionalProperties: false
       properties:
         management_credential:
           description: ManagementCredential supplies a fresh key only for a preview requesting it.
@@ -1690,11 +1693,15 @@ components:
         - previous_leaf
       type: object
     handler.chatgptCompleteReq:
+      additionalProperties: false
       properties:
         redirect_url:
           type: string
+      required:
+        - redirect_url
       type: object
     handler.createRunReq:
+      additionalProperties: false
       properties:
         abandon_run_id:
           description: AbandonRunID confirms replacing exactly this thread's paused run.
@@ -1766,11 +1773,13 @@ components:
         - code
       type: object
     handler.fireReq:
+      additionalProperties: false
       properties:
         payload:
           type: string
       type: object
     handler.forkReq:
+      additionalProperties: false
       properties:
         exclusive:
           type: boolean
@@ -2226,6 +2235,7 @@ components:
         - revision
       type: object
     handler.noteDecision:
+      additionalProperties: false
       properties:
         approve:
           type: boolean
@@ -2239,6 +2249,7 @@ components:
         - approve
       type: object
     handler.playgroundReq:
+      additionalProperties: false
       properties:
         agent_config_id:
           description: AgentConfigID selects whose provider credentials and default model to use.
@@ -2277,6 +2288,8 @@ components:
             $ref: '#/components/schemas/handler.playgroundTool'
           type: array
           uniqueItems: false
+      required:
+        - agent_config_id
       type: object
     handler.playgroundResp:
       properties:
@@ -2344,6 +2357,7 @@ components:
         - name
       type: object
     handler.providerTestReq:
+      additionalProperties: false
       properties:
         decision:
           description: Decision sends one synthetic classification to the supplied model.
@@ -2373,6 +2387,7 @@ components:
         - ok
       type: object
     handler.rebuildReq:
+      additionalProperties: false
       properties:
         session_id:
           description: |-
@@ -2381,6 +2396,7 @@ components:
           type: string
       type: object
     handler.rejectReq:
+      additionalProperties: false
       properties:
         reason:
           type: string
@@ -2405,6 +2421,7 @@ components:
         - expected
       type: object
     handler.runWorkflowReq:
+      additionalProperties: false
       properties:
         input:
           type: string
@@ -2462,6 +2479,7 @@ components:
         - ok
       type: object
     handler.scopeReq:
+      additionalProperties: false
       properties:
         scope:
           type: string
@@ -2469,6 +2487,7 @@ components:
         - scope
       type: object
     handler.sessionCreateReq:
+      additionalProperties: false
       properties:
         agent_config_id:
           description: AgentConfigID optionally binds the session to an agent up front.
@@ -2662,6 +2681,7 @@ components:
         - content
       type: object
     handler.skillDraftRequest:
+      additionalProperties: false
       properties:
         request:
           maxLength: 16000
@@ -2826,6 +2846,7 @@ components:
         - action
       type: object
     handler.taskStopReq:
+      additionalProperties: false
       properties:
         graceful:
           type: boolean
@@ -4963,6 +4984,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "500":
           content:
             application/json:
@@ -5645,6 +5672,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -5718,6 +5751,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -5778,6 +5817,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "413":
           content:
             application/json:
@@ -5821,6 +5866,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -6218,6 +6269,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "500":
           content:
             application/json:
@@ -6387,6 +6444,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "500":
           content:
             application/json:
@@ -6417,6 +6480,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -6681,6 +6750,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "500":
           content:
             application/json:
@@ -7505,6 +7580,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "409":
           content:
             application/json:
@@ -8199,6 +8280,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "500":
           content:
             application/json:
@@ -9287,6 +9374,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "409":
           content:
             application/json:
@@ -10009,6 +10102,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -10123,6 +10222,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -10206,6 +10311,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "500":
           content:
             application/json:
@@ -10871,6 +10982,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -10933,6 +11050,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "409":
           content:
             application/json:
@@ -10980,6 +11103,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -11082,6 +11211,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -11205,6 +11340,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "500":
           content:
             application/json:
@@ -11250,6 +11391,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "500":
           content:
             application/json:
@@ -11550,6 +11697,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -11641,6 +11794,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "500":
           content:
             application/json:
@@ -11885,6 +12044,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "409":
           content:
             application/json:
@@ -12113,6 +12278,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "500":
           content:
             application/json:
@@ -12157,6 +12328,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -12240,6 +12417,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "409":
           content:
             application/json:
@@ -12645,6 +12828,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -12692,6 +12881,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -12753,6 +12948,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -12842,6 +13043,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "500":
           content:
             application/json:
@@ -13645,6 +13852,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "409":
           content:
             application/json:
@@ -14131,6 +14344,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
         "409":
           content:
             application/json:

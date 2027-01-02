@@ -127,8 +127,10 @@ func (s *CrudStore[T]) sealedWrite(m *T, exec func() error) error {
 // create inserts m as a new row.
 func (s *CrudStore[T]) create(ctx context.Context, m *T) error {
 	err := s.sealedWrite(m, func() error {
-		_, err := s.db.NewInsert().Model(m).Exec(ctx)
-		return err
+		return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
+			_, err := tx.NewInsert().Model(m).Exec(ctx)
+			return err
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("creating %s: %w", s.label, err)
@@ -260,7 +262,7 @@ func (s *CrudStore[T]) updateFrom(ctx context.Context, tx bun.Tx, id string, m *
 // updateInTx is updateFrom in a transaction of its own: the whole Update of
 // an entity with nothing else to write beside the row.
 func (s *CrudStore[T]) updateInTx(ctx context.Context, id string, m *T, prepare func(prev *T) error, keep ...string) error {
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		return s.updateFrom(ctx, tx, id, m, prepare, keep...)
 	})
 	if err != nil {

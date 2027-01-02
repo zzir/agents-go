@@ -46,12 +46,23 @@ func wellFormedID(c *gin.Context) error {
 	return nil
 }
 
+// Bind only identities authenticated with a database-backed credential.
+func bindWriter(c *gin.Context) error {
+	if u, ok := server.CurrentUser(c); ok && (u.Credential == store.TokenKindSession || u.Credential == store.TokenKindPAT) {
+		ctx := store.WithWriter(c.Request.Context(), store.Writer{
+			UserID: u.ID, Role: u.Role, AccountVersion: u.AccountVersion, TokenID: u.TokenID,
+		})
+		c.Request = c.Request.WithContext(ctx)
+	}
+	return nil
+}
+
 // Hook is the webhook endpoint, mounted outside the authenticated API.
 func (h Handlers) Hook() gin.HandlerFunc { return wrap(h.Triggers.Hook) }
 
 // Register mounts every REST endpoint under api.
 func (h Handlers) Register(api *gin.RouterGroup) {
-	api.Use(wrap(wellFormedID))
+	api.Use(wrap(wellFormedID), wrap(bindWriter))
 	{
 		auth := api.Group("/auth")
 		// The guess budget on the credential-guess routes; the flow steps get

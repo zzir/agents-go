@@ -103,7 +103,7 @@ func changeScoped[T any](ctx context.Context, s *CrudStore[T], id string, write 
 	if _, ok := any(row).(editable); !ok {
 		return write(s)
 	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		if err := lockRow(ctx, tx, row, "id=?", id); err != nil {
 			return err
 		}

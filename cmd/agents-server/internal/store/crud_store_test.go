@@ -139,16 +139,16 @@ func TestAgentConfigDeleteNotFoundAndOtherEntities(t *testing.T) {
 	if err := NewAgentConfigStore(db).DeleteOwnedBy(ctx, NewID(), LocalUserID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleting missing agent: want ErrNotFound, got %v", err)
 	}
-	// A Memory (also CrudStore-backed) deletes through the plain path.
-	memories := NewMemoryStore(db)
+	// Exercise the private CRUD primitive without exposing a memory edit by ID.
+	memories := NewCrudStore[Memory](db, "memory")
 	m := &Memory{Key: "k", Content: "c"}
 	if err := memories.create(ctx, m); err != nil {
 		t.Fatalf("create memory: %v", err)
 	}
-	if err := memories.Delete(ctx, m.ID); err != nil {
+	if err := memories.delete(ctx, m.ID); err != nil {
 		t.Fatalf("delete memory: %v", err)
 	}
-	if err := memories.Delete(ctx, m.ID); !errors.Is(err, ErrNotFound) {
+	if err := memories.delete(ctx, m.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("re-delete memory: want ErrNotFound, got %v", err)
 	}
 }

@@ -304,7 +304,7 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 	if !IsID(a.ID) || !IsID(a.DefinitionID) {
 		return ErrIMAccess
 	}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		prev, err := lockConnection(ctx, tx, a.ID, a.OwnerID, a.Version)
 		if err != nil {
 			return err
@@ -365,7 +365,7 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 
 // Disable invalidates pending work on an internal stop.
 func (s *IMStore) Disable(ctx context.Context, id string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var a IMAccount
 		if err := lockRow(ctx, tx, &a, "id=?", id); err != nil {
 			return err
@@ -379,7 +379,7 @@ func (s *IMStore) Disable(ctx context.Context, id string) error {
 
 // DisableVersion stops a stale installation without touching a concurrent reconfiguration.
 func (s *IMStore) DisableVersion(ctx context.Context, id string, version int) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var a IMAccount
 		err := lockRow(ctx, tx, &a, "id=?", id)
 		if errors.Is(err, ErrNotFound) {

@@ -101,7 +101,7 @@ func (s *AgentConfigStore) Update(ctx context.Context, id string, m *AgentConfig
 // DeleteOwnedBy removes the agent, while it still belongs to expectOwner,
 // with its memory and the triggers that fire it, in one transaction.
 func (s *AgentConfigStore) DeleteOwnedBy(ctx context.Context, id, expectOwner string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return writeTx(ctx, s.db, func(ctx context.Context, tx bun.Tx) error {
 		var current AgentConfig
 		if err := lockRow(ctx, tx, &current, "id=?", id); err != nil {
 			return err

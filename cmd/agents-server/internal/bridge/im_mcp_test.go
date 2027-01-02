@@ -108,7 +108,7 @@ func newSlackMCPFixture(t *testing.T, search string) (*AgentDeps, *store.AgentCo
 	if err := deps.McpServers.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := deps.McpServers.SaveOAuthToken(ctx, cfg.ID, `{"access_token":"fixture","slack_team_id":"T1","slack_user_id":"U1"}`); err != nil {
+	if err := deps.McpServers.SaveCurrentGrant(ctx, cfg.ID, cfg.EditVersion, `{"access_token":"fixture","slack_team_id":"T1","slack_user_id":"U1"}`, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := deps.McpManager.ConnectHTTPWithOAuth(ctx, cfg, &store.HTTPMcpConfig{Endpoint: endpoint.URL}, nil); err != nil {

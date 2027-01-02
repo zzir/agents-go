@@ -576,6 +576,10 @@ func (h *SessionHandler) Fork(c *gin.Context) error {
 		return err
 	}
 
+	if src.Detached() || (src.IsIM() && src.Hidden) {
+		return conflict("a detached Slack transcript is read-only")
+	}
+
 	var req forkReq
 	// An empty body means "fork everything".
 	if err := bindOptional(c, &req); err != nil {
@@ -589,9 +593,6 @@ func (h *SessionHandler) Fork(c *gin.Context) error {
 		upTo = *req.MessageID
 	}
 
-	if src.Detached() || (src.IsIM() && src.Hidden) {
-		return conflict("a detached Slack transcript is read-only")
-	}
 	views := []sessionView{{Session: *src}}
 	if err := h.describeIM(ctx, src.OwnerID, views); err != nil {
 		return err
@@ -834,7 +835,7 @@ func (h *SessionHandler) Branch(c *gin.Context) error {
 		return conflict("fork a private conversation before changing a Slack thread's history")
 	}
 	var req branchReq
-	if err := c.ShouldBindJSON(&req); err != nil || req.EntryID == "" {
+	if err := decodeObject(c, &req); err != nil || req.EntryID == "" {
 		return badRequest("entry_id is required")
 	}
 	id := c.Param("id")
@@ -1011,7 +1012,7 @@ type noteDecision struct {
 //	@Router		/sessions/{id}/memory-proposal/{proposal}/decision [post]
 func (h *SessionHandler) DecideNotes(c *gin.Context) error {
 	var req noteDecision
-	if err := c.ShouldBindJSON(&req); err != nil || req.Approve == nil {
+	if err := decodeObject(c, &req); err != nil || req.Approve == nil {
 		return badRequest("set approve to true or false")
 	}
 	u, _ := server.CurrentUser(c)

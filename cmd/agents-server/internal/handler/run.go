@@ -77,7 +77,7 @@ type createRunResp struct {
 func (h *RunHandler) Create(c *gin.Context) error {
 	sessionID := c.Param("id")
 	var req createRunReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req); err != nil {
 		return badRequest(err.Error())
 	}
 

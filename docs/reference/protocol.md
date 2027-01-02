@@ -53,7 +53,11 @@ REST errors use `{"error": {"code": …, "message": …}}`. Branch on the stable
 
 `PUT` replaces editable fields. Include every value to retain and echo the
 [mask](#secret-handling) for unchanged secrets. `PATCH` applies only supplied
-fields. Optional bodies may be omitted. Malformed bodies return `400`.
+fields. Optional bodies may be omitted. A supplied JSON request must be a
+single object. Use exact field names at every level of a typed request.
+Duplicate keys, case variants, trailing values and unexpected nulls return
+`400`. Agent `skills: null` explicitly selects all visible skills. Object
+keys in user-supplied maps and provider payloads retain their spelling.
 
 Missing resources and invalid UUIDs in `:id` return `404`, including on
 writes. Invalid UUIDs in body references count as missing resources.
@@ -65,6 +69,14 @@ original `Expected-Revision` from the user list. Local and self changes are
 forbidden. The server rechecks admin access and preserves the last enabled
 administrator. Disabling revokes tokens atomically. Re-enabling never
 restores them. Revoking tokens directly is a command without a revision.
+
+A configuration or credential write authenticated by session or PAT locks
+the account and credential in its transaction. A change in account version,
+a disabled account or a missing or expired credential at that check causes
+`403 forbidden`, even if a previous role has since been restored. A later
+request with an invalid bearer fails authentication with `401`. Refreshing
+an OAuth profile preserves the current role and edit version unless the
+configured bootstrap policy promotes the user.
 
 Token mode uses the local admin. OAuth uses the signed-in `admin` or
 `member`. [Switching modes](../howto/workbench-auth.md#ownership-and-roles)
@@ -1241,7 +1253,9 @@ With `stream: true`, SSE delivers `delta` and `reasoning`, then `done` or
 `error`. Disconnecting cancels generation.
 
 Omit `model_settings` to inherit agent settings. A supplied object, even
-`{}`, replaces them. For Chat models requiring a completion limit, set
+`{}`, replaces them. Supplying transport overrides such as `extra_headers`,
+`extra_query` or `base_url` in `model_settings` returns `400` before a
+provider call. For Chat models requiring a completion limit, set
 `{"extra_body":{"max_completion_tokens":2048}}` and omit `max_tokens`.
 `extra_body.model` overrides the primary Chat model. A
 [pinned fallback](#providers--apiv1providers) keeps its own model.

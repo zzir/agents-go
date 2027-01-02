@@ -103,7 +103,7 @@ type playgroundResp struct {
 //	@Router			/playground/generate [post]
 func (h *PlaygroundHandler) Generate(c *gin.Context) error {
 	var req playgroundReq
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := decodeObject(c, &req, "agent_config_id"); err != nil {
 		return badRequest(err.Error())
 	}
 	if req.AgentConfigID == "" {

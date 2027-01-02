@@ -60,8 +60,8 @@ type runWorkflowReq struct {
 //	@Router			/workflows/{id}/runs [post]
 func (h *WorkflowHandler) Run(c *gin.Context) error {
 	var req runWorkflowReq
-	if err := c.ShouldBindJSON(&req); err != nil {
-		return badRequest(err.Error())
+	if err := decodeObject(c, &req, "session_id"); err != nil || req.SessionID == "" {
+		return badRequest("session_id is required")
 	}
 	// Into a session the caller owns; a foreign one reads as absent — and a
 	// workflow the caller may not see reads the same way.
